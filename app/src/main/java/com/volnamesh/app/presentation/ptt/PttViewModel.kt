@@ -3,7 +3,6 @@ package com.volnamesh.app.presentation.ptt
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.crypto.InMemoryChannelKeyProvider
-import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
@@ -58,8 +57,7 @@ class PttViewModel @Inject constructor(
     private val transportManager: HybridTransportManager,
     private val bleTransport: BleMeshTransport,
     private val wifiDirectTransport: WifiDirectTransport,
-    private val channelKeys: InMemoryChannelKeyProvider,
-    private val nodeIdentityStore: NodeIdentityStore
+    private val channelKeys: InMemoryChannelKeyProvider
 ) : ViewModel() {
     private val mutableUiState = MutableStateFlow(
         PttUiState(
@@ -78,7 +76,6 @@ class PttViewModel @Inject constructor(
 
     private val captureMutex = Mutex()
     private val topicResolver = MqttTopicResolver()
-    private val nodeId = nodeIdentityStore.getOrCreateNodeId()
 
     init {
         viewModelScope.launch {
