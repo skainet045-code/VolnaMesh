@@ -259,7 +259,7 @@ fun PermissionOnboardingScreen(
                     )
                 }
                 Text(
-                    "Это включит уведомление службы. Реальный поиск Mesh-узлов появится на этапе 3.",
+                    "Запустит Mesh-эфир BLE/Wi-Fi. Доступ к микрофону и GPS запрашивается отдельно — только при использовании PTT и SOS.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
