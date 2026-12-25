@@ -3,7 +3,7 @@ package com.volnamesh.app.domain.mesh
 import java.util.UUID
 
 enum class MeshPayloadType(val wireValue: Int) {
-    TEXT(1), CONTROL(2), VOICE(3), SOS(4), FILE(5);
+    TEXT(1), CONTROL(2), VOICE(3), SOS(4), FILE(5), PTT_AUDIO(6), VOICE_NOTE(7);
 
     companion object {
         fun fromWireValue(value: Int): MeshPayloadType =
