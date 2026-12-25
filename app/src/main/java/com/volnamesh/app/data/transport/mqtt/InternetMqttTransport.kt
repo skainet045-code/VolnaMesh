@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -18,8 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
 import org.eclipse.paho.client.mqttv3.MqttAsyncClient
@@ -32,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Optional Internet bridge using public TLS MQTT brokers.
  *
- * This transport only forwards already-encoded MeshPacket bytes. End-to-end
+ * This transport forwards only already-encoded MeshPacket bytes. End-to-end
  * confidentiality must be applied before send(). Public brokers are shared
  * test infrastructure and do not provide private topics, ACLs or delivery SLA.
  */
@@ -59,8 +59,7 @@ class InternetMqttTransport(
     override val incomingPackets: SharedFlow<ByteArray> = mutableIncoming.asSharedFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
-    private val lifecycleMutex = Mutex()
-    private val reconnectMutex = Mutex()
+    private val reconnectSignals = Channel<Unit>(Channel.CONFLATED)
     private val channelTopics = ConcurrentHashMap<Int, String>()
 
     @Volatile
@@ -74,10 +73,7 @@ class InternetMqttTransport(
 
     private var connectionJob: Job? = null
 
-    /**
-     * Registers the topics that correspond to active channel IDs. Configure before start.
-     * The packet's channelId is read from the existing MeshPacket envelope at publish time.
-     */
+    /** Configure channel topics before start; keys are Mesh channel IDs 1–99. */
     fun configureChannelTopics(topicsByChannelId: Map<Int, String>) {
         check(!running) { "Channel topics must be configured before MQTT start" }
         require(topicsByChannelId.keys.all { it in 1..99 }) { "Invalid Mesh channel id" }
@@ -87,33 +83,19 @@ class InternetMqttTransport(
     }
 
     override suspend fun start() {
-        lifecycleMutex.withLock {
-            if (running) return
-            running = true
-            mutableState.value = TransportStatus.CONNECTING
-            connectionJob = scope.runConnectionLoop()
-        }
+        if (running) return
+        running = true
+        mutableState.value = TransportStatus.CONNECTING
+        connectionJob = scope.launch { connectionLoop() }
     }
 
     override suspend fun stop() {
-        lifecycleMutex.withLock {
-            running = false
-            connectionJob?.cancelAndJoin()
-            connectionJob = null
-            val client = mqttClient
-            mqttClient = null
-            if (client != null) {
-                withContext(dispatcher) {
-                    runCatching {
-                        if (client.isConnected) {
-                            client.disconnect().waitForCompletion(DISCONNECT_TIMEOUT_MS)
-                        }
-                    }
-                    runCatching { client.close() }
-                }
-            }
-            mutableState.value = TransportStatus.STOPPED
-        }
+        running = false
+        connectionJob?.cancelAndJoin()
+        connectionJob = null
+        closeCurrentClient()
+        while (reconnectSignals.tryReceive().isSuccess) Unit
+        mutableState.value = TransportStatus.STOPPED
     }
 
     override suspend fun send(encodedPacket: ByteArray): Boolean = withContext(dispatcher) {
@@ -127,7 +109,7 @@ class InternetMqttTransport(
 
         runCatching {
             val message = MqttMessage(encodedPacket.copyOf()).apply {
-                qos = MESSAGE_QOS
+                setQos(MESSAGE_QOS)
                 isRetained = false
             }
             client.publish(topic, message).waitForCompletion(PUBLISH_TIMEOUT_MS)
@@ -135,34 +117,33 @@ class InternetMqttTransport(
         }.getOrDefault(false)
     }
 
-    private fun CoroutineScope.runConnectionLoop(): Job = launchConnectionLoop()
+    private suspend fun connectionLoop() {
+        var backoffMs = INITIAL_BACKOFF_MS
+        while (running) {
+            while (reconnectSignals.tryReceive().isSuccess) Unit
+            mutableState.value = TransportStatus.CONNECTING
 
-    private fun launchConnectionLoop(): Job = scope.launch {
-        if (!reconnectMutex.tryLock()) return@launch
-        try {
-            var backoffMs = INITIAL_BACKOFF_MS
-            while (running) {
-                mutableState.value = TransportStatus.CONNECTING
-                val connected = connectUsingBrokerPool()
-                if (connected) {
-                    mutableState.value = TransportStatus.CONNECTED
-                    return@launch
-                }
-
+            if (connectUsingBrokerPool()) {
+                mutableState.value = TransportStatus.CONNECTED
+                backoffMs = INITIAL_BACKOFF_MS
+                reconnectSignals.receive()
+                closeCurrentClient()
+                if (running) mutableState.value = TransportStatus.DEGRADED
+            } else {
                 mutableState.value = TransportStatus.DEGRADED
                 delay(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(MAX_BACKOFF_MS)
             }
-        } finally {
-            reconnectMutex.unlock()
         }
     }
 
     private suspend fun connectUsingBrokerPool(): Boolean {
-        val order = brokerPool.failoverOrder(nextBrokerIndex)
-        order.forEachIndexed { offset, endpoint ->
+        val startIndex = nextBrokerIndex
+        val ordered = brokerPool.failoverOrder(startIndex)
+
+        ordered.forEachIndexed { offset, endpoint ->
             if (!running) return false
-            val endpointIndex = (nextBrokerIndex + offset) % brokerPool.brokers.size
+            val endpointIndex = (startIndex + offset) % brokerPool.brokers.size
             val candidate = MqttAsyncClient(endpoint.serverUri, clientId, MemoryPersistence())
             candidate.setCallback(createCallback())
 
@@ -173,10 +154,12 @@ class InternetMqttTransport(
                         candidate.subscribe(topic, MESSAGE_QOS).waitForCompletion(SUBSCRIBE_TIMEOUT_MS)
                     }
                 }
-                if (!running) {
+
+                if (!running || !candidate.isConnected) {
                     withContext(dispatcher) { runCatching { candidate.close() } }
                     return false
                 }
+
                 mqttClient = candidate
                 nextBrokerIndex = brokerPool.nextIndex(endpointIndex)
                 return true
@@ -185,15 +168,29 @@ class InternetMqttTransport(
                 throw cancelled
             } catch (_: Exception) {
                 withContext(dispatcher) {
-                    runCatching {
-                        if (candidate.isConnected) candidate.disconnectForcibly()
-                    }
+                    runCatching { candidate.disconnectForcibly(0L, 500L) }
                     runCatching { candidate.close() }
                 }
             }
         }
-        nextBrokerIndex = brokerPool.nextIndex(nextBrokerIndex - 1)
+
+        nextBrokerIndex = (startIndex + 1) % brokerPool.brokers.size
         return false
+    }
+
+    private suspend fun closeCurrentClient() {
+        val client = mqttClient
+        mqttClient = null
+        if (client == null) return
+
+        withContext(dispatcher) {
+            runCatching {
+                if (client.isConnected) {
+                    client.disconnect(0L).waitForCompletion(DISCONNECT_TIMEOUT_MS)
+                }
+            }
+            runCatching { client.close() }
+        }
     }
 
     private fun createConnectOptions() = MqttConnectOptions().apply {
@@ -208,11 +205,11 @@ class InternetMqttTransport(
         override fun connectionLost(cause: Throwable?) {
             if (!running) return
             mutableState.value = TransportStatus.DEGRADED
-            mqttClient = null
-            launchConnectionLoop()
+            reconnectSignals.trySend(Unit)
         }
 
         override fun messageArrived(topic: String?, message: MqttMessage?) {
+            if (topic == null || topic !in channelTopics.values) return
             val payload = message?.payload ?: return
             if (payload.isEmpty() || payload.size > MAX_PACKET_BYTES) return
             mutableIncoming.tryEmit(payload.copyOf())
