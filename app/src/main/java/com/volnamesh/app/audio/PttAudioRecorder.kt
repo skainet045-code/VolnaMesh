@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,7 +90,7 @@ class PttAudioRecorder(
     suspend fun stop() {
         if (!recording.compareAndSet(true, false)) return
         runCatching { recorder?.stop() }
-        captureJob?.cancel()
+        captureJob?.cancelAndJoin()
         captureJob = null
         withContext(Dispatchers.IO) { releaseAudio() }
         _level.value = 0f
@@ -119,7 +120,9 @@ class PttAudioRecorder(
                 }
             }
         } finally {
+            recording.set(false)
             _level.value = 0f
+            releaseAudio()
         }
     }
 
