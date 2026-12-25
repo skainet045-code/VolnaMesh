@@ -40,6 +40,20 @@ class ChannelKeyDeriverTest {
     }
 
     @Test
+    fun publicOpenChannelsAreDeterministicAndExplicitlyNotPrivate() {
+        val first = deriver.deriveOpenChannel(7)
+        val same = deriver.deriveOpenChannel(7)
+        val other = deriver.deriveOpenChannel(8)
+
+        assertTrue(first.isPublic)
+        assertEquals("volnamesh/v1/open/7", first.topic)
+        assertEquals(first.topic, same.topic)
+        assertArrayEquals(first.encryptionKey.encoded, same.encryptionKey.encoded)
+        assertNotEquals(first.topic, other.topic)
+        assertFalse(first.encryptionKey.encoded.contentEquals(other.encryptionKey.encoded))
+    }
+
+    @Test
     fun encryptionAndTopicKeysAreSeparated() {
         val material = deriver.derive(
             "correct horse battery".toCharArray(),
