@@ -42,6 +42,18 @@ class MqttTopicResolverTest {
         )
     }
 
+    @Test
+    fun brokerPoolRotatesAcrossTlsEndpoints() {
+        val pool = PublicBrokerPool(
+            listOf(PublicMqttBroker("first.example"), PublicMqttBroker("second.example"))
+        )
+
+        assertEquals(1, pool.nextIndex(0))
+        assertEquals(0, pool.nextIndex(1))
+        assertEquals("ssl://first.example:8883", pool.failoverOrder(0).first().serverUri)
+        assertEquals("ssl://second.example:8883", pool.failoverOrder(0).last().serverUri)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsBlankChannelName() {
         val key = ChannelKeyDerivation.derive(channelName, passphrase)
