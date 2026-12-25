@@ -11,3 +11,6 @@ Pre-flight: PR #1 and PR #2 remain open and unmerged; branch base is PR #2 head 
 
 Task 1 RED: run 51841732652 failed at compileDebugUnitTestKotlin because ChannelKeyDerivation, MeshRouter and MeshTransportId did not exist (expected missing-feature failure).
 Task 1 implementation: commit 388e1ec93fa0c4c4420facdf75385ce14a7972c3 adds MeshRouter, transport IDs, PBKDF2/HMAC topic derivation, Android Keystore identity storage and payload type IDs 6–7. Awaiting post-implementation CI verification.
+
+Task 2 RED: run 51842337636 attempt 2 failed at compileDebugUnitTestKotlin because MqttTopicResolver did not exist (expected missing-feature failure).
+Task 2 implementation: commit 31476f6c9988fa0e9a28aefe4e05c49b6940112f added MeshTransport, MqttTopicResolver, public TLS broker pool, Paho 1.2.5 dependency and MQTT transport. Follow-up commit 53196451821ce1a5aecaf278805f7dda32d496ac serializes reconnect lifecycle and avoids reconnect races. Awaiting green CI.
