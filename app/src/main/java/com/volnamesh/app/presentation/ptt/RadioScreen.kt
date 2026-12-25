@@ -160,7 +160,7 @@ fun RadioScreen(
                 )
             }
             Text(
-                "01–99  /  Частный Mesh-канал. Это не PMR446 и не передача на 446 МГц.",
+                "01–99  /  Mesh-каналы. Это не PMR446 и не передача на 446 МГц.",
                 modifier = Modifier.padding(top = 8.dp),
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodySmall
@@ -366,6 +366,13 @@ fun RadioScreen(
                     onCheckedChange = viewModel::setLongRangeEnabled
                 )
             }
+            Text(
+                "BLE: ${state.bleStatus.name}  •  Wi-Fi Direct: ${state.wifiStatus.name}",
+                modifier = Modifier.padding(top = 10.dp),
+                color = TextSecondary,
+                fontFamily = FontFamily.Monospace,
+                style = MaterialTheme.typography.labelSmall
+            )
             Text(
                 "TX_POWER_HIGH и Coded PHY — запрос контроллеру, а не гарантия дальности.",
                 modifier = Modifier.padding(top = 10.dp),
