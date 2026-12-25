@@ -74,6 +74,12 @@ MeshForegroundService запускает local Mesh manager и показыва�
 - INTERNET нужен для локальных Wi-Fi Direct sockets и опционального MQTT, но собственный cloud backend не используется.
 - Battery / OEM настройки пользователь меняет вручную через системные экраны; приложение не обходит Doze или ограничения платформы.
 
+## Статус этапов 3–4
+
+Программная реализация этапов 3–4 находится в draft PR #3 (`stage-3-4-hybrid-transport-ptt`). Для текущего HEAD `668cef77` GitHub Actions успешно выполнил unit tests, lintDebug, assembleDebug, assembleRelease и загрузку APK artifact (run `51847704614`). PR намеренно оставлен draft и не слит в main.
+
+Перед эксплуатацией требуется аппаратная проверка минимум на двух Android-устройствах: BLE discovery/PHY, Wi-Fi Direct group formation и передача, PTT latency, качество аудио, NS/AEC, Bluetooth-аудиомаршрут и OEM фоновые ограничения. Успешная hosted-сборка не доказывает реальную радиодальность или качество звука.
+
 ## Что остаётся на этапах 5–6
 
 Compose экран рации, каналы и UI паролей, Radar/RSSI, SOS-компас, офлайн-передача APK, Room persistence/replay protection, история Mesh-чата, голосовые заметки UI, release signing и RuStore pipeline. Bluetooth Classic RFCOMM пока не реализован в этой транспортной ветке.
