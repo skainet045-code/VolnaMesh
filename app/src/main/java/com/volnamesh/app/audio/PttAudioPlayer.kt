@@ -93,8 +93,8 @@ class PttAudioPlayer(context: Context) {
                     audioTrack.write(pcm, 0, pcm.size, AudioTrack.WRITE_BLOCKING)
                 }
             }
-        } catch (_: kotlinx.coroutines.CancellationException) {
-            throw
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
         } catch (_: Throwable) {
             // A malformed frame is discarded; later frames may still be playable.
         } finally {
