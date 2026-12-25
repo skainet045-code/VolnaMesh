@@ -1,0 +1,298 @@
+package com.volnamesh.app.data.audio
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
+import androidx.core.content.ContextCompat
+import com.volnamesh.app.core.crypto.ChannelKeyProvider
+import com.volnamesh.app.core.crypto.MeshPacketEncryption
+import com.volnamesh.app.domain.audio.VoiceCodec
+import com.volnamesh.app.domain.audio.VoiceFrame
+import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.domain.mesh.MeshPayloadType
+import com.volnamesh.app.domain.transport.HybridTransportManager
+import com.volnamesh.app.service.MeshForegroundService
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.math.sqrt
+
+/**
+ * Captures mono PCM16 through VOICE_COMMUNICATION and sends IMA ADPCM Mesh frames.
+ * Call startPushToTalk/startVoiceNote only from an explicit, visible user action.
+ */
+class PttAudioRecorder(
+    context: Context,
+    private val nodeId: String,
+    private val channelKeys: ChannelKeyProvider,
+    private val packetEncryption: MeshPacketEncryption,
+    private val transportManager: HybridTransportManager,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val sampleRateHz: Int = SAMPLE_RATE_HZ
+) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val lifecycleMutex = Mutex()
+
+    private val mutableLevel = MutableStateFlow(0f)
+    val audioLevel: StateFlow<Float> = mutableLevel.asStateFlow()
+
+    private val mutableRecording = MutableStateFlow(false)
+    val isRecording: StateFlow<Boolean> = mutableRecording.asStateFlow()
+
+    private val mutableVoiceNoteMode = MutableStateFlow(false)
+    val isVoiceNoteMode: StateFlow<Boolean> = mutableVoiceNoteMode.asStateFlow()
+
+    @Volatile
+    private var activeRecorder: AudioRecord? = null
+
+    @Volatile
+    private var activeMode: CaptureMode? = null
+
+    private var captureJob: Job? = null
+    private var sendJob: Job? = null
+    private var frameChannel: Channel<ShortArray>? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
+    private var sequenceNumber = 0L
+
+    init {
+        require(nodeId.matches(Regex("[a-fA-F0-9]{16}"))) {
+            "nodeId must be an 8-byte hexadecimal identifier"
+        }
+        require(sampleRateHz == 8_000 || sampleRateHz == 16_000)
+    }
+
+    suspend fun startPushToTalk(channelId: Int): Boolean =
+        startCapture(channelId, CaptureMode.PUSH_TO_TALK)
+
+    suspend fun startVoiceNote(channelId: Int): Boolean =
+        startCapture(channelId, CaptureMode.VOICE_NOTE)
+
+    private suspend fun startCapture(channelId: Int, mode: CaptureMode): Boolean =
+        lifecycleMutex.withLock {
+            if (mutableRecording.value) return@withLock false
+            require(channelId in MeshPacket.MIN_CHANNEL_ID..MeshPacket.MAX_CHANNEL_ID)
+            val key = channelKeys.keyFor(channelId)
+                ?: throw IllegalStateException("No key is configured for channel $channelId")
+            check(
+                ContextCompat.checkSelfPermission(
+                    appContext,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+            ) { "Microphone permission is required for Push-to-Talk" }
+
+            val frameSamples = if (mode == CaptureMode.PUSH_TO_TALK) {
+                PTT_FRAME_SAMPLES * sampleRateHz / SAMPLE_RATE_HZ
+            } else {
+                VOICE_NOTE_FRAME_SAMPLES * sampleRateHz / SAMPLE_RATE_HZ
+            }
+            val minimumBuffer = AudioRecord.getMinBufferSize(
+                sampleRateHz,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT
+            )
+            check(minimumBuffer > 0) { "AudioRecord does not support $sampleRateHz Hz mono PCM16" }
+
+            val recorder = AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(sampleRateHz)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build()
+                )
+                .setBufferSizeInBytes(maxOf(minimumBuffer * 2, frameSamples * 4))
+                .build()
+
+            check(recorder.state == AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                "AudioRecord initialization failed"
+            }
+
+            // This is only invoked after the UI has explicitly requested microphone capture.
+            try {
+                ContextCompat.startForegroundService(
+                    appContext,
+                    MeshForegroundService.createStartIntent(appContext, includeMicrophone = true)
+                )
+                recorder.startRecording()
+                check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                    "AudioRecord did not enter recording state"
+                }
+            } catch (exception: Exception) {
+                runCatching { recorder.release() }
+                throw exception
+            }
+
+            activeRecorder = recorder
+            activeMode = mode
+            sequenceNumber = 0L
+            mutableVoiceNoteMode.value = mode == CaptureMode.VOICE_NOTE
+            mutableRecording.value = true
+
+            attachAudioEffects(recorder)
+            val queue = Channel<ShortArray>(
+                capacity = SEND_QUEUE_CAPACITY,
+                onBufferOverflow = BufferOverflow.DROP_OLDEST
+            )
+            frameChannel = queue
+
+            sendJob = scope.launch(dispatcher) {
+                try {
+                    for (samples in queue) {
+                        val encodedAudio = VoiceCodec.encode(samples)
+                        val voiceFrame = VoiceFrame(
+                            sequenceNumber = sequenceNumber++,
+                            sampleRateHz = sampleRateHz,
+                            sampleCount = samples.size,
+                            encodedAudio = encodedAudio
+                        )
+                        val payloadType = if (mode == CaptureMode.PUSH_TO_TALK) {
+                            MeshPayloadType.PTT_AUDIO
+                        } else {
+                            MeshPayloadType.VOICE_NOTE
+                        }
+                        val packet = packetEncryption.seal(
+                            plaintext = VoiceFrameCodec.encode(voiceFrame),
+                            key = key,
+                            senderId = nodeId,
+                            channelId = channelId,
+                            payloadType = payloadType
+                        )
+                        transportManager.send(packet)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A temporary transport interruption must not crash microphone capture.
+                }
+            }
+
+            captureJob = scope.launch(dispatcher) {
+                val frame = ShortArray(frameSamples)
+                try {
+                    while (mutableRecording.value) {
+                        var filled = 0
+                        while (filled < frame.size && mutableRecording.value) {
+                            val read = recorder.read(
+                                frame,
+                                filled,
+                                frame.size - filled,
+                                AudioRecord.READ_BLOCKING
+                            )
+                            if (read == AudioRecord.ERROR_DEAD_OBJECT) {
+                                throw IllegalStateException("Audio input device was disconnected")
+                            }
+                            if (read < 0) throw IllegalStateException("AudioRecord read failed: $read")
+                            filled += read
+                        }
+                        if (filled != frame.size || !mutableRecording.value) break
+
+                        mutableLevel.value = calculateRms(frame)
+                        queue.send(frame.copyOf())
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    mutableRecording.value = false
+                } finally {
+                    queue.close()
+                    releaseAudioEffects()
+                    if (activeRecorder === recorder) activeRecorder = null
+                    runCatching {
+                        if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+                    }
+                    runCatching { recorder.release() }
+                }
+            }
+            true
+        }
+
+    suspend fun stop() = lifecycleMutex.withLock {
+        if (!mutableRecording.value && activeRecorder == null) return@withLock
+        val completedMode = activeMode
+        mutableRecording.value = false
+        runCatching { activeRecorder?.stop() }
+        captureJob?.cancelAndJoin()
+        captureJob = null
+        frameChannel?.close()
+        sendJob?.join()
+        sendJob = null
+        frameChannel = null
+        activeMode = null
+        mutableLevel.value = 0f
+        mutableVoiceNoteMode.value = false
+
+        // Keep the connected-device foreground service, but remove the microphone type.
+        runCatching {
+            ContextCompat.startForegroundService(
+                appContext,
+                MeshForegroundService.createStartIntent(appContext, includeMicrophone = false)
+            )
+        }
+        if (completedMode == CaptureMode.PUSH_TO_TALK) {
+            runCatching { RogerBeep(appContext).playAndVibrate() }
+        }
+    }
+
+    private fun attachAudioEffects(recorder: AudioRecord) {
+        if (NoiseSuppressor.isAvailable()) {
+            noiseSuppressor = runCatching {
+                NoiseSuppressor.create(recorder.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
+        }
+        if (AcousticEchoCanceler.isAvailable()) {
+            echoCanceler = runCatching {
+                AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
+        }
+    }
+
+    private fun releaseAudioEffects() {
+        runCatching { noiseSuppressor?.enabled = false }
+        runCatching { noiseSuppressor?.release() }
+        noiseSuppressor = null
+        runCatching { echoCanceler?.enabled = false }
+        runCatching { echoCanceler?.release() }
+        echoCanceler = null
+    }
+
+    private fun calculateRms(samples: ShortArray): Float {
+        var sum = 0.0
+        samples.forEach { sample ->
+            val normalized = sample.toDouble() / Short.MAX_VALUE
+            sum += normalized * normalized
+        }
+        return (sqrt(sum / samples.size).toFloat()).coerceIn(0f, 1f)
+    }
+
+    private enum class CaptureMode { PUSH_TO_TALK, VOICE_NOTE }
+
+    companion object {
+        private const val SAMPLE_RATE_HZ = 8_000
+        private const val PTT_FRAME_SAMPLES = 320 // 40 ms at 8 kHz
+        private const val VOICE_NOTE_FRAME_SAMPLES = 1_600 // 200 ms at 8 kHz
+        private const val SEND_QUEUE_CAPACITY = 8
+    }
+}
