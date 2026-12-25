@@ -70,7 +70,7 @@ class MeshProtocolTest {
             assertNull(reassembler.accept(fragment))
             assertNull(reassembler.accept(fragment))
         }
-        assertArrayEquals(bytes, reassembler.accept(fragments.first()))
+        assertArrayEquals(bytes, reassembler.accept(fragments.last()))
     }
 
     @Test fun reassemblerRejectsCorruptedFragment() {
