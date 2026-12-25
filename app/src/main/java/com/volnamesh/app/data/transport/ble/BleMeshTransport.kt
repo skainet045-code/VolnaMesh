@@ -112,6 +112,7 @@ class BleMeshTransport(
     private val capabilities: BleCapabilities? = adapter?.let(BleCapabilities::fromAdapter)
     val hardwareCapabilities: BleCapabilities? get() = capabilities
     val currentScanMode: BleScanMode get() = scanMode
+    val currentRadioMode: BleRadioMode get() = radioMode
     private val reassembler = PacketReassembler(maxPendingTransfers = MAX_PENDING_TRANSFERS)
     private val connectedGattPeers = ConcurrentHashMap<String, GattPeer>()
     private val connectingAddresses = ConcurrentHashMap.newKeySet<String>()
