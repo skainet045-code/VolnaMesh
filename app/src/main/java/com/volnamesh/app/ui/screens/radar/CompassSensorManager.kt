@@ -114,8 +114,9 @@ class CompassSensorManager(context: Context) : SensorEventListener {
         }
 
         val provider = when {
-            runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false) ->
-                LocationManager.GPS_PROVIDER
+            hasFine && runCatching {
+                locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            }.getOrDefault(false) -> LocationManager.GPS_PROVIDER
             hasCoarse && runCatching {
                 locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
             }.getOrDefault(false) -> LocationManager.NETWORK_PROVIDER
