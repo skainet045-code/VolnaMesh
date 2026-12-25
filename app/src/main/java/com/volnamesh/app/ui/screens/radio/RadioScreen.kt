@@ -1,8 +1,14 @@
 package com.volnamesh.app.ui.screens.radio
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -73,6 +79,16 @@ fun RadioScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
+    val pulseTransition = rememberInfiniteTransition(label = "ptt-pulse")
+    val pulse by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_100, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ptt-pulse-progress"
+    )
 
     Column(
         modifier = modifier
@@ -266,8 +282,15 @@ fun RadioScreen(
                         style = Stroke(width = 1.dp.toPx())
                     )
                     if (state.isTransmitting) {
+                        val pulseRadius = outer * (0.62f + pulse * 0.32f)
                         drawCircle(
-                            color = VolnaColors.SignalOrange.copy(alpha = 0.14f),
+                            color = VolnaColors.SignalOrange.copy(alpha = (1f - pulse) * 0.42f),
+                            radius = pulseRadius,
+                            center = center,
+                            style = Stroke(width = 2.dp.toPx())
+                        )
+                        drawCircle(
+                            color = VolnaColors.SignalOrange.copy(alpha = 0.10f),
                             radius = outer - 20.dp.toPx(),
                             center = center
                         )
