@@ -52,12 +52,12 @@ private val permissionCards = listOf(
     PermissionCardContent(
         PermissionFeature.SOS_COMPASS,
         "SOS-компас",
-        "Получение GPS-координат только при использовании функции SOS."
+        "GPS не запрашивается при старте. Доступ появится при первом использовании SOS-компаса."
     ),
     PermissionCardContent(
         PermissionFeature.MICROPHONE,
         "Микрофон / PTT",
-        "Запись голоса при нажатии кнопки передачи."
+        "Микрофон не запрашивается при старте. Доступ появится при первом удержании PTT."
     ),
     PermissionCardContent(
         PermissionFeature.NOTIFICATIONS,
@@ -180,6 +180,8 @@ fun PermissionOnboardingScreen(
                     content = card,
                     isGranted = isGranted,
                     permissionNotRequired = permissionsRequired.isEmpty(),
+                    requestOnDemand = card.feature == PermissionFeature.MICROPHONE ||
+                        card.feature == PermissionFeature.SOS_COMPASS,
                     onRequest = { onRequestPermission(card.feature) }
                 )
             }
@@ -274,6 +276,7 @@ private fun PermissionCard(
     content: PermissionCardContent,
     isGranted: Boolean,
     permissionNotRequired: Boolean,
+    requestOnDemand: Boolean,
     onRequest: () -> Unit
 ) {
     Card(
@@ -302,12 +305,14 @@ private fun PermissionCard(
                     when {
                         permissionNotRequired -> "НЕ НУЖНО"
                         isGranted -> "ГОТОВО"
+                        requestOnDemand -> "ПО ТРЕБОВАНИЮ"
                         else -> "НУЖНО"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = when {
                         permissionNotRequired -> MaterialTheme.colorScheme.secondary
                         isGranted -> MaterialTheme.colorScheme.primary
+                        requestOnDemand -> MaterialTheme.colorScheme.secondary
                         else -> MaterialTheme.colorScheme.error
                     },
                     fontWeight = FontWeight.Bold
@@ -318,7 +323,7 @@ private fun PermissionCard(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (!permissionNotRequired && !isGranted) {
+            if (!permissionNotRequired && !isGranted && !requestOnDemand) {
                 Button(
                     onClick = onRequest,
                     modifier = Modifier
@@ -327,6 +332,12 @@ private fun PermissionCard(
                 ) {
                     Text("Разрешить")
                 }
+            } else if (requestOnDemand && !isGranted) {
+                Text(
+                    "Разрешение появится при первом действии с этой функцией.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
             }
         }
     }
