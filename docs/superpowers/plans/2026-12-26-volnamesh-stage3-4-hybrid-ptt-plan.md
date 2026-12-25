@@ -2,11 +2,11 @@
 
 > **For agentic workers:** Implement the plan task-by-task and review each task before moving on. Steps use checkbox syntax; each completed task must have its own CI verification checkpoint.
 
-**Goal:** Build BLE GATT, Wi-Fi Direct, and optional MQTT transport adapters around one MeshRouter, then provide encrypted low-bitrate Push-to-Talk audio.
+**Goal:** Build BLE GATT, Wi-Fi Direct, Bluetooth Classic RFCOMM fallback, and optional MQTT transport adapters around one MeshRouter, then provide encrypted low-bitrate Push-to-Talk audio.
 
 **Architecture:** Domain owns transport contracts, packet routing, key derivation contracts, and pure audio codec logic. Android data adapters own Bluetooth, Wi-Fi Direct, MQTT, Keystore persistence, AudioRecord, and AudioTrack. HybridTransportManager coordinates transport lifecycle, power policy, and bridge forwarding without duplicating deduplication.
 
-**Tech Stack:** Kotlin, Coroutines/Flow/StateFlow, Android SDK 35 (minSdk 26), Java 17, Hilt 2.57.2, Android Bluetooth LE/GATT, WifiP2pManager, Eclipse Paho MQTT v3.1.1 1.2.5, Android Keystore AES-GCM, IMA ADPCM.
+**Tech Stack:** Kotlin, Coroutines/Flow/StateFlow, Android SDK 35 (minSdk 26), Java 17, Hilt 2.57.2, Android Bluetooth LE/GATT + Classic RFCOMM, WifiP2pManager, Eclipse Paho MQTT v3.1.1 1.2.5, Android Keystore AES-GCM, IMA ADPCM.
 
 **Spec:** `docs/superpowers/specs/2026-12-26-volnamesh-stage3-4-hybrid-ptt-design.md`
 
@@ -108,6 +108,8 @@
 **Files:**
 - Create: `app/src/main/java/com/volnamesh/app/data/transport/wifidirect/WifiDirectTransport.kt`
 - Create: `app/src/main/java/com/volnamesh/app/data/transport/wifidirect/SocketPacketConnection.kt`
+- Create: `app/src/main/java/com/volnamesh/app/data/transport/classic/BluetoothClassicTransport.kt`
+- Test: `app/src/test/java/com/volnamesh/app/data/transport/classic/RfcommFrameCodecTest.kt`
 - Modify: `app/src/main/AndroidManifest.xml`
 - Test: `app/src/test/java/com/volnamesh/app/data/transport/wifidirect/SocketFrameCodecTest.kt`
 
