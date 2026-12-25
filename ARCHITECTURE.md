@@ -1,51 +1,79 @@
 # Архитектура ВолнаMesh
 
-Проект использует **Clean Architecture + MVVM**. Слои разделены так, чтобы экраны не зависели от сетевых реализаций, а транспортные ошибки не проникали в UI.
+Проект использует **Clean Architecture + MVVM**. Экраны не зависят от конкретных сетевых API, транспортные ошибки не проникают в UI, а Mesh-маршрутизация не знает о физическом канале доставки.
 
-## Модули и пакеты
+## Слои и пакеты
 
-- **presentation** — Compose UI, Material 3 theme, navigation, ViewModel и UI-state.
-- **domain** — сущности Mesh, интерфейсы репозиториев и use cases; не должен зависеть от Android UI или транспорта.
-- **data** — реализации репозиториев, Room, транспортные источники и преобразование DTO.
-- **core** — общие типы, диспетчеры Coroutines, обработка ошибок, криптографические и платформенные абстракции.
-- **service** — Android Foreground Service и пользовательски видимый lifecycle долгоживущей связи.
-- **di** — Hilt modules и сборка графа зависимостей.
+- **presentation** — Compose UI, Material 3, navigation, ViewModel и UI-state.
+- **domain** — MeshPacket, MeshRouter, transport contract, network mode, voice-frame модели и use cases.
+- **data** — BLE, Wi-Fi Direct, MQTT и audio hardware adapters.
+- **core** — криптография, node identity, системный monitor сети/батареи и общие типы.
+- **service** — Android Foreground Service и видимый lifecycle долгоживущего эфира.
+- **di** — Hilt modules для транспорта, криптографии, аудио и системных служб.
 
-## Транспортная архитектура
+## Гибридная транспортная архитектура
 
-Единый интерфейс транспортного слоя позволит использовать несколько каналов:
+MeshTransport унифицирует состояние, входящие бинарные пакеты и отправку. HybridTransportManager владеет lifecycle транспортов и передаёт все входящие кадры в MeshRouter.
 
-1. **BLE** — discovery и небольшие управляющие/текстовые Mesh-пакеты. В этапе 3 используется устойчивый фильтр по UUID сервиса приложения, а GATT-очереди сериализуются с защитой от конкурентного доступа.
-2. **Wi-Fi Direct** — основной кандидат на высокоскоростной канал для голоса и больших полезных нагрузок. Передача выполняется по локальным сокетам.
-3. **Bluetooth Classic RFCOMM** — fallback для случаев, когда Wi-Fi Direct недоступен или нестабилен. Его доступность зависит от аппаратной реализации и политики Android.
+### BLE — обнаружение и компактные пакеты
 
-Mesh-маршрутизация, идентификаторы пакетов, TTL, повторные передачи и дедупликация относятся к отдельному протокольному слою и не должны зависеть от того, какой транспорт доставил пакет.
+- Сканирование использует ScanFilter по постоянному UUID службы приложения.
+- Устройство отдельно проверяет поддержку LE Coded PHY и Extended Advertising.
+- Turbo запрашивает primary/secondary PHY_LE_CODED и TX power HIGH только при поддержке обеих возможностей; иначе используется legacy advertising с TX power HIGH.
+- ScanFilter/Extended scan используются, когда API и адаптер позволяют; при сбое расширенного сканирования выполняется fallback.
+- GATT передача использует пакетную фрагментацию, MTU-aware payload, transfer ID, индекс/количество, totalSize и CRC32. GATT writes сериализуются per peer.
+- Фактически согласованные TX/RX PHY показываются отдельно от аппаратной поддержки и запрошенного режима.
+- SOS marker включается в advertising payload. BLE discovery остаётся best-effort в фоне: Doze и OEM ограничения не отменяются одним ScanFilter.
 
-## Фоновая работа
+### Wi-Fi Direct — high-throughput локальный канал
 
-`MeshForegroundService` в этапе 1 реализует основу foreground lifecycle: notification channel, постоянное уведомление, stop action и проверку разрешения микрофона при запросе microphone-типа. Служба декларирует `connectedDevice|microphone`; на этапе 1 фактическая BLE/Wi-Fi работа не запускается. Транспорт и peer count появятся в этапе 3, захват/воспроизведение аудио — в этапе 4.
+- WifiDirectTransport инициализирует WifiP2pManager, публикует список обнаруженных соседей и соединяется с выбранным устройством.
+- Group Owner поднимает TCP ServerSocket; клиент подключается к group-owner address.
+- Кадры имеют 4-байтный length prefix; размер проверяется до выделения буфера, максимум 300 KiB.
+- Socket IO работает на IO dispatcher и закрывается при disconnect/stop.
+- Wi-Fi Direct является локальным P2P каналом, не считается интернетом и не гарантирует широкополосный доступ.
 
-На Android 14+ типы Foreground Service и соответствующие разрешения должны быть объявлены в Manifest. Microphone FGS требует выданного `RECORD_AUDIO` и должен активироваться из видимого пользовательского контекста; фоновые исключения ОС нельзя считать гарантией.
+### Internet MQTT — опциональный bridge
 
-## Офлайн-сеть и разрешения
+- InternetMqttTransport использует Eclipse Paho MQTT async client через TLS URI ssl://host:8883.
+- Публичный broker pool: broker.hivemq.com и test.mosquitto.org, failover и ограниченный exponential backoff.
+- MQTT активируется только при включённом пользовательском bridge, validated Internet и заряде выше 15% без системного low-battery сигнала. По умолчанию переключатель bridge включён.
+- Перед публикацией payload уже является AES-GCM ciphertext. В topic передаётся открытый channel ID для публичного канала или opaque HMAC-derived ID для закрытого канала.
+- Публичные брокеры — общие тестовые endpoints. TLS защищает только участок телефон—брокер; broker видит topic/сетевые метаданные, не предоставляет гарантированных ACL/SLA или приватности. Opaque topic не является контролем доступа.
+- При отсутствии MQTT или интернета режим остаётся OFFLINE_MESH; BLE/Wi-Fi локальная сеть продолжает работать.
 
-Manifest включает `INTERNET` для локальных Wi-Fi Direct сокетов. Это нормальное Android-разрешение для сетевого сокета и не подразумевает облачное API, сервер или доступ к интернету. Будущему сетевому коду запрещено добавлять зависимость от удалённой серверной инфраструктуры.
+## Mesh-протокол, маршрутизация и защита
 
-- API 26–30: legacy Bluetooth + location для BLE scan; location для Wi-Fi Direct.
-- API 31–32: `BLUETOOTH_SCAN`, `BLUETOOTH_ADVERTISE`, `BLUETOOTH_CONNECT`; location для Wi-Fi Direct.
-- API 33–35: Bluetooth runtime permissions, `NEARBY_WIFI_DEVICES`, `POST_NOTIFICATIONS`; точное местоположение SOS-компаса запрашивается отдельно.
-- Микрофон запрашивается отдельно при включении PTT.
-- Battery optimization settings и OEM autostart подсказки доступны как добровольные настройки пользователя; приложение не пытается автоматически менять их или подавлять системные ограничения.
+- MeshPacket сохраняет wire values payload types 1–5 и расширяется PTT_AUDIO=6, VOICE_NOTE=7.
+- MeshPacketCodec ограничивает размеры, валидирует поля и отклоняет trailing bytes.
+- MeshRouter дедуплицирует UUID между BLE/Wi-Fi/MQTT, исключает ingress transport и выполняет TTL relay только при TTL > 1.
+- PacketDeduplicator — bounded in-memory LRU. Устойчивый replay cache после рестарта и история перенесутся в Room на этапе 6.
+- Payload шифруется AES-256-GCM, 12-byte nonce, 128-bit tag. Routing/header metadata аутентифицируется через AAD, TTL не входит в AAD, потому что меняется при relay.
+- Закрытый канал использует PBKDF2-HMAC-SHA256 (310 000 итераций) для AES-256 key и HMAC-SHA256 для opaque topic ID. Слабая парольная фраза допускает offline guessing; рекомендации по качеству пароля отобразит этап 5.
+- Node ID — случайные 8 bytes, постоянные локально; частные значения профиля хранятся AES-GCM с ключом Android Keystore.
+- Открытый канал не является конфиденциальным. Его ключ — публичная совместимая ключевая фраза, а не секрет.
 
-## Шесть этапов реализации
+## Аудио PTT
 
-1. **Основа Android** — Gradle, Manifest, Android 8–15 permissions, Hilt/MVVM, onboarding, tactical dark theme, battery/OEM guidance, foreground-service foundation и GitHub Actions.
-2. **Ядро Mesh** — компактный бинарный MeshPacket, serializer, PacketFragmenter + CRC32, дедупликация, TTL relay, AES-GCM.
-3. **Гибридный транспорт** — BLE ScanFilter/Advertising/GATT, Wi-Fi Direct, Bluetooth Classic RFCOMM fallback и полная реализация MeshForegroundService.
-4. **Аудиодвижок** — PttAudioRecorder/PttAudioPlayer, AudioRecord/AudioTrack, noise suppression, echo cancellation, Roger Beep.
-5. **Рация и навигация** — PTT UI, каналы 1–99/закрытый канал, radar, SOS compass и офлайн-передача APK.
-6. **Mesh-чат и релиз** — Room, личные/общие чаты, голосовые сообщения, hardening, R8/ProGuard и RuStore release.
+- VoiceCodec реализует IMA ADPCM 4-bit на Kotlin: PCM16 mono 8/16 kHz, predictor/index header, packed nibbles, odd sample count.
+- Live PTT использует около 40 ms на кадр; voice notes — около 200 ms на аудио-сегмент для снижения сетевой/кодековой задержки.
+- VoiceFrameCodec включает sequence number, sample rate, sample count и длину encoded payload, проверяя границы перед чтением.
+- PttAudioRecorder использует AudioRecord / VOICE_COMMUNICATION, ограниченную очередь передачи, RMS StateFlow и NoiseSuppressor/AEC только при аппаратной доступности.
+- PttAudioPlayer расшифровывает PTT_AUDIO/VOICE_NOTE, использует 2-frame jitter prebuffer и bounded SpeakerQueue, чтобы не накладывать разные голоса.
+- RogerBeep генерирует локальный двухтональный звук и короткую вибрацию.
+- Audio hardware path и реальная акустика должны быть проверены на телефонах; unit tests/CI не могут проверить микрофон, AEC, динамик или radio performance.
 
-## Ограничения
+## Foreground Service и разрешения
 
-BLE ScanFilter повышает адресность сканирования, но не отменяет Android/OEM ограничения частоты фонового сканирования, энергосбережения, выключенного Bluetooth или принудительной остановки приложения. RSSI не является точным измерением дистанции, а P2P-дальность/скорость зависят от условий радиоканала.
+MeshForegroundService запускает local Mesh manager и показывает постоянное уведомление: статус Онлайн + Mesh / Автономный эфир и число найденных BLE/GATT узлов. Service использует connectedDevice для работы транспортов. microphone FGS type добавляется только по явному пользовательскому запросу PTT при выданном RECORD_AUDIO; после завершения захвата служба возвращается к connected-device type.
+
+- Android 8–11: legacy Bluetooth runtime/location permissions согласно API и Wifi P2P discovery.
+- Android 12+: BLUETOOTH_SCAN, BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT.
+- Android 13+: NEARBY_WIFI_DEVICES, POST_NOTIFICATIONS.
+- Microphone permission и microphone FGS type включаются только в PTT сценарии.
+- INTERNET нужен для локальных Wi-Fi Direct sockets и опционального MQTT, но собственный cloud backend не используется.
+- Battery / OEM настройки пользователь меняет вручную через системные экраны; приложение не обходит Doze или ограничения платформы.
+
+## Что остаётся на этапах 5–6
+
+Compose экран рации, каналы и UI паролей, Radar/RSSI, SOS-компас, офлайн-передача APK, Room persistence/replay protection, история Mesh-чата, голосовые заметки UI, release signing и RuStore pipeline. Bluetooth Classic RFCOMM пока не реализован в этой транспортной ветке.
