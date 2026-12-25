@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private data class AudioUiSnapshot(
     val level: Float,
@@ -79,6 +81,7 @@ class RadioViewModel @Inject constructor(
         )
     )
     val uiState: StateFlow<RadioUiState> = mutableState.asStateFlow()
+    private val pttLifecycleMutex = Mutex()
 
     init {
         viewModelScope.launch {
@@ -234,26 +237,27 @@ class RadioViewModel @Inject constructor(
         }
     }
 
-    fun startPushToTalk() {
-        viewModelScope.launch {
-            runCatching { recorder.startPushToTalk(mutableState.value.channelId) }
-                .onSuccess { started ->
-                    if (!started) mutableState.update { it.copy(errorMessage = "Передача уже активна.") }
+    /**
+     * Suspends until AudioRecord has either started or failed. The caller must not
+     * wait for pointer release before this method returns.
+     */
+    suspend fun startPushToTalk(): Boolean = pttLifecycleMutex.withLock {
+        if (recorder.isRecording.value) return@withLock false
+        runCatching { recorder.startPushToTalk(mutableState.value.channelId) }
+            .onFailure { exception ->
+                mutableState.update {
+                    it.copy(errorMessage = exception.message ?: "Не удалось открыть микрофон.")
                 }
-                .onFailure { exception ->
-                    mutableState.update {
-                        it.copy(errorMessage = exception.message ?: "Не удалось открыть микрофон.")
-                    }
-                }
-        }
+            }
+            .getOrElse { false }
     }
 
-    fun stopPushToTalk() {
-        viewModelScope.launch {
-            runCatching { recorder.stop() }.onFailure { exception ->
-                mutableState.update {
-                    it.copy(errorMessage = exception.message ?: "Не удалось завершить передачу.")
-                }
+    /** Serialized with start so a fast release cannot overtake AudioRecord startup. */
+    suspend fun stopPushToTalk() = pttLifecycleMutex.withLock {
+        if (!recorder.isRecording.value) return@withLock
+        runCatching { recorder.stop() }.onFailure { exception ->
+            mutableState.update {
+                it.copy(errorMessage = exception.message ?: "Не удалось завершить передачу.")
             }
         }
     }
