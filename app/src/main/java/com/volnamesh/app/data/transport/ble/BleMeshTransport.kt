@@ -1,6 +1,7 @@
 package com.volnamesh.app.data.transport.ble
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
@@ -55,6 +56,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Coded PHY and TX power are requested only when hardware capabilities allow it.
  * The actual PHY is reported separately from the requested mode.
  */
+@SuppressLint("MissingPermission")
 class BleMeshTransport(
     context: Context,
     private val nodeId: String,
@@ -182,6 +184,7 @@ class BleMeshTransport(
     }
 
     override suspend fun send(encodedPacket: ByteArray): Boolean {
+        checkPermissions()
         if (!running || encodedPacket.isEmpty() ||
             encodedPacket.size > PacketFragmenter.MAX_PACKET_BYTES
         ) return false
@@ -231,6 +234,7 @@ class BleMeshTransport(
 
     /** Switch between long-range Turbo and lower-duty Eco advertisement modes. */
     fun setRadioMode(mode: BleRadioMode) {
+        if (running) checkPermissions()
         if (radioMode == mode) return
         radioMode = mode
         if (!running) return
@@ -246,6 +250,7 @@ class BleMeshTransport(
         batteryPercent: Int,
         batteryLow: Boolean
     ) {
+        if (running) checkPermissions()
         val nextMode = BleScanPolicy.resolve(
             screenInteractive = screenInteractive,
             pttActive = pttActive,
@@ -263,6 +268,7 @@ class BleMeshTransport(
      * and compact node ID to remain inside the 31-byte legacy data limit.
      */
     fun setSosBeacon(active: Boolean, payload: ByteArray = ByteArray(0)) {
+        if (running) checkPermissions()
         require(payload.size <= MAX_SOS_BEACON_PAYLOAD_BYTES)
         sosActive = active
         currentBeaconData = payload.copyOf()
