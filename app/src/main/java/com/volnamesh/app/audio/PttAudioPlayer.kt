@@ -57,8 +57,8 @@ class PttAudioPlayer(context: Context) {
         return queue.trySend(Frame(speakerId, encoded.copyOf(), sampleCount, sampleRate)).isSuccess
     }
 
-    suspend fun endTransmission(speakerId: String) {
-        if (_activeSpeaker.value == speakerId) {
+    suspend fun endTransmission(speakerId: String? = null) {
+        if (speakerId == null || _activeSpeaker.value == speakerId) {
             playRogerBeep()
             vibrateRogerBeep()
             _activeSpeaker.value = null
