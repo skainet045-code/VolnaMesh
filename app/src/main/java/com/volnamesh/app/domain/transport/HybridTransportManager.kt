@@ -34,6 +34,7 @@ class HybridTransportManager(
     private val router: MeshRouter,
     private val internetValidated: StateFlow<Boolean>,
     private val batteryStatus: StateFlow<BatteryStatus>,
+    private val screenInteractive: StateFlow<Boolean> = MutableStateFlow(true),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     bridgeEnabledByDefault: Boolean = true
 ) {
@@ -46,6 +47,7 @@ class HybridTransportManager(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lifecycleMutex = Mutex()
     private val mutableRequestedBridge = MutableStateFlow(bridgeEnabledByDefault)
+    private val mutablePttActive = MutableStateFlow(false)
     private val mutableEffectiveBridge = MutableStateFlow(false)
     private val mutableNetworkMode = MutableStateFlow(NetworkMode.OFFLINE_MESH)
     private val mutableIncoming = MutableSharedFlow<MeshPacket>(
@@ -127,6 +129,23 @@ class HybridTransportManager(
 
             jobs += scope.launch(dispatcher) {
                 combine(
+                    screenInteractive,
+                    batteryStatus,
+                    mutablePttActive
+                ) { screenOn, battery, pttActive ->
+                    Triple(screenOn, battery, pttActive)
+                }.collect { (screenOn, battery, pttActive) ->
+                    bleTransport.updateActivityContext(
+                        screenInteractive = screenOn,
+                        pttActive = pttActive,
+                        batteryPercent = battery.percent,
+                        batteryLow = battery.systemLow
+                    )
+                }
+            }
+
+            jobs += scope.launch(dispatcher) {
+                combine(
                     bleTransport.state,
                     wifiTransport.state,
                     mqttTransport.state
@@ -154,6 +173,10 @@ class HybridTransportManager(
 
     fun setBridgeEnabled(enabled: Boolean) {
         mutableRequestedBridge.value = enabled
+    }
+
+    fun setPttActive(active: Boolean) {
+        mutablePttActive.value = active
     }
 
     /** Routes a locally originated packet through every currently connected transport. */

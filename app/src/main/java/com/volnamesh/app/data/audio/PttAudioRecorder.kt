@@ -160,6 +160,7 @@ class PttAudioRecorder(
             sequenceNumber = 0L
             mutableVoiceNoteMode.value = mode == CaptureMode.VOICE_NOTE
             mutableRecording.value = true
+            transportManager.setPttActive(true)
 
             attachAudioEffects(recorder)
             val queue = Channel<ShortArray>(
@@ -244,6 +245,7 @@ class PttAudioRecorder(
                     }
                     downgradeForegroundServiceOnStop = true
                     mutableRecording.value = false
+                    transportManager.setPttActive(false)
                     mutableLevel.value = 0f
                 }
             }
@@ -255,6 +257,7 @@ class PttAudioRecorder(
         val completedMode = activeMode
         downgradeForegroundServiceOnStop = downgradeForegroundService
         mutableRecording.value = false
+        transportManager.setPttActive(false)
         runCatching { activeRecorder?.stop() }
         captureJob?.cancelAndJoin()
         captureJob = null

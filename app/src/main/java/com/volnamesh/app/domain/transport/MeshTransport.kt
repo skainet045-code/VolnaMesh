@@ -20,6 +20,14 @@ interface MeshTransport {
     /** Provides channel-to-topic routing before start; transports without topics may ignore it. */
     fun configureChannelTopics(topicsByChannelId: Map<Int, String>) = Unit
 
+    /** Called by the manager when screen, PTT or battery policy changes. */
+    fun updateActivityContext(
+        screenInteractive: Boolean,
+        pttActive: Boolean,
+        batteryPercent: Int,
+        batteryLow: Boolean
+    ) = Unit
+
     suspend fun start()
     suspend fun stop()
 

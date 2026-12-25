@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.PowerManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,10 @@ class MeshSystemMonitor(context: Context) {
 
     private val mutableBatteryStatus = MutableStateFlow(BatteryStatus(100, false))
     val batteryStatus: StateFlow<BatteryStatus> = mutableBatteryStatus.asStateFlow()
+
+    private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+    private val mutableScreenInteractive = MutableStateFlow(powerManager.isInteractive)
+    val screenInteractive: StateFlow<Boolean> = mutableScreenInteractive.asStateFlow()
 
     @Volatile private var started = false
     @Volatile private var systemBatteryLow = false
@@ -58,6 +63,14 @@ class MeshSystemMonitor(context: Context) {
             when (intent?.action) {
                 Intent.ACTION_BATTERY_LOW -> systemBatteryLow = true
                 Intent.ACTION_BATTERY_OKAY -> systemBatteryLow = false
+                Intent.ACTION_SCREEN_ON -> {
+                    mutableScreenInteractive.value = true
+                    return
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    mutableScreenInteractive.value = false
+                    return
+                }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                     val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
@@ -92,6 +105,8 @@ class MeshSystemMonitor(context: Context) {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_BATTERY_LOW)
             addAction(Intent.ACTION_BATTERY_OKAY)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
         }
         val sticky = runCatching {
             ContextCompat.registerReceiver(

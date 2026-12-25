@@ -246,6 +246,13 @@ class BleMeshTransport(
     }
 
     /** Update scan duty cycle from screen/PTT/battery lifecycle signals. */
+    override fun updateActivityContext(
+        screenInteractive: Boolean,
+        pttActive: Boolean,
+        batteryPercent: Int,
+        batteryLow: Boolean
+    ) = updateScanContext(screenInteractive, pttActive, batteryPercent, batteryLow)
+
     fun updateScanContext(
         screenInteractive: Boolean,
         pttActive: Boolean,

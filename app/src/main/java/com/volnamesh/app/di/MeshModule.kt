@@ -91,6 +91,7 @@ object MeshModule {
         router = router,
         internetValidated = monitor.internetValidated,
         batteryStatus = monitor.batteryStatus,
+        screenInteractive = monitor.screenInteractive,
         bridgeEnabledByDefault = true
     )
 
