@@ -21,6 +21,28 @@ class ChannelKeyDeriver(
         require(iterations >= MIN_ITERATIONS)
     }
 
+    /**
+     * Derives a deterministic, publicly known key for an open channel.
+     * This makes packets interoperable without a password, but provides NO confidentiality:
+     * every client that knows the protocol can derive this key and decrypt the traffic.
+     */
+    fun deriveOpenChannel(channelId: Int): ChannelKeyMaterial {
+        require(channelId in 1..99)
+        val name = "open-$channelId"
+        val suffix = channelId.toString().toByteArray(StandardCharsets.UTF_8)
+        val encryptionBytes = sha256(OPEN_ENCRYPTION_PREFIX + suffix)
+        val topicKey = sha256(OPEN_TOPIC_PREFIX + suffix)
+        val salt = sha256(OPEN_SALT_PREFIX + suffix).copyOf(SALT_BYTES)
+        return ChannelKeyMaterial(
+            channelName = name,
+            salt = salt,
+            encryptionKey = SecretKeySpec(encryptionBytes, "AES"),
+            topicKey = topicKey,
+            topic = "volnamesh/v1/open/$channelId",
+            isPublic = true
+        )
+    }
+
     fun derive(
         password: CharArray,
         salt: ByteArray,
@@ -56,7 +78,8 @@ class ChannelKeyDeriver(
                 salt = salt.copyOf(),
                 encryptionKey = SecretKeySpec(encryptionBytes.copyOf(), "AES"),
                 topicKey = topicKey.copyOf(),
-                topic = TOPIC_PREFIX + topicDigest.toHex()
+                topic = TOPIC_PREFIX + topicDigest.toHex(),
+                isPublic = false
             )
         } finally {
             keySpec.clearPassword()
@@ -67,6 +90,9 @@ class ChannelKeyDeriver(
             pbeSalt.fill(0)
         }
     }
+
+    private fun sha256(bytes: ByteArray): ByteArray =
+        java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
 
     private fun hmacSha256(key: ByteArray, data: ByteArray): ByteArray =
         Mac.getInstance("HmacSHA256").run {
@@ -84,6 +110,9 @@ class ChannelKeyDeriver(
         const val SALT_BYTES = 16
         const val MAX_CHANNEL_NAME_BYTES = 128
 
+        private val OPEN_ENCRYPTION_PREFIX = "volnamesh/v1/public-open/aes-gcm/".toByteArray(StandardCharsets.UTF_8)
+        private val OPEN_TOPIC_PREFIX = "volnamesh/v1/public-open/topic/".toByteArray(StandardCharsets.UTF_8)
+        private val OPEN_SALT_PREFIX = "volnamesh/v1/public-open/salt/".toByteArray(StandardCharsets.UTF_8)
         private val PBE_SALT_PREFIX = "volnamesh/v1/pbkdf2/".toByteArray(StandardCharsets.UTF_8)
         private val ENCRYPTION_LABEL = "volnamesh/v1/aes-gcm".toByteArray(StandardCharsets.UTF_8)
         private val TOPIC_LABEL = "volnamesh/v1/mqtt-topic".toByteArray(StandardCharsets.UTF_8)
@@ -97,5 +126,6 @@ data class ChannelKeyMaterial internal constructor(
     val salt: ByteArray,
     val encryptionKey: SecretKey,
     val topicKey: ByteArray,
-    val topic: String
+    val topic: String,
+    val isPublic: Boolean = false
 )
