@@ -46,6 +46,7 @@ class PttAudioRecorder(
     private val channelKeys: ChannelKeyProvider,
     private val packetEncryption: MeshPacketEncryption,
     private val transportManager: HybridTransportManager,
+    private val rogerBeep: RogerBeep = RogerBeep(context),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val sampleRateHz: Int = SAMPLE_RATE_HZ
 ) {
@@ -259,7 +260,7 @@ class PttAudioRecorder(
         mutableVoiceNoteMode.value = false
 
         if (completedMode == CaptureMode.PUSH_TO_TALK) {
-            runCatching { RogerBeep(appContext).playAndVibrate() }
+            runCatching { rogerBeep.playAndVibrate() }
         }
     }
 
