@@ -60,8 +60,9 @@ ScanFilter по UUID повышает адресность сканирован�
 
 - Этап 1 подготовлен в PR #1 (stage-1-extended-onboarding).
 - Этап 2 подготовлен в PR #2 (stage-2-mesh-protocol); его CI проходил unit tests, lint и APK builds.
-- Объединённые этапы 3–4 разрабатываются в отдельной ветке stage-3-4-hybrid-transport-ptt, основанной на этапе 2. Сборка и тестирование идут через GitHub Actions; до полного CI и аппаратной проверки этапы 3–4 не объявляются завершёнными.
-- PR этапа 3–4 будет отдельным draft PR, направленным на ветку этапа 2. Никакие предыдущие PR автоматически не сливаются в main.
+- **Этапы 3–4: программная реализация завершена** в ветке `stage-3-4-hybrid-transport-ptt`, основанной на этапе 2. Для текущего HEAD `668cef77` GitHub Actions успешно выполнил unit tests, lintDebug, assembleDebug, assembleRelease и upload APK artifact (run `51847704614`).
+- PR #3 остаётся draft и направлен на ветку этапа 2. Изменения не слиты в main.
+- Осталась обязательная проверка на реальных Android-устройствах: BLE Coded PHY/фон, Wi-Fi Direct interoperability, микрофон/динамик/AEC и поведение OEM battery policies. Hosted CI не может заменить эти испытания.
 
 ## Разрешения и фоновые ограничения
 
