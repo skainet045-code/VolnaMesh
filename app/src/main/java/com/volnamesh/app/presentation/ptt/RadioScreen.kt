@@ -58,6 +58,8 @@ import com.volnamesh.app.presentation.theme.SignalOrange
 import com.volnamesh.app.presentation.theme.SurfaceCard
 import com.volnamesh.app.presentation.theme.TextPrimary
 import com.volnamesh.app.presentation.theme.TextSecondary
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 @Composable
 fun RadioScreen(
@@ -279,10 +281,19 @@ fun RadioScreen(
                                 } else {
                                     onRequestMicrophonePermission()
                                 }
-                                val released = tryAwaitRelease()
-                                if (started) {
-                                    viewModel.endPushToTalk()
-                                    if (released) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                try {
+                                    val released = tryAwaitRelease()
+                                    if (started && released) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                } finally {
+                                    if (started) {
+                                        // Pointer cancellation (navigation, gesture interruption, Activity stop)
+                                        // must never leave the microphone capture running.
+                                        withContext(NonCancellable) {
+                                            viewModel.endPushToTalk()
+                                        }
+                                    }
                                 }
                             }
                         )
