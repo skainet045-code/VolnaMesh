@@ -11,19 +11,21 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.volnamesh.app.presentation.navigation.StageAAppShell
 import com.volnamesh.app.presentation.onboarding.OnboardingPermissionPolicy
 import com.volnamesh.app.presentation.onboarding.OnboardingViewModel
 import com.volnamesh.app.presentation.onboarding.PermissionFeature
 import com.volnamesh.app.presentation.onboarding.PermissionOnboardingScreen
-import com.volnamesh.app.presentation.theme.VolnaMeshTheme
+import com.volnamesh.app.presentation.ptt.PttViewModel
+import com.volnamesh.app.presentation.radar.RadarViewModel
+import com.volnamesh.app.presentation.theme.VolnaTheme
 import com.volnamesh.app.service.MeshForegroundService
 import dagger.hilt.android.AndroidEntryPoint
 import android.content.pm.PackageManager
@@ -32,6 +34,8 @@ import android.content.pm.PackageManager
 class MainActivity : ComponentActivity() {
 
     private lateinit var onboardingViewModel: OnboardingViewModel
+    private lateinit var pttViewModel: PttViewModel
+    private lateinit var radarViewModel: RadarViewModel
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -42,22 +46,39 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onboardingViewModel = ViewModelProvider(this)[OnboardingViewModel::class.java]
+        pttViewModel = ViewModelProvider(this)[PttViewModel::class.java]
+        radarViewModel = ViewModelProvider(this)[RadarViewModel::class.java]
         refreshPermissionState()
 
         setContent {
             val state by onboardingViewModel.uiState.collectAsStateWithLifecycle()
+            var appReady by rememberSaveable { mutableStateOf(false) }
 
-            VolnaMeshTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
+            VolnaTheme {
+                if (appReady) {
+                    StageAAppShell(
+                        pttViewModel = pttViewModel,
+                        radarViewModel = radarViewModel,
+                        hasMicrophonePermission =
+                            state.permissionStates[PermissionFeature.MICROPHONE] == true,
+                        hasLocationPermission =
+                            state.permissionStates[PermissionFeature.SOS_COMPASS] == true,
+                        onRequestMicrophonePermission = {
+                            requestPermission(PermissionFeature.MICROPHONE)
+                        },
+                        onRequestLocationPermission = {
+                            requestPermission(PermissionFeature.SOS_COMPASS)
+                        }
+                    )
+                } else {
                     PermissionOnboardingScreen(
                         state = state,
                         onRequestPermission = ::requestPermission,
                         onOpenBatterySettings = ::openBatterySettings,
                         onOpenAppSettings = ::openAppSettings,
-                        onStartBackgroundService = ::startBackgroundService
+                        onStartBackgroundService = {
+                            if (startBackgroundService()) appReady = true
+                        }
                     )
                 }
             }
@@ -66,9 +87,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (::onboardingViewModel.isInitialized) {
-            refreshPermissionState()
-        }
+        if (::onboardingViewModel.isInitialized) refreshPermissionState()
     }
 
     private fun isGranted(permission: String): Boolean =
@@ -126,18 +145,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startBackgroundService() {
-        try {
+    private fun startBackgroundService(): Boolean {
+        val transportPermissions = (
+            OnboardingPermissionPolicy.permissionsFor(
+                PermissionFeature.BLUETOOTH,
+                Build.VERSION.SDK_INT
+            ) + OnboardingPermissionPolicy.permissionsFor(
+                PermissionFeature.WIFI_DIRECT,
+                Build.VERSION.SDK_INT
+            )
+        ).distinct().filterNot(::isGranted)
+
+        if (transportPermissions.isNotEmpty()) {
+            permissionLauncher.launch(transportPermissions.toTypedArray())
+            Toast.makeText(
+                this,
+                "Разреши Bluetooth и Wi-Fi Direct, затем снова включи эфир.",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+
+        return try {
             ContextCompat.startForegroundService(
                 this,
                 MeshForegroundService.createStartIntent(this)
             )
+            true
         } catch (exception: RuntimeException) {
             Toast.makeText(
                 this,
-                "Android не разрешил запуск фоновой службы. Проверь разрешения и повтори из открытого приложения.",
+                "Android не разрешил запуск фоновой службы. Проверь разрешения и повтори.",
                 Toast.LENGTH_LONG
             ).show()
+            false
         }
     }
 }
