@@ -43,7 +43,9 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$TOOLS_DIR/latest/bin" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          set +o pipefail
           yes | "$TOOLS_DIR/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses
+          set -o pipefail
           "$TOOLS_DIR/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Run unit tests
