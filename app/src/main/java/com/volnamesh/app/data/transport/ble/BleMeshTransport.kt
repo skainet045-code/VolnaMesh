@@ -545,7 +545,7 @@ class BleMeshTransport(
         previous[advertisedNodeId] = BleDiscoveredPeer(
             nodeId = advertisedNodeId,
             rssiDbm = result.rssi.coerceIn(-127, 20),
-            sosBeaconActive = serviceData[0].toInt() and SOS_FLAG != 0,
+            sosBeaconActive = (serviceData[0].toInt() and SOS_FLAG) != 0,
             lastSeenEpochMillis = now
         )
         mutableNearbyPeers.value = previous.values
@@ -728,6 +728,9 @@ class BleMeshTransport(
         val PACKET_CHARACTERISTIC_UUID: UUID =
             UUID.fromString("c6c4a1e1-5e0b-4c5a-9b91-2e3b2c7e4101")
 
+        private const val NODE_ID_BYTES = 8
+        private const val PEER_STALE_AFTER_MS = 30_000L
+        private const val MAX_VISIBLE_PEERS = 64
         private const val DEFAULT_ATT_MTU = 23
         private const val REQUESTED_MTU = 512
         private const val MAX_GATT_PEERS = 8
