@@ -95,7 +95,7 @@ fun OfflineCompass(
             ) {
                 Text("ДИСТАНЦИЯ", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
                 Text(
-                    distanceMeters?.let { formatDistance(it) } ?: "GPS…",
+                    distanceMeters?.let { "≈ " + formatDistance(it) } ?: "GPS…",
                     color = TextPrimary,
                     fontFamily = FontFamily.Monospace,
                     style = MaterialTheme.typography.headlineSmall,
@@ -111,7 +111,7 @@ fun OfflineCompass(
             }
         }
         Text(
-            "Ориентир вычисляется по GPS и магнитометру; карта и интернет не используются.",
+            "Дистанция приблизительная: точность зависит от GPS. Азимут скорректирован по магнитному склонению; карта и интернет не используются.",
             modifier = Modifier.padding(top = 10.dp),
             color = TextSecondary,
             style = MaterialTheme.typography.bodySmall
