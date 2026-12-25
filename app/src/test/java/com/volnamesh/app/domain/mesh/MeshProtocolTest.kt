@@ -65,14 +65,11 @@ class MeshProtocolTest {
         val bytes = ByteArray(4097) { (it % 251).toByte() }
         val fragments = PacketFragmenter.fragment(bytes, 180)
         val reassembler = PacketReassembler()
-        fragments.reversed().forEachIndexed { index, fragment ->
+        fragments.dropLast(1).reversed().forEach { fragment ->
             assertNull(reassembler.accept(fragment))
-            if (index == 0) assertNull(reassembler.accept(fragment))
+            assertNull(reassembler.accept(fragment))
         }
-        val secondPass = PacketReassembler()
-        var assembled: ByteArray? = null
-        fragments.reversed().forEach { assembled = secondPass.accept(it) ?: assembled }
-        assertArrayEquals(bytes, assembled)
+        assertArrayEquals(bytes, reassembler.accept(fragments.first()))
     }
 
     @Test fun reassemblerRejectsCorruptedFragment() {
