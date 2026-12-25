@@ -1,6 +1,7 @@
 package com.volnamesh.app.domain.mesh
 
 import com.volnamesh.app.core.crypto.MeshPayloadCipher
+import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import java.util.UUID
 import javax.crypto.KeyGenerator
 import org.junit.Assert.*
@@ -91,4 +92,21 @@ class MeshProtocolTest {
             cipher.decrypt(encrypted, key, "channel:8".toByteArray())
         }
     }
+    @Test fun packetEncryptionAuthenticatesRoutingHeader() {
+        val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+        val encryption = MeshPacketEncryption()
+        val packet = encryption.seal(
+            plaintext = "secret".toByteArray(),
+            key = key,
+            senderId = "node-a",
+            recipientId = "node-b",
+            channelId = 12,
+            payloadType = MeshPayloadType.TEXT
+        )
+        assertArrayEquals("secret".toByteArray(), encryption.open(packet, key))
+        assertThrows(Exception::class.java) {
+            encryption.open(packet.copy(channelId = 13), key)
+        }
+    }
+
 }
