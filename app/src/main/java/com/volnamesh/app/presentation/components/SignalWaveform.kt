@@ -2,6 +2,7 @@ package com.volnamesh.app.presentation.components
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -24,7 +25,7 @@ fun SignalWaveform(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .then(Modifier)
+            .height(height)
     ) {
         val safeLevel = level.coerceIn(0f, 1f)
         val centerY = size.height / 2f
