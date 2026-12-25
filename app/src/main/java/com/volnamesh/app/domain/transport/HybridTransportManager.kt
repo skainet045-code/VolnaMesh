@@ -78,7 +78,9 @@ class HybridTransportManager(
     }
 
     suspend fun start(
-        channelTopics: Map<Int, String> = mapOf(DEFAULT_CHANNEL_ID to PUBLIC_CHANNEL_TOPIC)
+        channelTopics: Map<Int, String> = activeChannelTopics.ifEmpty {
+            mapOf(DEFAULT_CHANNEL_ID to PUBLIC_CHANNEL_TOPIC)
+        }
     ) = lifecycleMutex.withLock {
         if (started) return@withLock
         require(channelTopics.isNotEmpty() && channelTopics.keys.all { it in 1..99 }) {
