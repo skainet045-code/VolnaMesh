@@ -109,4 +109,14 @@ class MeshProtocolTest {
         }
     }
 
+    @Test
+    fun voicePayloadTypesKeepStableWireValuesAndRoundTrip() {
+        assertEquals(6, MeshPayloadType.PTT_AUDIO.wireValue)
+        assertEquals(7, MeshPayloadType.VOICE_NOTE.wireValue)
+        listOf(MeshPayloadType.PTT_AUDIO, MeshPayloadType.VOICE_NOTE).forEach { type ->
+            val encoded = MeshPacketCodec.encode(samplePacket().copy(payloadType = type))
+            assertEquals(type, MeshPacketCodec.decode(encoded).payloadType)
+        }
+    }
+
 }

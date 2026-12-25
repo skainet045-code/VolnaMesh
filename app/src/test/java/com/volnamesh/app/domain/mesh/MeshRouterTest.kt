@@ -57,8 +57,21 @@ class MeshRouterTest {
 
         assertNotNull(decision)
         assertNull(decision!!.forwardedPacket)
-        assertEquals(setOf(MeshTransportId.BLE, MeshTransportId.INTERNET_MQTT),
-            decision.targetTransports)
+        assertTrue(decision.targetTransports.isEmpty())
+    }
+
+    @Test
+    fun ttlZeroIsAlsoNeverForwarded() {
+        val decision = MeshRouter().accept(
+            packet(ttl = 0),
+            MeshTransportId.BLE,
+            transports,
+            bridgeEnabled = true
+        )
+
+        assertNotNull(decision)
+        assertNull(decision!!.forwardedPacket)
+        assertTrue(decision.targetTransports.isEmpty())
     }
 
     @Test
