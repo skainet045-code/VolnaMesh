@@ -1,6 +1,7 @@
 package com.volnamesh.app.ui.screens.radar
 
 import android.location.Location
+import android.hardware.GeomagneticField
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.crypto.ChannelKeyProvider
@@ -247,7 +248,18 @@ class RadarViewModel @Inject constructor(
         }
         val distance = ownLocation.distanceTo(target)
         val absoluteBearing = ownLocation.bearingTo(target)
-        val relative = ((absoluteBearing - heading) % 360f + 360f) % 360f
+
+        // SensorManager reports magnetic azimuth; Location.bearingTo uses true north.
+        // Apply the local geomagnetic declination before calculating the relative arrow.
+        val declination = GeomagneticField(
+            ownLocation.latitude.toFloat(),
+            ownLocation.longitude.toFloat(),
+            ownLocation.altitude.toFloat(),
+            System.currentTimeMillis()
+        ).declination
+        val trueHeading = (heading + declination + 360f) % 360f
+        val relative = ((absoluteBearing - trueHeading) % 360f + 360f) % 360f
+
         return copy(
             distanceToSosMeters = distance.takeIf { it.isFinite() },
             relativeBearingDegrees = relative.takeIf { distance > 1f && it.isFinite() }
