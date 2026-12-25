@@ -37,6 +37,21 @@ class MeshRouterTest {
     }
 
     @Test
+    fun locallyOriginatedPacketIsMarkedBeforeItCanReturnFromAnyTransport() {
+        val router = MeshRouter(localNodeId = "node-local")
+        val original = packet()
+
+        assertTrue(router.markOrigin(original))
+        assertFalse(router.markOrigin(original))
+        val echoed = router.accept(
+            original,
+            sourceTransport = TransportId.MQTT,
+            availableTransports = setOf(TransportId.BLE, TransportId.WIFI_DIRECT)
+        )
+        assertTrue(echoed.duplicate)
+    }
+
+    @Test
     fun broadcastIsDeliveredAndRelayedToEveryTransportExceptSource() {
         val router = MeshRouter(localNodeId = "node-local")
         val decision = router.accept(
