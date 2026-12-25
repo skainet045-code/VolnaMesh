@@ -4,6 +4,7 @@ import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.mesh.MeshRouter
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -63,7 +64,7 @@ class HybridTransportManagerTest {
         manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
         waitUntil { mqtt.state.value == TransportStatus.CONNECTED }
 
-        val localDelivery = async { manager.incomingPackets.first() }
+        val localDelivery = async(start = CoroutineStart.UNDISPATCHED) { manager.incomingPackets.first() }
         val packet = packet()
         ble.emit(packet)
         val delivered = withTimeout(2_000) { localDelivery.await() }
