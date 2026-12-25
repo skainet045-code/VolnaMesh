@@ -146,8 +146,8 @@ class RadarViewModel @Inject constructor(
                 callSign = profileStore.callSign() ?: "NODE-" + nodeId.takeLast(4).uppercase()
             )
 
-            val sent = runCatching {
-                val encryptedPacket = packetEncryption.seal(
+            val encryptedPacket = runCatching {
+                packetEncryption.seal(
                     plaintext = SosPayloadCodec.encode(payload),
                     key = key,
                     senderId = nodeId,
@@ -155,12 +155,6 @@ class RadarViewModel @Inject constructor(
                     channelId = channelId,
                     payloadType = MeshPayloadType.SOS
                 )
-                // The BLE advertisement is only a short SOS marker; never put GPS in cleartext.
-                val beaconActivated = runCatching {
-                    bleTransport.setSosBeacon(active = true)
-                }.isSuccess
-                val deliveredToMesh = transportManager.send(encryptedPacket)
-                beaconActivated to deliveredToMesh
             }.getOrElse { error ->
                 mutableUiState.update {
                     it.copy(
@@ -171,8 +165,14 @@ class RadarViewModel @Inject constructor(
                 return@launch
             }
 
-            val beaconActivated = sent.first
-            val deliveredToMesh = sent.second
+            // The BLE advertisement is only a short SOS marker; never put GPS in cleartext.
+            val beaconActivated = runCatching {
+                bleTransport.setSosBeacon(active = true)
+            }.isSuccess
+            // A bridge/router exception must not prevent the BLE beacon's expiry timer.
+            val deliveredToMesh = runCatching {
+                transportManager.send(encryptedPacket)
+            }.getOrDefault(false)
             mutableUiState.update {
                 it.copy(
                     isSendingSos = false,
@@ -276,6 +276,9 @@ class RadarViewModel @Inject constructor(
 
     override fun onCleared() {
         beaconJob?.cancel()
+        if (mutableUiState.value.sosBeaconActive) {
+            runCatching { bleTransport.setSosBeacon(active = false) }
+        }
         stopSensors()
         super.onCleared()
     }
