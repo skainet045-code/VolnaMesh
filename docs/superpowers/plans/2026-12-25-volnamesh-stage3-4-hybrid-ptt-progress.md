@@ -8,3 +8,6 @@ Ruling: Treat public MQTT as optional relay, not reliable/private transport — 
 Ruling: Add MeshRouter because the actual stage-2 source tree has PacketDeduplicator but no MeshRouter — avoids depending on a nonexistent class.
 Ruling: Keep live PTT frames at approximately 40 ms and voice-note chunks at 200–400 ms — lowers PTT latency while preserving the requested larger voice-note segments.
 Pre-flight: PR #1 and PR #2 remain open and unmerged; branch base is PR #2 head to preserve stage order. No main or existing PR was mutated.
+
+Task 1 RED: run 51841732652 failed at compileDebugUnitTestKotlin because ChannelKeyDerivation, MeshRouter and MeshTransportId did not exist (expected missing-feature failure).
+Task 1 implementation: commit 388e1ec93fa0c4c4420facdf75385ce14a7972c3 adds MeshRouter, transport IDs, PBKDF2/HMAC topic derivation, Android Keystore identity storage and payload type IDs 6–7. Awaiting post-implementation CI verification.
