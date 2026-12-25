@@ -14,6 +14,8 @@ import com.volnamesh.app.data.audio.RogerBeep
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.data.transport.mqtt.InternetMqttTransport
 import com.volnamesh.app.data.transport.wifi.WifiDirectTransport
+import com.volnamesh.app.util.CompassSensorManager
+import com.volnamesh.app.util.DeviceLocationSource
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import dagger.Module
@@ -26,6 +28,18 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object MeshModule {
+    @Provides
+    @Singleton
+    fun provideCompassSensorManager(
+        @ApplicationContext context: Context
+    ): CompassSensorManager = CompassSensorManager(context)
+
+    @Provides
+    @Singleton
+    fun provideDeviceLocationSource(
+        @ApplicationContext context: Context
+    ): DeviceLocationSource = DeviceLocationSource(context)
+
     @Provides
     @Singleton
     fun provideNodeIdentityStore(
