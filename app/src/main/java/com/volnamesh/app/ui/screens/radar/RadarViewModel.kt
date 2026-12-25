@@ -231,15 +231,6 @@ class RadarViewModel @Inject constructor(
             )
         }
 
-        runCatching { compassSensorManager.refreshCurrentLocation() }
-            .onFailure { error ->
-                mutableState.update {
-                    it.copy(
-                        errorMessage = error.message
-                            ?: "SOS получен, но координаты устройства пока недоступны."
-                    )
-                }
-            }
     }
 
     private fun RadarUiState.withNavigation(
