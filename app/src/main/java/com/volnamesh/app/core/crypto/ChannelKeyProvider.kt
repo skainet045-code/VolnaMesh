@@ -1,6 +1,7 @@
 package com.volnamesh.app.core.crypto
 
 import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.core.identity.LocalProfileStore
 import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.SecretKey
 
@@ -16,7 +17,9 @@ interface ChannelKeyProvider {
     fun keyFor(channelId: Int): SecretKey?
 }
 
-class InMemoryChannelKeyProvider : ChannelKeyProvider {
+class InMemoryChannelKeyProvider(
+    private val profileStore: LocalProfileStore? = null
+) : ChannelKeyProvider {
     private val keys = ConcurrentHashMap<Int, SecretKey>()
 
     init {
@@ -41,12 +44,31 @@ class InMemoryChannelKeyProvider : ChannelKeyProvider {
         require(channelId != PUBLIC_CHANNEL_ID) {
             "The public channel must use its explicitly public key"
         }
-        keys[channelId] = ChannelKeyDerivation.derive(channelName, passphrase)
-        passphrase.fill('\u0000')
+        try {
+            keys[channelId] = ChannelKeyDerivation.derive(channelName, passphrase)
+            profileStore?.saveChannelPassword(channelId, passphrase.copyOf())
+        } finally {
+            passphrase.fill('\u0000')
+        }
+    }
+
+    /** Loads a password previously stored with Android Keystore-backed AES-GCM. */
+    fun loadStoredChannelPassword(channelId: Int, channelName: String): Boolean {
+        require(channelId in 2..99)
+        val passphrase = profileStore?.channelPassword(channelId) ?: return false
+        try {
+            keys[channelId] = ChannelKeyDerivation.derive(channelName, passphrase)
+            return true
+        } finally {
+            passphrase.fill('\u0000')
+        }
     }
 
     fun removeChannelKey(channelId: Int) {
-        if (channelId != PUBLIC_CHANNEL_ID) keys.remove(channelId)
+        if (channelId != PUBLIC_CHANNEL_ID) {
+            keys.remove(channelId)
+            profileStore?.removeChannelPassword(channelId)
+        }
     }
 
     companion object {

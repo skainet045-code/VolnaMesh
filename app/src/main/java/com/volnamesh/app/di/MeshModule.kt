@@ -6,6 +6,7 @@ import com.volnamesh.app.core.crypto.InMemoryChannelKeyProvider
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.crypto.MeshPayloadCipher
 import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.core.identity.LocalProfileStore
 import com.volnamesh.app.core.power.MeshSystemMonitor
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.audio.PttAudioRecorder
@@ -42,7 +43,15 @@ object MeshModule {
 
     @Provides
     @Singleton
-    fun provideChannelKeyProvider(): ChannelKeyProvider = InMemoryChannelKeyProvider()
+    fun provideLocalProfileStore(
+        @ApplicationContext context: Context
+    ): LocalProfileStore = LocalProfileStore(context)
+
+    @Provides
+    @Singleton
+    fun provideChannelKeyProvider(
+        profileStore: LocalProfileStore
+    ): ChannelKeyProvider = InMemoryChannelKeyProvider(profileStore)
 
     @Provides
     @Singleton
