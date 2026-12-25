@@ -1,6 +1,7 @@
 package com.volnamesh.app.data.transport.wifi
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeout
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -58,6 +60,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * peer and calls connectTo(). The negotiated group owner hosts the TCP listener on a
  * fixed local port; the other peer connects to that address.
  */
+@SuppressLint("MissingPermission")
 class WifiDirectTransport(
     context: Context,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -185,11 +188,11 @@ class WifiDirectTransport(
                 }
                 manager.connect(activeChannel, config, object : WifiP2pManager.ActionListener {
                     override fun onSuccess() {
-                        if (continuation.isActive) continuation.resume(true) {}
+                        if (continuation.isActive) continuation.resumeWith(Result.success(true))
                     }
 
                     override fun onFailure(reason: Int) {
-                        if (continuation.isActive) continuation.resume(false) {}
+                        if (continuation.isActive) continuation.resumeWith(Result.success(false))
                     }
                 })
             }
@@ -324,7 +327,7 @@ class WifiDirectTransport(
                 serverSocket = server
 
                 try {
-                    while (started.get() && kotlinx.coroutines.currentCoroutineContext().isActive) {
+                    while (started.get() && kotlin.coroutines.coroutineContext.isActive) {
                         try {
                             val socket = server.accept().apply {
                                 soTimeout = SOCKET_READ_TIMEOUT_MS
