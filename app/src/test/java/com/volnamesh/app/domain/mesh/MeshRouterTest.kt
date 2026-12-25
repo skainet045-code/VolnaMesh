@@ -1,0 +1,78 @@
+package com.volnamesh.app.domain.mesh
+
+import com.volnamesh.app.domain.transport.MeshTransportId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.UUID
+
+class MeshRouterTest {
+    private val transports = setOf(
+        MeshTransportId.BLE,
+        MeshTransportId.WIFI_DIRECT,
+        MeshTransportId.INTERNET_MQTT
+    )
+
+    private fun packet(ttl: Int = 5) = MeshPacket(
+        packetId = UUID.randomUUID(),
+        senderId = "0123456789abcdef",
+        channelId = 7,
+        ttl = ttl,
+        payloadType = MeshPayloadType.TEXT,
+        nonce = ByteArray(12),
+        encryptedPayload = byteArrayOf(1, 2, 3)
+    )
+
+    @Test
+    fun duplicatePacketFromDifferentTransportsIsIgnored() {
+        val router = MeshRouter()
+        val original = packet()
+
+        val first = router.accept(original, MeshTransportId.BLE, transports, bridgeEnabled = true)
+        assertNotNull(first)
+        assertEquals(setOf(MeshTransportId.WIFI_DIRECT, MeshTransportId.INTERNET_MQTT),
+            first!!.targetTransports)
+        assertEquals(4, first.forwardedPacket!!.ttl)
+
+        val duplicate = router.accept(
+            first.forwardedPacket!!,
+            MeshTransportId.INTERNET_MQTT,
+            transports,
+            bridgeEnabled = true
+        )
+        assertNull(duplicate)
+    }
+
+    @Test
+    fun ttlOneIsDeliveredLocallyButNotForwarded() {
+        val decision = MeshRouter().accept(
+            packet(ttl = 1),
+            MeshTransportId.WIFI_DIRECT,
+            transports,
+            bridgeEnabled = true
+        )
+
+        assertNotNull(decision)
+        assertNull(decision!!.forwardedPacket)
+        assertEquals(setOf(MeshTransportId.BLE, MeshTransportId.INTERNET_MQTT),
+            decision.targetTransports)
+    }
+
+    @Test
+    fun bridgeDisabledNeverSelectsMqttAsOutboundTransport() {
+        val decision = MeshRouter().accept(
+            packet(),
+            ingress = null,
+            availableTransports = transports,
+            bridgeEnabled = false
+        )
+
+        assertNotNull(decision)
+        assertFalse(decision!!.targetTransports.contains(MeshTransportId.INTERNET_MQTT))
+        assertTrue(decision.targetTransports.contains(MeshTransportId.BLE))
+        assertTrue(decision.targetTransports.contains(MeshTransportId.WIFI_DIRECT))
+    }
+}
