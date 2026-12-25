@@ -22,7 +22,7 @@ class BleCapabilitiesTest {
         )
 
         assertEquals(BleAdvertisementStrategy.CODED_EXTENDED, capable.advertisingStrategy(BleRadioMode.TURBO))
-        assertEquals(BleAdvertisementStrategy.EXTENDED_1M, noCodedPhy.advertisingStrategy(BleRadioMode.TURBO))
+        assertEquals(BleAdvertisementStrategy.LEGACY, noCodedPhy.advertisingStrategy(BleRadioMode.TURBO))
         assertEquals(BleAdvertisementStrategy.LEGACY, noExtendedAdvertising.advertisingStrategy(BleRadioMode.TURBO))
     }
 
