@@ -15,7 +15,7 @@ class SpeakerQueueTest {
         assertTrue(queue.offer("BRAVO", 2))
         assertEquals("ALPHA", queue.activeSpeaker)
         assertEquals("ALPHA", queue.poll()?.speakerId)
-        assertEquals(1, queue.releaseActive("ALPHA"))
+        assertEquals("BRAVO", queue.releaseActive("ALPHA"))
         assertEquals("BRAVO", queue.activeSpeaker)
         assertEquals(2, queue.poll()?.value)
     }
