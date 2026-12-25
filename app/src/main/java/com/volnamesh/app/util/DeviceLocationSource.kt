@@ -58,7 +58,7 @@ class DeviceLocationSource(context: Context) {
         val lastKnown = runCatching {
             locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
         }.getOrNull()
-        mutableLocation.value = lastKnown?.takeIf(::isUsable)?.let(::Location)
+        mutableLocation.value = lastKnown?.takeIf(::isUsable)?.let { Location(it) }
 
         return try {
             locationManager.requestLocationUpdates(
