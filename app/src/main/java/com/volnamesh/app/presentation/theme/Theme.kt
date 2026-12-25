@@ -4,26 +4,40 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 
-private val WaveColorScheme = darkColorScheme(
-    primary = WavePrimary,
-    onPrimary = WaveOnPrimary,
-    secondary = WaveSecondary,
-    onSecondary = WaveBackground,
-    tertiary = WaveSecondary,
-    background = WaveBackground,
-    onBackground = WaveOnBackground,
-    surface = WaveSurface,
-    onSurface = WaveOnSurface,
-    surfaceVariant = WaveSurfaceVariant,
-    onSurfaceVariant = WaveOnSurfaceVariant,
-    outline = WaveOutline,
-    error = WaveError
+private val TacticalColorScheme = darkColorScheme(
+    primary = SignalOrange,
+    onPrimary = OnSignalOrange,
+    primaryContainer = ColorContainerOrange,
+    onPrimaryContainer = TextPrimary,
+    secondary = CyberCyan,
+    onSecondary = ObsidianBg,
+    secondaryContainer = ColorContainerCyan,
+    onSecondaryContainer = TextPrimary,
+    tertiary = RadarEmerald,
+    onTertiary = ObsidianBg,
+    background = ObsidianBg,
+    onBackground = TextPrimary,
+    surface = SurfaceCard,
+    onSurface = TextPrimary,
+    surfaceVariant = Color(0xFF1A202B),
+    onSurfaceVariant = TextSecondary,
+    error = AlertCrimson,
+    onError = TextPrimary,
+    outline = BorderSubtle,
+    outlineVariant = Color(0xFF343E4E),
+    scrim = Color(0xB8000000)
 )
 
+private val ColorContainerOrange = Color(0xFF3A1B0D)
+private val ColorContainerCyan = Color(0xFF0C2B36)
+
 @Composable
-fun VolnaMeshTheme(content: @Composable () -> Unit) {
+fun VolnaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = WaveColorScheme,
+        colorScheme = TacticalColorScheme,
         content = content
     )
 }
+
+@Composable
+fun VolnaMeshTheme(content: @Composable () -> Unit) = VolnaTheme(content)
