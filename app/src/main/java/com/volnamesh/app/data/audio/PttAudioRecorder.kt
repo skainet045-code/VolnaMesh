@@ -69,6 +69,9 @@ class PttAudioRecorder(
     @Volatile
     private var activeMode: CaptureMode? = null
 
+    @Volatile
+    private var downgradeForegroundServiceOnStop = true
+
     private var captureJob: Job? = null
     private var sendJob: Job? = null
     private var frameChannel: Channel<ShortArray>? = null
@@ -231,12 +234,15 @@ class PttAudioRecorder(
                         if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
                     }
                     runCatching { recorder.release() }
-                    runCatching {
-                        ContextCompat.startForegroundService(
-                            appContext,
-                            MeshForegroundService.createStartIntent(appContext, includeMicrophone = false)
-                        )
+                    if (downgradeForegroundServiceOnStop) {
+                        runCatching {
+                            ContextCompat.startForegroundService(
+                                appContext,
+                                MeshForegroundService.createStartIntent(appContext, includeMicrophone = false)
+                            )
+                        }
                     }
+                    downgradeForegroundServiceOnStop = true
                     mutableRecording.value = false
                     mutableLevel.value = 0f
                 }
@@ -244,9 +250,10 @@ class PttAudioRecorder(
             true
         }
 
-    suspend fun stop() = lifecycleMutex.withLock {
+    suspend fun stop(downgradeForegroundService: Boolean = true) = lifecycleMutex.withLock {
         if (!mutableRecording.value && activeRecorder == null) return@withLock
         val completedMode = activeMode
+        downgradeForegroundServiceOnStop = downgradeForegroundService
         mutableRecording.value = false
         runCatching { activeRecorder?.stop() }
         captureJob?.cancelAndJoin()
