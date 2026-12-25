@@ -105,6 +105,9 @@ class HybridTransportManager(
     /** Sends a locally-created packet over every currently usable transport. */
     suspend fun send(packet: MeshPacket): Result<Unit> {
         if (!started.get()) return Result.failure(IllegalStateException("Hybrid transport is stopped"))
+        if (!router.markOrigin(packet)) {
+            return Result.failure(IllegalArgumentException("Packet ID was already used by this node"))
+        }
         val targets = availableTransportIds()
         if (targets.isEmpty()) return Result.failure(IllegalStateException("No usable Mesh transport"))
         val failures = mutableListOf<Throwable>()
