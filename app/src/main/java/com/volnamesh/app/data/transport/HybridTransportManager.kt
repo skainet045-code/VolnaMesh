@@ -1,10 +1,14 @@
 package com.volnamesh.app.data.transport
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import androidx.core.content.ContextCompat
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.domain.mesh.transport.MeshTransport
@@ -55,6 +59,22 @@ class HybridTransportManager(
     private var hasInternet = false
     private val mqttLifecycleMutex = Mutex()
     private var mqttStarted = false
+    private var batteryReceiverRegistered = false
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_BATTERY_LOW -> updateBatteryPercent(15)
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+                    if (level >= 0 && scale > 0) {
+                        updateBatteryPercent((level * 100 / scale).coerceIn(0, 100))
+                    }
+                }
+            }
+        }
+    }
 
     init {
         require(adapters.size == transports.size) { "Transport IDs must be unique" }
@@ -110,6 +130,10 @@ class HybridTransportManager(
         collectorsJob?.cancel()
         collectorsJob = null
         runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
+        if (batteryReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(batteryReceiver) }
+            batteryReceiverRegistered = false
+        }
         mqttLifecycleMutex.withLock {
             if (mqttStarted) runCatching { adapters[TransportId.MQTT]?.stop() }
             mqttStarted = false
@@ -165,6 +189,19 @@ class HybridTransportManager(
         adapters.filterValues { it.status.value.isUsable }.keys
 
     private fun registerNetworkCallback() {
+        if (!batteryReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(Intent.ACTION_BATTERY_LOW)
+            }
+            ContextCompat.registerReceiver(
+                appContext,
+                batteryReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            batteryReceiverRegistered = true
+        }
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
