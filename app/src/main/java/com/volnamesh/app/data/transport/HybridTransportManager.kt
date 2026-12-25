@@ -1,0 +1,182 @@
+package com.volnamesh.app.data.transport
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.domain.mesh.MeshRouter
+import com.volnamesh.app.domain.mesh.transport.MeshTransport
+import com.volnamesh.app.domain.mesh.transport.TransportConnectionState
+import com.volnamesh.app.domain.mesh.transport.TransportId
+import com.volnamesh.app.domain.mesh.transport.TransportStatus
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+/**
+ * Coordinates the BLE, Wi-Fi Direct, RFCOMM and optional MQTT adapters.
+ * One MeshRouter instance is shared by every ingress path to prevent cross-transport loops.
+ */
+class HybridTransportManager(
+    context: Context,
+    transports: List<MeshTransport>,
+    private val router: MeshRouter,
+    bridgeEnabledInitially: Boolean = true
+) {
+    private val appContext = context.applicationContext
+    private val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    private val adapters = transports.associateBy { it.id }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val started = AtomicBoolean(false)
+    private val _bridgeEnabled = MutableStateFlow(bridgeEnabledInitially)
+    val bridgeEnabled = _bridgeEnabled.asStateFlow()
+    private val _batteryPercent = MutableStateFlow(100)
+    private val _networkState = MutableStateFlow(HybridNetworkState.OFFLINE_MESH)
+    val networkState = _networkState.asStateFlow()
+    private val _transportStatuses = MutableStateFlow<Map<TransportId, TransportStatus>>(emptyMap())
+    val transportStatuses = _transportStatuses.asStateFlow()
+    private val _localPackets = MutableSharedFlow<MeshPacket>(extraBufferCapacity = 128)
+    val localPackets: Flow<MeshPacket> = _localPackets.asSharedFlow()
+    private var hasInternet = false
+
+    init {
+        require(adapters.size == transports.size) { "Transport IDs must be unique" }
+        require(adapters.containsKey(TransportId.BLE)) { "BLE transport is required for local discovery" }
+    }
+
+    fun setBridgeEnabled(enabled: Boolean) {
+        _bridgeEnabled.value = enabled
+        updateNetworkState()
+    }
+
+    /** ACTION_BATTERY_CHANGED / ACTION_BATTERY_LOW receiver should update this value. */
+    fun updateBatteryPercent(percent: Int) {
+        require(percent in 0..100)
+        _batteryPercent.value = percent
+        updateNetworkState()
+    }
+
+    suspend fun start() {
+        if (!started.compareAndSet(false, true)) return
+        registerNetworkCallback()
+        adapters.values.forEach { transport ->
+            scope.launch {
+                transport.status.collect { status ->
+                    _transportStatuses.value = _transportStatuses.value + (transport.id to status)
+                    updateNetworkState()
+                }
+            }
+            scope.launch {
+                transport.incoming.collect { packet -> handleIncoming(transport.id, packet) }
+            }
+        }
+        adapters.values.forEach { transport ->
+            runCatching { transport.start() }.onFailure { error ->
+                _transportStatuses.value = _transportStatuses.value + (
+                    transport.id to TransportStatus(
+                        TransportConnectionState.FAILED,
+                        lastError = error.message ?: "Transport start failed"
+                    )
+                )
+            }
+        }
+        updateNetworkState()
+    }
+
+    suspend fun stop() {
+        if (!started.compareAndSet(true, false)) return
+        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
+        adapters.values.toList().asReversed().forEach { runCatching { it.stop() } }
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        _transportStatuses.value = adapters.keys.associateWith { TransportStatus() }
+        _networkState.value = HybridNetworkState.OFFLINE_MESH
+    }
+
+    /** Sends a locally-created packet over every currently usable transport. */
+    suspend fun send(packet: MeshPacket): Result<Unit> {
+        if (!started.get()) return Result.failure(IllegalStateException("Hybrid transport is stopped"))
+        val targets = availableTransportIds()
+        if (targets.isEmpty()) return Result.failure(IllegalStateException("No usable Mesh transport"))
+        val failures = mutableListOf<Throwable>()
+        var sent = 0
+        targets.forEach { id ->
+            val transport = adapters[id] ?: return@forEach
+            transport.send(packet).onSuccess { sent++ }.onFailure { failures += it }
+        }
+        return if (sent > 0) Result.success(Unit) else Result.failure(
+            failures.firstOrNull() ?: IllegalStateException("Packet could not be sent")
+        )
+    }
+
+    private suspend fun handleIncoming(source: TransportId, packet: MeshPacket) {
+        if (!started.get()) return
+        val available = availableTransportIds()
+        val decision = router.accept(packet, source, available)
+        if (decision.duplicate) return
+        if (decision.deliverLocally) _localPackets.emit(packet)
+        val relay = decision.relayPacket ?: return
+        decision.relayTargets.forEach { target ->
+            if (target == TransportId.MQTT || source == TransportId.MQTT) {
+                if (!BridgePolicy.shouldBridge(
+                        enabled = _bridgeEnabled.value,
+                        batteryPercent = _batteryPercent.value,
+                        ttl = packet.ttl,
+                        source = source,
+                        target = target
+                    )
+                ) return@forEach
+            }
+            adapters[target]?.send(relay)
+        }
+    }
+
+    private fun availableTransportIds(): Set<TransportId> =
+        adapters.filterValues { it.status.value.isUsable }.keys
+
+    private fun registerNetworkCallback() {
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        runCatching { connectivity.registerNetworkCallback(request, networkCallback) }
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            hasInternet = true
+            updateNetworkState()
+        }
+
+        override fun onLost(network: Network) {
+            hasInternet = connectivity.activeNetwork?.let { active ->
+                connectivity.getNetworkCapabilities(active)
+                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            } ?: false
+            updateNetworkState()
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            updateNetworkState()
+        }
+    }
+
+    private fun updateNetworkState() {
+        val localAvailable = adapters
+            .filterKeys { it != TransportId.MQTT }
+            .values.any { it.status.value.isUsable }
+        val mqttConnected = adapters[TransportId.MQTT]?.status?.value?.state ==
+            TransportConnectionState.CONNECTED && hasInternet &&
+            BridgePolicy.effectiveBridgeEnabled(_bridgeEnabled.value, _batteryPercent.value)
+        _networkState.value = BridgePolicy.networkState(localAvailable, mqttConnected)
+    }
+}
