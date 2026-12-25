@@ -249,9 +249,16 @@ fun RadioScreen(
                         detectTapGestures(
                             onPress = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                viewModel.startPushToTalk()
-                                tryAwaitRelease()
-                                viewModel.stopPushToTalk()
+                                val released = try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    // Always close the recorder when the pointer is cancelled,
+                                    // the screen navigates away, or the Activity is interrupted.
+                                    viewModel.stopPushToTalk()
+                                }
+                                if (released) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
                             }
                         )
                     }
