@@ -17,12 +17,25 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.MainActivity
 import com.volnamesh.app.R
+import com.volnamesh.app.data.transport.HybridTransportManager
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Stage 1 foundation only: owns the visible service notification and lifecycle.
  * BLE/Wi-Fi transports are intentionally added in Stage 3; microphone capture in Stage 4.
  */
+@AndroidEntryPoint
 class MeshForegroundService : Service() {
+
+    @Inject lateinit var transportManager: HybridTransportManager
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @Volatile private var transportsStarted = false
 
     override fun onCreate() {
         super.onCreate()
@@ -32,8 +45,12 @@ class MeshForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
+                serviceScope.launch {
+                    transportManager.stop()
+                    transportsStarted = false
+                    ServiceCompat.stopForeground(this@MeshForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
                 return START_NOT_STICKY
             }
         }
@@ -57,10 +74,41 @@ class MeshForegroundService : Service() {
             buildNotification(),
             foregroundTypes
         )
-        return START_NOT_STICKY
+        if (!transportsStarted) {
+            transportsStarted = true
+            serviceScope.launch {
+                transportManager.start()
+                launch {
+                    transportManager.transportStatuses.collect { updateActiveNotification() }
+                }
+                launch {
+                    transportManager.networkState.collect { updateActiveNotification() }
+                }
+            }
+        }
+        return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        serviceScope.launch {
+            runCatching { transportManager.stop() }
+            serviceScope.cancel()
+        }
+        super.onDestroy()
+    }
+
+    private fun updateActiveNotification() {
+        val nearby = transportManager.transportStatuses.value.values
+            .maxOfOrNull { it.connectedPeers } ?: 0
+        val mode = when (transportManager.networkState.value) {
+            com.volnamesh.app.data.transport.HybridNetworkState.ONLINE_HYBRID -> "Онлайн + Mesh"
+            com.volnamesh.app.data.transport.HybridNetworkState.OFFLINE_MESH -> "Автономный эфир"
+        }
+        val notification = buildNotification("Эфир активен • Рядом: $nearby узлов • $mode")
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
+    }
 
     private fun hasPermission(permission: String): Boolean =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
@@ -80,7 +128,9 @@ class MeshForegroundService : Service() {
             .createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(
+        statusText: String = "Эфир активен • Рядом: 0 узлов • Автономный эфир"
+    ): Notification {
         val openAppIntent = PendingIntent.getActivity(
             this,
             REQUEST_OPEN_APP,
@@ -99,7 +149,7 @@ class MeshForegroundService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_wave)
             .setContentTitle("ВолнаMesh")
-            .setContentText("Эфир активен • Рядом: 0 узлов")
+            .setContentText(statusText)
             .setContentIntent(openAppIntent)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW)
