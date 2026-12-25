@@ -142,6 +142,12 @@ class PttAudioRecorder(
                 }
             } catch (exception: Exception) {
                 runCatching { recorder.release() }
+                runCatching {
+                    ContextCompat.startForegroundService(
+                        appContext,
+                        MeshForegroundService.createStartIntent(appContext, includeMicrophone = false)
+                    )
+                }
                 throw exception
             }
 
@@ -224,6 +230,14 @@ class PttAudioRecorder(
                         if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
                     }
                     runCatching { recorder.release() }
+                    runCatching {
+                        ContextCompat.startForegroundService(
+                            appContext,
+                            MeshForegroundService.createStartIntent(appContext, includeMicrophone = false)
+                        )
+                    }
+                    mutableRecording.value = false
+                    mutableLevel.value = 0f
                 }
             }
             true
@@ -244,13 +258,6 @@ class PttAudioRecorder(
         mutableLevel.value = 0f
         mutableVoiceNoteMode.value = false
 
-        // Keep the connected-device foreground service, but remove the microphone type.
-        runCatching {
-            ContextCompat.startForegroundService(
-                appContext,
-                MeshForegroundService.createStartIntent(appContext, includeMicrophone = false)
-            )
-        }
         if (completedMode == CaptureMode.PUSH_TO_TALK) {
             runCatching { RogerBeep(appContext).playAndVibrate() }
         }
