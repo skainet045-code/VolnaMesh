@@ -112,8 +112,7 @@ object MeshModule {
         nodeId = identityStore.getOrCreateNodeId(),
         channelKeys = channelKeys,
         packetEncryption = packetEncryption,
-        transportManager = transportManager,
-        rogerBeep = rogerBeep
+        transportManager = transportManager
     )
 
     @Provides
