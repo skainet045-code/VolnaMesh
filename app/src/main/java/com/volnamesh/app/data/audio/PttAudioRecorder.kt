@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.log10
 import kotlin.math.sqrt
 
 /**
@@ -56,6 +57,8 @@ class PttAudioRecorder(
 
     private val mutableLevel = MutableStateFlow(0f)
     val audioLevel: StateFlow<Float> = mutableLevel.asStateFlow()
+    private val mutableLevelDb = MutableStateFlow(MIN_LEVEL_DB)
+    val audioLevelDb: StateFlow<Float> = mutableLevelDb.asStateFlow()
 
     private val mutableRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = mutableRecording.asStateFlow()
@@ -220,7 +223,10 @@ class PttAudioRecorder(
                         }
                         if (filled != frame.size || !mutableRecording.value) break
 
-                        mutableLevel.value = calculateRms(frame)
+                        val rms = calculateRms(frame)
+                        mutableLevel.value = rms
+                        mutableLevelDb.value = if (rms <= 0f) MIN_LEVEL_DB else
+                            (20f * log10(rms)).coerceAtLeast(MIN_LEVEL_DB)
                         queue.send(frame.copyOf())
                     }
                 } catch (cancelled: CancellationException) {
@@ -267,6 +273,7 @@ class PttAudioRecorder(
         frameChannel = null
         activeMode = null
         mutableLevel.value = 0f
+        mutableLevelDb.value = MIN_LEVEL_DB
         mutableVoiceNoteMode.value = false
 
         if (completedMode == CaptureMode.PUSH_TO_TALK) {
@@ -312,5 +319,6 @@ class PttAudioRecorder(
         private const val PTT_FRAME_SAMPLES = 320 // 40 ms at 8 kHz
         private const val VOICE_NOTE_FRAME_SAMPLES = 1_600 // 200 ms at 8 kHz
         private const val SEND_QUEUE_CAPACITY = 8
+        private const val MIN_LEVEL_DB = -60f
     }
 }
