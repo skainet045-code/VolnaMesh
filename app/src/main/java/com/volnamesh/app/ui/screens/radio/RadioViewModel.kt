@@ -253,11 +253,13 @@ class RadioViewModel @Inject constructor(
     }
 
     /** Serialized with start so a fast release cannot overtake AudioRecord startup. */
-    suspend fun stopPushToTalk() = pttLifecycleMutex.withLock {
-        if (!recorder.isRecording.value) return@withLock
-        runCatching { recorder.stop() }.onFailure { exception ->
-            mutableState.update {
-                it.copy(errorMessage = exception.message ?: "Не удалось завершить передачу.")
+    suspend fun stopPushToTalk() {
+        pttLifecycleMutex.withLock {
+            if (!recorder.isRecording.value) return@withLock
+            runCatching { recorder.stop() }.onFailure { exception ->
+                mutableState.update {
+                    it.copy(errorMessage = exception.message ?: "Не удалось завершить передачу.")
+                }
             }
         }
     }
