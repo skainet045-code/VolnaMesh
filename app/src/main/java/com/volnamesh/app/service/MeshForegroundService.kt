@@ -19,6 +19,8 @@ import androidx.core.content.ContextCompat
 import com.volnamesh.app.MainActivity
 import com.volnamesh.app.R
 import com.volnamesh.app.core.power.MeshSystemMonitor
+import com.volnamesh.app.data.audio.PttAudioPlayer
+import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.domain.transport.NetworkMode
@@ -42,6 +44,8 @@ class MeshForegroundService : Service() {
     @Inject lateinit var transportManager: HybridTransportManager
     @Inject lateinit var systemMonitor: MeshSystemMonitor
     @Inject lateinit var bleTransport: BleMeshTransport
+    @Inject lateinit var pttAudioPlayer: PttAudioPlayer
+    @Inject lateinit var pttAudioRecorder: PttAudioRecorder
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var managerStartJob: Job? = null
@@ -57,6 +61,8 @@ class MeshForegroundService : Service() {
         if (intent?.action == ACTION_STOP) {
             serviceScope.launch {
                 notificationJob?.cancel()
+                pttAudioRecorder.stop(downgradeForegroundService = false)
+                pttAudioPlayer.stop()
                 transportManager.stop()
                 systemMonitor.stop()
                 ServiceCompat.stopForeground(this@MeshForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -89,6 +95,7 @@ class MeshForegroundService : Service() {
         if (managerStartJob?.isActive != true) {
             managerStartJob = serviceScope.launch {
                 runCatching { transportManager.start() }
+                runCatching { pttAudioPlayer.start() }
                 observeNotificationState()
             }
         }
