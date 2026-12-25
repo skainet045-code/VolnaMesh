@@ -17,6 +17,9 @@ interface MeshTransport {
     val state: StateFlow<TransportStatus>
     val incomingPackets: Flow<ByteArray>
 
+    /** Provides channel-to-topic routing before start; transports without topics may ignore it. */
+    fun configureChannelTopics(topicsByChannelId: Map<Int, String>) = Unit
+
     suspend fun start()
     suspend fun stop()
 

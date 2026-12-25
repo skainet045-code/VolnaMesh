@@ -74,7 +74,7 @@ class InternetMqttTransport(
     private var connectionJob: Job? = null
 
     /** Configure channel topics before start; keys are Mesh channel IDs 1–99. */
-    fun configureChannelTopics(topicsByChannelId: Map<Int, String>) {
+    override fun configureChannelTopics(topicsByChannelId: Map<Int, String>) {
         check(!running) { "Channel topics must be configured before MQTT start" }
         require(topicsByChannelId.keys.all { it in 1..99 }) { "Invalid Mesh channel id" }
         require(topicsByChannelId.values.all(::isAllowedTopic)) { "Invalid MQTT topic" }
