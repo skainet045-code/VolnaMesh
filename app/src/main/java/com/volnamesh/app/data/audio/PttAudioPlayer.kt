@@ -48,7 +48,6 @@ class PttAudioPlayer(
         maxFramesPerSpeaker = MAX_FRAMES_PER_SPEAKER,
         maxSpeakers = MAX_SPEAKERS
     )
-    private val lastSequences = ConcurrentHashMap<String, Long>()
     private val seenSequences = ConcurrentHashMap<String, MutableSet<Long>>()
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
 
@@ -84,9 +83,6 @@ class PttAudioPlayer(
                     seen.clear()
                     seen.add(decoded.sequenceNumber)
                 }
-                lastSequences.compute(packet.senderId) { _, previous ->
-                    if (previous == null) decoded.sequenceNumber else maxOf(previous, decoded.sequenceNumber)
-                }
 
                 val pcm = runCatching { VoiceCodec.decode(decoded.encodedAudio) }.getOrNull()
                     ?: return@collect
@@ -94,7 +90,7 @@ class PttAudioPlayer(
                     packet.senderId,
                     PlayableFrame(decoded.sequenceNumber, decoded.sampleRateHz, pcm)
                 )
-                if (accepted) firstFrameAt.putIfAbsent(packet.senderId, SystemClock.elapsedRealtime())
+                if (accepted) firstFrameAt[packet.senderId] = SystemClock.elapsedRealtime()
             }
         }
         playbackJob = scope.launch(dispatcher) { playbackLoop() }
@@ -108,7 +104,6 @@ class PttAudioPlayer(
         receiveJob = null
         playbackJob = null
         speakerQueue.clear()
-        lastSequences.clear()
         seenSequences.clear()
         firstFrameAt.clear()
         mutableActiveSpeaker.value = null
@@ -155,11 +150,11 @@ class PttAudioPlayer(
                     continue
                 }
 
-                val queued: QueuedSpeakerFrame<PlayableFrame> =
-                    speakerQueue.poll() ?: run {
-                        delay(5)
-                        continue
-                    }
+                val queued: QueuedSpeakerFrame<PlayableFrame>? = speakerQueue.poll()
+                if (queued == null) {
+                    delay(5)
+                    continue
+                }
                 val frame = queued.value
 
                 if (track == null || trackRate != frame.sampleRateHz) {
