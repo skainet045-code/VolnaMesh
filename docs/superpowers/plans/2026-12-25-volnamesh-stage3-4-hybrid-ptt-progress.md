@@ -23,3 +23,14 @@ Task 6 RED: run 51844197084 failed only because VoiceCodec was not yet implement
 Task 5 RED: policy and manager tests were added in commits 024d43ccdd4c8d1adfa75f991c3765bb78defbd9, 3fed44d8e990aef89255a4613192d0a08b5e3e1f and 5d47e6167d32b4be73ecbe521cf69ebcd84483ac.
 Task 5 implementation: commit afa0b6fab5257ee65e4781a526f7976b32d07e65 adds BatteryStatus, BatteryPowerPolicy, NetworkMode, HybridTransportPolicy, MeshTransport channel-topic configuration and HybridTransportManager. Manager starts BLE/Wi-Fi locally, starts MQTT only with validated internet + user toggle + battery >15%, routes packets through one dedup/TTL MeshRouter, and publishes ONLINE_HYBRID only when MQTT and local Mesh are connected. Awaiting CI.
 Task 6 codec follow-up: commit 64d9f6dc8ee5f5a5999598861e94922a520a91db improved IMA ADPCM initial step adaptation after VoiceCodecTest exposed a peak error above 12,000; current CI is being checked.
+
+Task 3–4 integration checkpoint (current head 0b02303278d041b2969b5ea5dc52b550a83298ef):
+- BLE GATT fragment header compacted to 16 bytes. Minimum ATT MTU 23 yields 4 payload bytes; MTU 512 yields 493. Added a default-MTU round-trip test.
+- Wi-Fi Direct socket read timeout removed from framed stream reads to avoid losing frame alignment after a partially received header/payload. Server accept timeout remains; import retained only for ServerSocket.accept timeout handling.
+- MeshForegroundService owns PttAudioPlayer lifecycle; explicit PTT starts microphone FGS type; ending capture reissues service start with connectedDevice only; full service stop calls recorder.stop(downgradeForegroundService=false).
+- Screen on/off + PTT + battery StateFlows are wired to BleMeshTransport.updateActivityContext for low-latency/balanced/economy scan.
+- Added LocalProfileStore: Android Keystore AES-GCM for call sign and closed-channel passwords; SharedPreferences contains only IV+ciphertext; channel password char arrays are wiped after use.
+- HybridTransportManager supports channel topic subscription update without resetting BLE/Wi-Fi, and exposes PTT active state.
+- PttAudioRecorder exposes RMS normalized and dB StateFlows; PttAudioPlayer verifies PCM sample count against VoiceFrame metadata.
+- README.md and ARCHITECTURE.md describe current transport/audio design, public MQTT limitations, background scan constraints, device-test requirements and features deferred to stages 5–6.
+- Latest head CI workflow run 51847421038 is in progress at unit tests (status checked 2026-12-25 21:xx UTC); do not mark complete until unit tests, lint, debug/release APK and artifact upload all succeed.
