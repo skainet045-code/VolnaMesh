@@ -2,9 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol ]
+    branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt ]
   pull_request:
-    branches: [ main, stage-1-extended-onboarding ]
+    branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt ]
   workflow_dispatch:
 
 permissions:
