@@ -1,0 +1,150 @@
+package com.volnamesh.app.domain.transport
+
+import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.domain.mesh.MeshPacketCodec
+import com.volnamesh.app.domain.mesh.MeshPayloadType
+import com.volnamesh.app.domain.mesh.MeshRouter
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.UUID
+
+class HybridTransportManagerTest {
+    @Test
+    fun bridgeStartsOnlyWhenValidatedInternetAndBatteryPermitIt() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
+        val internet = MutableStateFlow(false)
+        val battery = MutableStateFlow(BatteryStatus(80, false))
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(),
+            internetValidated = internet,
+            batteryStatus = battery
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        waitUntil { ble.state.value == TransportStatus.CONNECTED && wifi.state.value == TransportStatus.CONNECTED }
+        assertEquals(TransportStatus.STOPPED, mqtt.state.value)
+
+        internet.value = true
+        waitUntil { mqtt.state.value == TransportStatus.CONNECTED }
+        assertTrue(manager.effectiveBridgeEnabled.value)
+
+        battery.value = BatteryStatus(15, false)
+        waitUntil { mqtt.state.value == TransportStatus.STOPPED }
+        assertFalse(manager.effectiveBridgeEnabled.value)
+
+        manager.stop()
+    }
+
+    @Test
+    fun duplicatePacketFromBleAndMqttIsRelayedOnlyOnce() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(),
+            internetValidated = MutableStateFlow(true),
+            batteryStatus = MutableStateFlow(BatteryStatus(90, false))
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        waitUntil { mqtt.state.value == TransportStatus.CONNECTED }
+
+        val localDelivery = kotlinx.coroutines.async { manager.incomingPackets.first() }
+        val packet = packet()
+        ble.emit(packet)
+        val delivered = withTimeout(2_000) { localDelivery.await() }
+        assertEquals(packet.packetId, delivered.packetId)
+        waitUntil { wifi.sentPackets.size == 1 && mqtt.sentPackets.size == 1 }
+
+        mqtt.emit(packet.copy(ttl = 4))
+        delay(100)
+        assertEquals(1, wifi.sentPackets.size)
+        assertEquals(1, mqtt.sentPackets.size)
+
+        manager.stop()
+    }
+
+    @Test
+    fun lowBatteryStopsInternetBridgeButKeepsLocalRelayAvailable() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
+        val battery = MutableStateFlow(BatteryStatus(60, false))
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(),
+            internetValidated = MutableStateFlow(true),
+            batteryStatus = battery
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        waitUntil { mqtt.state.value == TransportStatus.CONNECTED }
+        battery.value = BatteryStatus(12, false)
+        waitUntil { mqtt.state.value == TransportStatus.STOPPED }
+
+        ble.emit(packet())
+        waitUntil { wifi.sentPackets.size == 1 }
+        assertTrue(mqtt.sentPackets.isEmpty())
+
+        manager.stop()
+    }
+
+    private fun packet() = MeshPacket(
+        packetId = UUID.randomUUID(),
+        senderId = "0123456789abcdef",
+        channelId = 1,
+        ttl = 5,
+        payloadType = MeshPayloadType.TEXT,
+        nonce = ByteArray(12),
+        encryptedPayload = byteArrayOf(1, 2, 3)
+    )
+
+    private suspend fun waitUntil(predicate: () -> Boolean) {
+        withTimeout(3_000) {
+            while (!predicate()) delay(10)
+        }
+    }
+
+    private class FakeTransport(override val id: MeshTransportId) : MeshTransport {
+        private val mutableState = MutableStateFlow(TransportStatus.STOPPED)
+        override val state = mutableState
+        private val mutableIncoming = MutableSharedFlow<ByteArray>(extraBufferCapacity = 16)
+        override val incomingPackets: Flow<ByteArray> = mutableIncoming
+        val sentPackets = mutableListOf<ByteArray>()
+        var configuredTopics: Map<Int, String> = emptyMap()
+
+        override fun configureChannelTopics(topicsByChannelId: Map<Int, String>) {
+            configuredTopics = topicsByChannelId
+        }
+
+        override suspend fun start() {
+            mutableState.value = TransportStatus.CONNECTED
+        }
+
+        override suspend fun stop() {
+            mutableState.value = TransportStatus.STOPPED
+        }
+
+        override suspend fun send(encodedPacket: ByteArray): Boolean {
+            sentPackets += encodedPacket.copyOf()
+            return true
+        }
+
+        suspend fun emit(packet: MeshPacket) {
+            mutableIncoming.emit(MeshPacketCodec.encode(packet))
+        }
+    }
+}
