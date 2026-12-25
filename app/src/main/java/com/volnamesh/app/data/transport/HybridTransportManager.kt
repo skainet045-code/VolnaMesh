@@ -14,6 +14,7 @@ import com.volnamesh.app.domain.mesh.transport.TransportStatus
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +42,7 @@ class HybridTransportManager(
     private val adapters = transports.associateBy { it.id }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val started = AtomicBoolean(false)
+    private var collectorsJob: Job? = null
     private val _bridgeEnabled = MutableStateFlow(bridgeEnabledInitially)
     val bridgeEnabled = _bridgeEnabled.asStateFlow()
     private val _batteryPercent = MutableStateFlow(100)
@@ -76,15 +78,17 @@ class HybridTransportManager(
     suspend fun start() {
         if (!started.compareAndSet(false, true)) return
         registerNetworkCallback()
-        adapters.values.forEach { transport ->
-            scope.launch {
-                transport.status.collect { status ->
-                    _transportStatuses.value = _transportStatuses.value + (transport.id to status)
-                    updateNetworkState()
+        collectorsJob = scope.launch {
+            adapters.values.forEach { transport ->
+                launch {
+                    transport.status.collect { status ->
+                        _transportStatuses.value = _transportStatuses.value + (transport.id to status)
+                        updateNetworkState()
+                    }
                 }
-            }
-            scope.launch {
-                transport.incoming.collect { packet -> handleIncoming(transport.id, packet) }
+                launch {
+                    transport.incoming.collect { packet -> handleIncoming(transport.id, packet) }
+                }
             }
         }
         adapters.values.filter { it.id != TransportId.MQTT }.forEach { transport ->
@@ -103,6 +107,8 @@ class HybridTransportManager(
 
     suspend fun stop() {
         if (!started.compareAndSet(true, false)) return
+        collectorsJob?.cancel()
+        collectorsJob = null
         runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
         mqttLifecycleMutex.withLock {
             if (mqttStarted) runCatching { adapters[TransportId.MQTT]?.stop() }
@@ -110,7 +116,6 @@ class HybridTransportManager(
         }
         adapters.values.filter { it.id != TransportId.MQTT }.toList().asReversed()
             .forEach { runCatching { it.stop() } }
-        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         _transportStatuses.value = adapters.keys.associateWith { TransportStatus() }
         _networkState.value = HybridNetworkState.OFFLINE_MESH
     }
