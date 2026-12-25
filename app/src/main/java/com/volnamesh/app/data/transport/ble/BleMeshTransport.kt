@@ -28,6 +28,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.PacketFragmenter
@@ -36,7 +37,14 @@ import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,6 +100,13 @@ class BleMeshTransport(
 
     private val mutableSosBeaconAddresses = MutableStateFlow<Set<String>>(emptySet())
     val sosBeaconAddresses: StateFlow<Set<String>> = mutableSosBeaconAddresses
+
+    private val mutableDiscoveredPeers = MutableStateFlow<List<BleDiscoveredPeer>>(emptyList())
+    val discoveredPeers: StateFlow<List<BleDiscoveredPeer>> = mutableDiscoveredPeers.asStateFlow()
+    private val discoveredPeersLock = Any()
+    private val discoveredPeersByNodeId = LinkedHashMap<String, BleDiscoveredPeer>()
+    private val maintenanceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var peerMaintenanceJob: Job? = null
 
     private val capabilities: BleCapabilities? = adapter?.let(BleCapabilities::fromAdapter)
     val hardwareCapabilities: BleCapabilities? get() = capabilities
@@ -159,11 +174,14 @@ class BleMeshTransport(
 
         try {
             running = true
+            startPeerMaintenance()
             startAdvertising()
             startScanning()
             mutableState.value = TransportStatus.CONNECTED
         } catch (exception: Exception) {
             running = false
+            peerMaintenanceJob?.cancel()
+            peerMaintenanceJob = null
             stopRadioResources()
             mutableState.value = TransportStatus.FAILED
             throw exception
@@ -172,6 +190,8 @@ class BleMeshTransport(
 
     override suspend fun stop() {
         running = false
+        peerMaintenanceJob?.cancelAndJoin()
+        peerMaintenanceJob = null
         stopRadioResources()
         connectedGattPeers.values.toList().forEach { peer ->
             runCatching { peer.gatt.disconnect() }
@@ -181,6 +201,11 @@ class BleMeshTransport(
         connectingAddresses.clear()
         serverPeers.clear()
         discoveredAddresses.clear()
+        synchronized(discoveredPeersLock) {
+            discoveredPeersByNodeId.clear()
+            mutableDiscoveredPeers.value = emptyList()
+        }
+        mutableSosBeaconAddresses.value = emptySet()
         mutablePeerCount.value = 0
         mutableState.value = TransportStatus.STOPPED
     }
@@ -490,11 +515,22 @@ class BleMeshTransport(
 
             discoveredAddresses.add(device.address)
             val serviceData = result.scanRecord?.getServiceData(ParcelUuid(SERVICE_UUID))
-            if (serviceData != null && serviceData.isNotEmpty() &&
-                (serviceData[0].toInt() and SOS_FLAG) != 0
-            ) {
-                mutableSosBeaconAddresses.value =
+            val now = SystemClock.elapsedRealtime()
+            val peer = serviceData?.let {
+                BleBeaconParser.parse(
+                    serviceData = it,
+                    rssi = result.rssi,
+                    nowElapsedRealtimeMs = now,
+                    localNodeId = nodeId
+                )
+            }
+            if (peer != null) {
+                publishDiscoveredPeer(peer, now)
+                mutableSosBeaconAddresses.value = if (peer.sosBeaconActive) {
                     mutableSosBeaconAddresses.value + device.address
+                } else {
+                    mutableSosBeaconAddresses.value - device.address
+                }
             }
             if (discoveredAddresses.size > MAX_DISCOVERED_ADDRESSES) {
                 discoveredAddresses.clear()
@@ -676,6 +712,45 @@ class BleMeshTransport(
         }
     }
 
+    private fun startPeerMaintenance() {
+        if (peerMaintenanceJob?.isActive == true) return
+        peerMaintenanceJob = maintenanceScope.launch {
+            while (isActive && running) {
+                delay(PEER_EXPIRY_CHECK_INTERVAL_MS)
+                pruneDiscoveredPeers(SystemClock.elapsedRealtime())
+            }
+        }
+    }
+
+    private fun publishDiscoveredPeer(peer: BleDiscoveredPeer, nowElapsedRealtimeMs: Long) {
+        synchronized(discoveredPeersLock) {
+            discoveredPeersByNodeId[peer.nodeId] = peer
+            discoveredPeersByNodeId.entries.removeAll { (_, value) ->
+                nowElapsedRealtimeMs - value.lastSeenElapsedRealtimeMs > PEER_STALE_AFTER_MS
+            }
+            while (discoveredPeersByNodeId.size > MAX_DISCOVERED_ADDRESSES) {
+                val oldest = discoveredPeersByNodeId.values.minByOrNull {
+                    it.lastSeenElapsedRealtimeMs
+                } ?: break
+                discoveredPeersByNodeId.remove(oldest.nodeId)
+            }
+            mutableDiscoveredPeers.value = discoveredPeersByNodeId.values
+                .sortedByDescending { it.lastSeenElapsedRealtimeMs }
+        }
+    }
+
+    private fun pruneDiscoveredPeers(nowElapsedRealtimeMs: Long) {
+        synchronized(discoveredPeersLock) {
+            val changed = discoveredPeersByNodeId.entries.removeAll { (_, peer) ->
+                nowElapsedRealtimeMs - peer.lastSeenElapsedRealtimeMs > PEER_STALE_AFTER_MS
+            }
+            if (changed) {
+                mutableDiscoveredPeers.value = discoveredPeersByNodeId.values
+                    .sortedByDescending { it.lastSeenElapsedRealtimeMs }
+            }
+        }
+    }
+
     private fun updatePeerCount() {
         val clientPeers = connectedGattPeers.values.count { it.characteristic != null }
         mutablePeerCount.value = (serverPeers.size + clientPeers).coerceAtMost(MAX_GATT_PEERS * 2)
@@ -702,6 +777,8 @@ class BleMeshTransport(
         private const val REQUESTED_MTU = 512
         private const val MAX_GATT_PEERS = 8
         private const val MAX_DISCOVERED_ADDRESSES = 128
+        private const val PEER_STALE_AFTER_MS = 30_000L
+        private const val PEER_EXPIRY_CHECK_INTERVAL_MS = 5_000L
         private const val MAX_PENDING_TRANSFERS = 24
         private const val MAX_SOS_BEACON_PAYLOAD_BYTES = 64
         private const val SOS_FLAG = 0x01
