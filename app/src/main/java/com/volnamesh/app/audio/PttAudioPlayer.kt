@@ -79,7 +79,8 @@ class PttAudioPlayer(context: Context) {
             while (running.get()) {
                 val first = queue.receiveCatching().getOrNull() ?: break
                 pending.addLast(first)
-                // Buffer up to two frames to absorb short transport jitter.
+                // Give one additional frame time to arrive before playback starts.
+                delay(JITTER_BUFFER_DELAY_MS)
                 repeat(JITTER_BUFFER_FRAMES - 1) {
                     val next = queue.tryReceive().getOrNull() ?: return@repeat
                     pending.addLast(next)
@@ -206,6 +207,7 @@ class PttAudioPlayer(context: Context) {
     companion object {
         private const val MAX_QUEUED_FRAMES = 16
         private const val JITTER_BUFFER_FRAMES = 2
+        private const val JITTER_BUFFER_DELAY_MS = 40L
         private const val BEEP_DURATION_MS = 180
         private const val BEEP_AMPLITUDE = 3_000
     }
