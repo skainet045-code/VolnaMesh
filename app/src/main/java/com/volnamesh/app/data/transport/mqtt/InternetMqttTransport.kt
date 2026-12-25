@@ -112,7 +112,9 @@ class InternetMqttTransport(
                 setQos(MESSAGE_QOS)
                 isRetained = false
             }
-            client.publish(topic, message).waitForCompletion(PUBLISH_TIMEOUT_MS)
+            // Queue the MQTT publish asynchronously; do not stall live PTT frames
+            // while waiting for a remote QoS acknowledgement.
+            client.publish(topic, message)
             true
         }.getOrDefault(false)
     }
