@@ -20,14 +20,14 @@ data class BleCapabilities(
     val extendedAdvertisingSupported: Boolean
 ) {
     val legacyFallbackRequired: Boolean
-        get() = !extendedAdvertisingSupported
+        get() = !codedPhySupported || !extendedAdvertisingSupported
 
     fun advertisingStrategy(mode: BleRadioMode): BleAdvertisementStrategy = when {
         mode == BleRadioMode.TURBO &&
             codedPhySupported &&
             extendedAdvertisingSupported -> BleAdvertisementStrategy.CODED_EXTENDED
 
-        extendedAdvertisingSupported -> BleAdvertisementStrategy.EXTENDED_1M
+        mode == BleRadioMode.ECO && extendedAdvertisingSupported -> BleAdvertisementStrategy.EXTENDED_1M
         else -> BleAdvertisementStrategy.LEGACY
     }
 
