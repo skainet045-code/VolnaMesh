@@ -62,17 +62,28 @@ class PttAudioSession(
 
     suspend fun startTalking(sampleRate: Int = VoiceCodec.SAMPLE_RATE_16_KHZ) {
         check(running.get()) { "PTT session is not started" }
-        recorder.start(sampleRate = sampleRate, frameDurationMs = FRAME_DURATION_MS)
+        transportManager.setPttActive(true)
+        try {
+            recorder.start(sampleRate = sampleRate, frameDurationMs = FRAME_DURATION_MS)
+        } catch (error: Throwable) {
+            transportManager.setPttActive(false)
+            throw error
+        }
     }
 
     suspend fun stopTalking() {
-        recorder.stop()
-        player.endTransmission()
+        try {
+            recorder.stop()
+            player.endTransmission()
+        } finally {
+            transportManager.setPttActive(false)
+        }
     }
 
     suspend fun stop() {
         if (!running.compareAndSet(true, false)) return
         recorder.stop()
+        transportManager.setPttActive(false)
         player.stop()
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
     }
