@@ -16,6 +16,10 @@ class MeshRouter(
         require(localNodeId.isNotBlank())
     }
 
+    /** Marks a locally-created packet before the first transport can echo it back. */
+    fun markOrigin(packet: MeshPacket): Boolean =
+        deduplicator.markIfNew(packet.packetId)
+
     fun accept(
         packet: MeshPacket,
         sourceTransport: TransportId?,
