@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Coordinates the BLE, Wi-Fi Direct, RFCOMM and optional MQTT adapters.
@@ -49,6 +51,8 @@ class HybridTransportManager(
     private val _localPackets = MutableSharedFlow<MeshPacket>(extraBufferCapacity = 128)
     val localPackets: Flow<MeshPacket> = _localPackets.asSharedFlow()
     private var hasInternet = false
+    private val mqttLifecycleMutex = Mutex()
+    private var mqttStarted = false
 
     init {
         require(adapters.size == transports.size) { "Transport IDs must be unique" }
@@ -58,6 +62,7 @@ class HybridTransportManager(
     fun setBridgeEnabled(enabled: Boolean) {
         _bridgeEnabled.value = enabled
         updateNetworkState()
+        syncMqttAvailability()
     }
 
     /** ACTION_BATTERY_CHANGED / ACTION_BATTERY_LOW receiver should update this value. */
@@ -65,6 +70,7 @@ class HybridTransportManager(
         require(percent in 0..100)
         _batteryPercent.value = percent
         updateNetworkState()
+        syncMqttAvailability()
     }
 
     suspend fun start() {
@@ -81,7 +87,7 @@ class HybridTransportManager(
                 transport.incoming.collect { packet -> handleIncoming(transport.id, packet) }
             }
         }
-        adapters.values.forEach { transport ->
+        adapters.values.filter { it.id != TransportId.MQTT }.forEach { transport ->
             runCatching { transport.start() }.onFailure { error ->
                 _transportStatuses.value = _transportStatuses.value + (
                     transport.id to TransportStatus(
@@ -92,12 +98,18 @@ class HybridTransportManager(
             }
         }
         updateNetworkState()
+        syncMqttAvailability()
     }
 
     suspend fun stop() {
         if (!started.compareAndSet(true, false)) return
         runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
-        adapters.values.toList().asReversed().forEach { runCatching { it.stop() } }
+        mqttLifecycleMutex.withLock {
+            if (mqttStarted) runCatching { adapters[TransportId.MQTT]?.stop() }
+            mqttStarted = false
+        }
+        adapters.values.filter { it.id != TransportId.MQTT }.toList().asReversed()
+            .forEach { runCatching { it.stop() } }
         scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         _transportStatuses.value = adapters.keys.associateWith { TransportStatus() }
         _networkState.value = HybridNetworkState.OFFLINE_MESH
@@ -158,6 +170,7 @@ class HybridTransportManager(
         override fun onAvailable(network: Network) {
             hasInternet = true
             updateNetworkState()
+            syncMqttAvailability()
         }
 
         override fun onLost(network: Network) {
@@ -166,11 +179,41 @@ class HybridTransportManager(
                     ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
             } ?: false
             updateNetworkState()
+            syncMqttAvailability()
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             updateNetworkState()
+            syncMqttAvailability()
+        }
+    }
+
+    /** MQTT is stopped entirely without internet, when the bridge is disabled, or at <=15% battery. */
+    private fun syncMqttAvailability() {
+        if (!started.get()) return
+        val mqtt = adapters[TransportId.MQTT] ?: return
+        val shouldRun = hasInternet &&
+            BridgePolicy.effectiveBridgeEnabled(_bridgeEnabled.value, _batteryPercent.value)
+        scope.launch {
+            mqttLifecycleMutex.withLock {
+                if (!started.get()) return@withLock
+                if (shouldRun && !mqttStarted) {
+                    runCatching { mqtt.start() }
+                        .onSuccess { mqttStarted = true }
+                        .onFailure { error ->
+                            _transportStatuses.value = _transportStatuses.value + (
+                                TransportId.MQTT to TransportStatus(
+                                    TransportConnectionState.FAILED,
+                                    lastError = error.message ?: "MQTT start failed"
+                                )
+                            )
+                        }
+                } else if (!shouldRun && mqttStarted) {
+                    runCatching { mqtt.stop() }
+                    mqttStarted = false
+                }
+            }
         }
     }
 
