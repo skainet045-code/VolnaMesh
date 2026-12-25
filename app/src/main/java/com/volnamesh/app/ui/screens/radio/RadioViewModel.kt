@@ -25,6 +25,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+private data class AudioUiSnapshot(
+    val level: Float,
+    val levelDb: Float,
+    val transmitting: Boolean,
+    val receiving: Boolean,
+    val speaker: String?
+)
+
 data class RadioUiState(
     val channelId: Int = 1,
     val networkMode: NetworkMode = NetworkMode.OFFLINE_MESH,
@@ -76,35 +84,43 @@ class RadioViewModel @Inject constructor(
             combine(
                 transportManager.networkMode,
                 bleTransport.nearbyPeers,
+                transportManager.bridgeEnabledByUser
+            ) { networkMode, peers, bridgeEnabled ->
+                Triple(networkMode, peers.size, bridgeEnabled)
+            }.collect { (networkMode, peerCount, bridgeEnabled) ->
+                mutableState.update {
+                    it.copy(
+                        networkMode = networkMode,
+                        nearbyPeerCount = peerCount,
+                        bridgeEnabled = bridgeEnabled
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(
                 recorder.audioLevel,
                 recorder.audioLevelDb,
                 recorder.isRecording,
                 player.isPlaying,
-                player.activeSpeaker,
-                transportManager.bridgeEnabledByUser,
-                bleTransport.actualPhy
-            ) { values ->
-                @Suppress("UNCHECKED_CAST")
-                val peers = values[1] as List<*>
-                Triple(
-                    values[0] as NetworkMode,
-                    peers.size,
-                    values[2] as Float
-                ) to values
-            }.collect { (_, values) ->
-                mutableState.update { current ->
-                    current.copy(
-                        networkMode = values[0] as NetworkMode,
-                        nearbyPeerCount = (values[1] as List<*>).size,
-                        audioLevel = values[2] as Float,
-                        audioLevelDb = values[3] as Float,
-                        isTransmitting = values[4] as Boolean,
-                        isReceiving = values[5] as Boolean,
-                        activeSpeakerId = values[6] as String?,
-                        bridgeEnabled = values[7] as Boolean,
-                        actualPhy = values[8] as String
+                player.activeSpeaker
+            ) { level, levelDb, transmitting, receiving, speaker ->
+                AudioUiSnapshot(level, levelDb, transmitting, receiving, speaker)
+            }.collect { audio ->
+                mutableState.update {
+                    it.copy(
+                        audioLevel = audio.level,
+                        audioLevelDb = audio.levelDb,
+                        isTransmitting = audio.transmitting,
+                        isReceiving = audio.receiving,
+                        activeSpeakerId = audio.speaker
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            bleTransport.actualPhy.collect { phy ->
+                mutableState.update { it.copy(actualPhy = phy) }
             }
         }
     }
@@ -147,7 +163,7 @@ class RadioViewModel @Inject constructor(
                     channelName = "channel-$channelId",
                     passphrase = passphrase.toCharArray()
                 )
-                updateChannelTopic(channelId, privateTopic(channelId))
+                transportManager.updateChannelTopics(mapOf(channelId to privateTopic(channelId)))
                 mutableState.update {
                     it.copy(
                         passwordDialogVisible = false,
