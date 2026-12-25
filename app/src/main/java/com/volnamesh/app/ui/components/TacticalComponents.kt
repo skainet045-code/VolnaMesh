@@ -384,13 +384,15 @@ fun CompassDial(
                 strokeWidth = if (tick % 3 == 0) 1.8.dp.toPx() else 1.dp.toPx()
             )
         }
-        val heading = headingDegrees ?: 0f
-        val northAngle = Math.toRadians((-90f - heading).toDouble())
-        val northPoint = Offset(
-            center.x + cos(northAngle).toFloat() * (radius * 0.72f),
-            center.y + sin(northAngle).toFloat() * (radius * 0.72f)
-        )
-        drawCircle(VolnaColors.CyberCyan, 3.dp.toPx(), northPoint)
+        // Do not draw a north marker until the real sensor heading is available.
+        headingDegrees?.let { heading ->
+            val northAngle = Math.toRadians((-90f - heading).toDouble())
+            val northPoint = Offset(
+                center.x + cos(northAngle).toFloat() * (radius * 0.72f),
+                center.y + sin(northAngle).toFloat() * (radius * 0.72f)
+            )
+            drawCircle(VolnaColors.CyberCyan, 3.dp.toPx(), northPoint)
+        }
 
         relativeTargetBearingDegrees?.let { bearing ->
             val angle = Math.toRadians((bearing - 90f).toDouble())
