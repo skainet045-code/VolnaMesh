@@ -22,10 +22,11 @@
 
 - `MeshTransport` задаёт идентификатор, состояние, входящий Flow<MeshPacket>, suspend send и start/stop.
 - `MeshRouter` принимает входящие пакеты из любого транспорта, выполняет packetId deduplication один раз на узел, применяет TTL/политику relay, передаёт локально адресованные пакеты подписчикам и рассылает разрешённые пакеты через другие доступные транспорты. Источник пакета исключается из немедленной обратной пересылки.
-- `HybridTransportManager` владеет BLE, Wi-Fi Direct и MQTT транспортами, агрегирует их состояния через StateFlow и управляет bridge policy.
+- `HybridTransportManager` владеет BLE, Wi-Fi Direct, Bluetooth Classic RFCOMM fallback и MQTT транспортами, агрегирует их состояния через StateFlow и управляет bridge policy.
 - BLE выполняет service-UUID filtered discovery, advertisement и GATT write. Дальнобойный AdvertisingSet/Coded PHY выбирается только при раздельно подтверждённой поддержке; иначе применяется legacy advertising. ScanFilter повышает устойчивость фонового сканирования, но не отменяет системные/OEM ограничения.
 - BLE GATT соединения используют сериализованные очереди, согласование MTU и фрагментацию поверх существующего PacketFragmenter. Ошибки GATT/разрыв соединения не блокируют другие узлы.
 - Wi-Fi Direct поднимает локальный socket transport в P2P-группе. Он является предпочтительным путём для PTT и крупных пакетов; соединение используется только в активном режиме/по запросу.
+- Bluetooth Classic RFCOMM остаётся дополнительным fallback высокоскоростного point-to-point канала, если Wi-Fi Direct недоступен или не проходит соединение. Он не заменяет BLE discovery и должен использовать сериализованные socket writes.
 - MQTT использует асинхронный клиент по TLS на 8883, broker failover с ограниченным backoff, без credentials. Внешний bridge default ON, но автоматически отключается в battery-low режиме и вручную отключается пользователем.
 - MQTT topic не содержит channelName. Закрытые каналы используют PBKDF2-HMAC-SHA256 с отдельной случайной 16-byte channel salt; из master key раздельно выводятся AES-GCM и HMAC routing keys. Opaque topic id получается HMAC-SHA256. Salt и параметры канала должны входить в out-of-band channel invite. Это не ACL: если topic id утечёт, посторонний сможет подписаться, однако AES-GCM сохраняет конфиденциальность payload. На публичных брокерах также раскрываются IP клиента, время, размер и частота сообщений.
 - В MQTT поверх TLS публикуется зашифрованная envelope с целым encoded MeshPacket, чтобы не раскрывать открытые packet headers. TLS проверяет сертификат брокера; запрещены trust-all и отключение hostname verification.
@@ -57,7 +58,7 @@
 
 ## Цели и не-цели
 
-Цели: реальные транспортные адаптеры и маршрутизация; MQTT bridge; корректный BLE fallback; потоковый ADPCM PTT; ограничения ресурсов/очередей; unit-тесты и документация.
+Цели: реальные транспортные адаптеры и маршрутизация; BLE SOS beacon; Wi-Fi Direct и RFCOMM fallback; MQTT bridge; корректный BLE fallback; потоковый ADPCM PTT; ограничения ресурсов/очередей; unit-тесты и документация.
 
 Не-цели этапа: Compose экран рации/радара/SOS-компаса; Room history; APK sharing; UI для управления каналами; production SLA публичных MQTT brokers; гарантированная дальность радиосвязи; глобальная распределённая гарантия «один передающий» без выделенного протокола floor-control. UI и локальная передача APK остаются на этапе 5, чат/Room/release hardening — на этапе 6.
 
