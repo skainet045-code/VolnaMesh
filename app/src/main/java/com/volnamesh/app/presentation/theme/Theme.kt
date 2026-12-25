@@ -5,6 +5,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
+private val ColorContainerOrange = Color(0xFF3A1B0D)
+private val ColorContainerCyan = Color(0xFF0C2B36)
+
 private val TacticalColorScheme = darkColorScheme(
     primary = SignalOrange,
     onPrimary = OnSignalOrange,
@@ -28,9 +31,6 @@ private val TacticalColorScheme = darkColorScheme(
     outlineVariant = Color(0xFF343E4E),
     scrim = Color(0xB8000000)
 )
-
-private val ColorContainerOrange = Color(0xFF3A1B0D)
-private val ColorContainerCyan = Color(0xFF0C2B36)
 
 @Composable
 fun VolnaTheme(content: @Composable () -> Unit) {
