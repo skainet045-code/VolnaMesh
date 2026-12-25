@@ -34,3 +34,17 @@ Task 3–4 integration checkpoint (current head 0b02303278d041b2969b5ea5dc52b550
 - PttAudioRecorder exposes RMS normalized and dB StateFlows; PttAudioPlayer verifies PCM sample count against VoiceFrame metadata.
 - README.md and ARCHITECTURE.md describe current transport/audio design, public MQTT limitations, background scan constraints, device-test requirements and features deferred to stages 5–6.
 - Latest head CI workflow run 51847421038 is in progress at unit tests (status checked 2026-12-25 21:xx UTC); do not mark complete until unit tests, lint, debug/release APK and artifact upload all succeed.
+
+
+## Final software integration checkpoint — HEAD 668cef77cb1ab5319983f47c988f1fa4cf6dcbc8
+
+GitHub Actions run 51847704614 completed successfully:
+- unit tests: SUCCESS
+- lintDebug: SUCCESS
+- assembleDebug: SUCCESS
+- assembleRelease: SUCCESS
+- APK artifact upload: SUCCESS (artifact `VolnaMesh-apks`, id `17873016253`)
+
+Run URL: https://github.com/skainet045-code/VolnaMesh/actions/runs/51847704614
+
+Software implementation for combined stages 3–4 is complete in this draft PR. The PR remains unmerged and based on `stage-2-mesh-protocol`; no main or earlier PR was changed. Remaining acceptance work is physical-device validation of BLE Coded PHY/extended advertising, background discovery/OEM policies, Wi-Fi Direct interoperability, PTT latency and acoustic echo/noise cancellation. Bluetooth Classic RFCOMM is explicitly out of scope for this branch and documented as such.
