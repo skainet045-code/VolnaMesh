@@ -50,7 +50,6 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
-import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -330,7 +329,6 @@ class WifiDirectTransport(
                     while (started.get() && kotlinx.coroutines.currentCoroutineContext().isActive) {
                         try {
                             val socket = server.accept().apply {
-                                soTimeout = SOCKET_READ_TIMEOUT_MS
                                 tcpNoDelay = true
                             }
                             closeActiveSocket()
@@ -369,7 +367,6 @@ class WifiDirectTransport(
                             InetSocketAddress(hostAddress, SERVER_PORT),
                             SOCKET_CONNECT_TIMEOUT_MS
                         )
-                        socket.soTimeout = SOCKET_READ_TIMEOUT_MS
                         socket.tcpNoDelay = true
                         closeActiveSocket()
                         activeSocket = socket
@@ -399,8 +396,6 @@ class WifiDirectTransport(
             ) {
                 val frame = try {
                     SocketFrameCodec.readFrame(input)
-                } catch (_: SocketTimeoutException) {
-                    continue
                 } catch (_: IOException) {
                     break
                 } catch (_: IllegalArgumentException) {
@@ -452,7 +447,6 @@ class WifiDirectTransport(
         private const val INCOMING_CAPACITY = 64
         private const val CONNECT_ACTION_TIMEOUT_MS = 12_000L
         private const val SOCKET_CONNECT_TIMEOUT_MS = 3_000
-        private const val SOCKET_READ_TIMEOUT_MS = 2_000
         private const val SERVER_ACCEPT_POLL_MS = 1_000
         private const val MAX_CLIENT_CONNECT_ATTEMPTS = 10
         private const val CLIENT_RETRY_DELAY_MS = 1_000L

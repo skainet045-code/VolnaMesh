@@ -86,6 +86,7 @@ class PttAudioPlayer(
 
                 val pcm = runCatching { VoiceCodec.decode(decoded.encodedAudio) }.getOrNull()
                     ?: return@collect
+                if (pcm.size != decoded.sampleCount) return@collect
                 val accepted = speakerQueue.offer(
                     packet.senderId,
                     PlayableFrame(decoded.sequenceNumber, decoded.sampleRateHz, pcm)
