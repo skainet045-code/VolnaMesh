@@ -47,7 +47,7 @@ class RogerBeep(context: Context) {
                     .useTrack { track ->
                         track.write(pcm, 0, pcm.size)
                         track.play()
-                        Thread.sleep(TONE_DURATION_MS)
+                        Thread.sleep(TONE_DURATION_MS.toLong())
                     }
             }
         }
