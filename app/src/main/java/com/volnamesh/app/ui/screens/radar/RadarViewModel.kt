@@ -196,7 +196,10 @@ class RadarViewModel @Inject constructor(
     }
 
     private suspend fun acceptIncomingSos(packet: MeshPacket) {
-        if (packet.senderId == localNodeId || packet.payloadType != MeshPayloadType.SOS) return
+        if (packet.senderId == localNodeId ||
+            packet.payloadType != MeshPayloadType.SOS ||
+            packet.channelId == 1
+        ) return
         val key = channelKeys.keyFor(packet.channelId) ?: return
         val payload = runCatching {
             SosLocationPayloadCodec.decode(packetEncryption.open(packet, key))
