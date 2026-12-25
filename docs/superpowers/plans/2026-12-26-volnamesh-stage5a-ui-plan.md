@@ -2,9 +2,18 @@
 
 - [x] Сверить фактическую базовую ветку и публичные API этапов 1–4.
 - [x] Определить формат SOS payload и тесты валидации.
-- [ ] Добавить публичную BLE-модель обнаруженного соседа (node ID, RSSI, SOS beacon).
-- [ ] Реализовать VolnaTheme и тактические компоненты (LiveStatusHeader, WaveformCanvas, CompassDial, NavigationCapsule).
-- [ ] Реализовать RadioViewModel и RadioScreen с PTT, каналами, bridge и Long Range.
-- [ ] Реализовать CompassSensorManager и RadarViewModel/Screen с SOS receive/send.
-- [ ] Добавить тесты SOS codec и проверить CI на ветке этапа.
-- [ ] Подготовить draft PR поверх PR этапов 1–4; не сливать автоматически в main.
+- [x] Добавить публичную BLE-модель обнаруженного соседа (node ID, RSSI, SOS beacon).
+- [x] Реализовать VolnaTheme и тактические компоненты (LiveStatusHeader, WaveformCanvas, CompassDial, NavigationCapsule).
+- [x] Реализовать RadioViewModel и RadioScreen с PTT, каналами, bridge и Long Range.
+- [x] Реализовать CompassSensorManager и RadarViewModel/Screen с SOS receive/send.
+- [x] Добавить unit tests SOS codec и workflow trigger для ветки.
+- [ ] Проверить все CI job до успешного результата и подготовить физические device tests.
+- [x] Подготовить draft PR поверх PR этапов 3–4; не сливать автоматически в main.
+
+## Ограничения, оставленные явно
+
+- MainActivity и стартовая навигация будут переключены на новый host на шаге Б.
+- SOS-координаты разрешены только на закрытом канале, так как ключ канала 01 публичен.
+- BLE RSSI — не точное расстояние/направление. Точки радара являются визуальной раскладкой.
+- Coded PHY и TX power — аппаратно-зависимые возможности; отображается фактически согласованный PHY.
+- Нужна проверка на реальных устройствах: датчики, разрешения геолокации, микрофон, фоновые ограничения Android/OEM.
