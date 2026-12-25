@@ -1,5 +1,6 @@
 package com.volnamesh.app.domain.transport
 
+import com.volnamesh.app.core.power.BatteryStatus
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
