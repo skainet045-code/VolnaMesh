@@ -1,0 +1,135 @@
+package com.volnamesh.app.di
+
+import android.content.Context
+import com.volnamesh.app.core.crypto.ChannelKeyProvider
+import com.volnamesh.app.core.crypto.InMemoryChannelKeyProvider
+import com.volnamesh.app.core.crypto.MeshPacketEncryption
+import com.volnamesh.app.core.crypto.MeshPayloadCipher
+import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.core.power.MeshSystemMonitor
+import com.volnamesh.app.data.audio.PttAudioPlayer
+import com.volnamesh.app.data.audio.PttAudioRecorder
+import com.volnamesh.app.data.audio.RogerBeep
+import com.volnamesh.app.data.transport.ble.BleMeshTransport
+import com.volnamesh.app.data.transport.mqtt.InternetMqttTransport
+import com.volnamesh.app.data.transport.wifi.WifiDirectTransport
+import com.volnamesh.app.domain.mesh.MeshRouter
+import com.volnamesh.app.domain.transport.HybridTransportManager
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object MeshModule {
+    @Provides
+    @Singleton
+    fun provideNodeIdentityStore(
+        @ApplicationContext context: Context
+    ): NodeIdentityStore = NodeIdentityStore(context)
+
+    @Provides
+    @Singleton
+    fun provideMeshPayloadCipher(): MeshPayloadCipher = MeshPayloadCipher()
+
+    @Provides
+    @Singleton
+    fun provideMeshPacketEncryption(cipher: MeshPayloadCipher): MeshPacketEncryption =
+        MeshPacketEncryption(cipher)
+
+    @Provides
+    @Singleton
+    fun provideChannelKeyProvider(): ChannelKeyProvider = InMemoryChannelKeyProvider()
+
+    @Provides
+    @Singleton
+    fun provideMeshRouter(): MeshRouter = MeshRouter()
+
+    @Provides
+    @Singleton
+    fun provideBleMeshTransport(
+        @ApplicationContext context: Context,
+        identityStore: NodeIdentityStore
+    ): BleMeshTransport = BleMeshTransport(
+        context = context,
+        nodeId = identityStore.getOrCreateNodeId()
+    )
+
+    @Provides
+    @Singleton
+    fun provideWifiDirectTransport(
+        @ApplicationContext context: Context
+    ): WifiDirectTransport = WifiDirectTransport(context)
+
+    @Provides
+    @Singleton
+    fun provideInternetMqttTransport(
+        identityStore: NodeIdentityStore
+    ): InternetMqttTransport = InternetMqttTransport(
+        clientId = identityStore.getOrCreateNodeId().take(23)
+    )
+
+    @Provides
+    @Singleton
+    fun provideMeshSystemMonitor(
+        @ApplicationContext context: Context
+    ): MeshSystemMonitor = MeshSystemMonitor(context)
+
+    @Provides
+    @Singleton
+    fun provideHybridTransportManager(
+        ble: BleMeshTransport,
+        wifi: WifiDirectTransport,
+        mqtt: InternetMqttTransport,
+        router: MeshRouter,
+        monitor: MeshSystemMonitor
+    ): HybridTransportManager = HybridTransportManager(
+        transports = listOf(ble, wifi, mqtt),
+        router = router,
+        internetValidated = monitor.internetValidated,
+        batteryStatus = monitor.batteryStatus,
+        bridgeEnabledByDefault = true
+    )
+
+    @Provides
+    @Singleton
+    fun provideRogerBeep(@ApplicationContext context: Context): RogerBeep =
+        RogerBeep(context)
+
+    @Provides
+    @Singleton
+    fun providePttAudioRecorder(
+        @ApplicationContext context: Context,
+        identityStore: NodeIdentityStore,
+        channelKeys: ChannelKeyProvider,
+        packetEncryption: MeshPacketEncryption,
+        transportManager: HybridTransportManager,
+        rogerBeep: RogerBeep
+    ): PttAudioRecorder = PttAudioRecorder(
+        context = context,
+        nodeId = identityStore.getOrCreateNodeId(),
+        channelKeys = channelKeys,
+        packetEncryption = packetEncryption,
+        transportManager = transportManager,
+        rogerBeep = rogerBeep
+    )
+
+    @Provides
+    @Singleton
+    fun providePttAudioPlayer(
+        @ApplicationContext context: Context,
+        identityStore: NodeIdentityStore,
+        channelKeys: ChannelKeyProvider,
+        packetEncryption: MeshPacketEncryption,
+        transportManager: HybridTransportManager
+    ): PttAudioPlayer = PttAudioPlayer(
+        context = context,
+        localNodeId = identityStore.getOrCreateNodeId(),
+        channelKeys = channelKeys,
+        packetEncryption = packetEncryption,
+        transportManager = transportManager
+    )
+}
