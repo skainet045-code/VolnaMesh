@@ -276,6 +276,15 @@ class PttAudioRecorder(
         mutableLevelDb.value = MIN_LEVEL_DB
         mutableVoiceNoteMode.value = false
 
+        if (downgradeForegroundService) {
+            runCatching {
+                ContextCompat.startForegroundService(
+                    appContext,
+                    MeshForegroundService.createStartIntent(appContext, includeMicrophone = false)
+                )
+            }
+        }
+
         if (completedMode == CaptureMode.PUSH_TO_TALK && downgradeForegroundService) {
             runCatching { rogerBeep.playAndVibrate() }
         }
