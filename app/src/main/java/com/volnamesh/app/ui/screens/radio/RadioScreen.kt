@@ -248,6 +248,7 @@ fun RadioScreen(
                     .pointerInput(state.channelId) {
                         detectTapGestures(
                             onPress = {
+                                viewModel.startPushToTalk()
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 val released = try {
                                     tryAwaitRelease()
