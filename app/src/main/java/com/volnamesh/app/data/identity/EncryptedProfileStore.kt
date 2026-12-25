@@ -26,13 +26,13 @@ class EncryptedProfileStore(context: Context) {
     @Synchronized
     fun loadOrCreate(callsign: String = DEFAULT_CALLSIGN): NodeProfile {
         val existing = readState()
-        if (existing != null) return existing.profile.copy(senderId = existing.profile.senderId.copy())
+        if (existing != null) return existing.profile.copy(senderId = existing.profile.senderId.copyOf())
         val profile = NodeProfile(
             senderId = ByteArray(SENDER_ID_BYTES).also(SecureRandom()::nextBytes),
             callsign = callsign.trim().ifBlank { DEFAULT_CALLSIGN }
         )
         writeState(StoreState(profile, emptyMap()))
-        return profile.copy(senderId = profile.senderId.copy())
+        return profile.copy(senderId = profile.senderId.copyOf())
     }
 
     @Synchronized
@@ -46,7 +46,7 @@ class EncryptedProfileStore(context: Context) {
         require(normalized.toByteArray(StandardCharsets.UTF_8).size <= MAX_CALLSIGN_BYTES)
         val profile = state.profile.copy(callsign = normalized)
         writeState(state.copy(profile = profile))
-        return profile.copy(senderId = profile.senderId.copy())
+        return profile.copy(senderId = profile.senderId.copyOf())
     }
 
     /** Channel passphrases are only stored inside the single Keystore-encrypted blob. */
