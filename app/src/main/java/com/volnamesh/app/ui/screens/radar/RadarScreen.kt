@@ -163,7 +163,7 @@ fun RadarScreen(
                             style = MaterialTheme.typography.labelLarge
                         )
                         Text(
-                            text = radar.distanceToSosMeters?.let { "ДИСТАНЦИЯ  ${it.toInt()} м" }
+                            text = radar.distanceToSosMeters?.let { "ДИСТАНЦИЯ  ≈ ${it.toInt()} м" }
                                 ?: "ОБНОВИ ГЕОЛОКАЦИЮ ДЛЯ РАСЧЁТА ДИСТАНЦИИ",
                             color = VolnaColors.TextPrimary,
                             style = MaterialTheme.typography.titleMedium
