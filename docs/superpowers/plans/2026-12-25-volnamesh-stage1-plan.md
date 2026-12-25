@@ -6,7 +6,7 @@
 
 **Architecture:** Сохранить существующий Compose-проект, отделить экран onboarding и policy разрешений от Activity, внедрить ViewModel через Hilt. Foreground service на этом этапе отвечает за lifecycle и notification; реальные Mesh transports остаются на этапе 3.
 
-**Tech Stack:** Kotlin 2.2.21, AGP 8.13.2, Gradle 8.13, Compose Material 3, Hilt 2.61 + KAPT, Android SDK 35, minSdk 26, JDK 17.
+**Tech Stack:** Kotlin 2.2.21, AGP 8.13.2, Gradle 8.13, Compose Material 3, Hilt 2.57.2 + KAPT, Android SDK 35, minSdk 26, JDK 17.
 
 **Spec:** docs/superpowers/specs/2026-12-25-volnamesh-stage1-design.md
 
@@ -42,7 +42,7 @@
 - OnboardingViewModel.uiState: StateFlow<OnboardingUiState>
 - OnboardingViewModel.updatePermissionStates(Map<PermissionFeature, Boolean>)
 
-- [ ] Add Hilt Android plugin/runtime/compiler dependencies using Hilt 2.61 + KAPT.
+- [ ] Add Hilt Android plugin/runtime/compiler dependencies using Hilt 2.57.2 + KAPT.
 - [ ] Annotate Application and Activity for Hilt.
 - [ ] Add Hilt ViewModel and collect its StateFlow in Compose.
 
