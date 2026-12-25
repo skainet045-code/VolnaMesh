@@ -42,10 +42,11 @@ object VoiceCodec {
         output.putInt(MAGIC)
         output.putShort(sampleCount.toShort())
         output.putShort(pcmSamples[0])
-        output.put(0) // initial step index
+        val initialStepIndex = chooseInitialStepIndex(pcmSamples)
+        output.put(initialStepIndex.toByte())
 
         var predictor = pcmSamples[0].toInt()
-        var stepIndex = 0
+        var stepIndex = initialStepIndex
         var pendingNibble = -1
 
         for (sampleIndex in 1 until sampleCount) {
@@ -97,6 +98,14 @@ object VoiceCodec {
             output[sampleIndex] = predictor.toShort()
         }
         return output
+    }
+
+    private fun chooseInitialStepIndex(samples: ShortArray): Int {
+        if (samples.size < 2) return 0
+        val firstDelta = abs(samples[1].toInt() - samples[0].toInt())
+        if (firstDelta == 0) return 0
+        val matchingIndex = STEP_TABLE.indexOfFirst { it >= firstDelta }
+        return if (matchingIndex >= 0) matchingIndex else STEP_TABLE.lastIndex
     }
 
     private data class CodecState(val code: Int, val predictor: Int, val stepIndex: Int)
