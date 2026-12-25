@@ -62,7 +62,9 @@ ScanFilter по UUID повышает адресность сканирован�
 - Этап 2 подготовлен в PR #2 (stage-2-mesh-protocol); его CI проходил unit tests, lint и APK builds.
 - **Этапы 3–4: программная реализация завершена** в ветке `stage-3-4-hybrid-transport-ptt`, основанной на этапе 2. Для текущего HEAD `668cef77` GitHub Actions успешно выполнил unit tests, lintDebug, assembleDebug, assembleRelease и upload APK artifact (run `51847704614`).
 - PR #3 остаётся draft и направлен на ветку этапа 2. Изменения не слиты в main.
-- Осталась обязательная проверка на реальных Android-устройствах: BLE Coded PHY/фон, Wi-Fi Direct interoperability, микрофон/динамик/AEC и поведение OEM battery policies. Hosted CI не может заменить эти испытания.
+- **Этап 5A в работе** в draft PR #4 (`stage-5a-ptt-radar-ui`): тактическая OLED-тема, Compose PTT-экран, BLE-радар, сенсорный компас, зашифрованные SOS-координаты и тесты. CI проверяет unit tests, lint и debug/release APK.
+- Шаг Б этапов 5–6 ещё не начат: Room-чат, профиль, APK/QR sharing, финальная MainActivity и RuStore release.
+- Осталась обязательная проверка на реальных Android-устройствах: BLE Coded PHY/фон, Wi-Fi Direct interoperability, микрофон/динамик/AEC, GPS/магнитометр и поведение OEM battery policies. Hosted CI не может заменить эти испытания.
 
 ## Разрешения и фоновые ограничения
 
@@ -70,4 +72,4 @@ ScanFilter по UUID повышает адресность сканирован�
 
 ## Что пока не входит в транспортный инкремент
 
-Bluetooth Classic RFCOMM не реализован в этой ветке. Публичные MQTT-брокеры не дают гарантированной доставки, broker-side privacy или ACL. Persistent history/dedup в Room, Compose UI рации, radar/SOS-компас, APK transfer и чат остаются этапами 5–6.
+Bluetooth Classic RFCOMM не реализован в текущей интеграционной ветке. Публичные MQTT-брокеры не дают гарантированной доставки, broker-side privacy или ACL. Persistent history/dedup в Room, чат, профиль, APK transfer/QR и release engineering остаются в следующем блоке (шаг Б).
