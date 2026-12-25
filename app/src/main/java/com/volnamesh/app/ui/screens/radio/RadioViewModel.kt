@@ -167,8 +167,10 @@ class RadioViewModel @Inject constructor(
                 transportManager.updateChannelTopics(mapOf(channelId to privateTopic(channelId)))
                 mutableState.update {
                     it.copy(
+                        channelId = channelId,
                         passwordDialogVisible = false,
                         pendingChannelId = null,
+                        errorMessage = null,
                         infoMessage = "Канал CH-${channelId.toString().padStart(2, '0')} разблокирован на этом устройстве."
                     )
                 }
