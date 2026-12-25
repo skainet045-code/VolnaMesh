@@ -31,7 +31,7 @@ jobs:
       - name: Install Android SDK 35
         shell: bash
         run: |
-          set -euo pipefail
+          set -eu
           SDK_ROOT="$RUNNER_TEMP/android-sdk"
           TOOLS_DIR="$SDK_ROOT/cmdline-tools"
           mkdir -p "$TOOLS_DIR"
