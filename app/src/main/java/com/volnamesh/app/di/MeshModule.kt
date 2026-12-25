@@ -106,8 +106,7 @@ object MeshModule {
         identityStore: NodeIdentityStore,
         channelKeys: ChannelKeyProvider,
         packetEncryption: MeshPacketEncryption,
-        transportManager: HybridTransportManager,
-        rogerBeep: RogerBeep
+        transportManager: HybridTransportManager
     ): PttAudioRecorder = PttAudioRecorder(
         context = context,
         nodeId = identityStore.getOrCreateNodeId(),
