@@ -29,7 +29,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -112,8 +111,10 @@ class WifiDirectTransport(
 
     override suspend fun stop() {
         if (!running.compareAndSet(true, false)) return
-        runCatching { manager?.stopPeerDiscovery(channel, null) }
-        runCatching { manager?.removeGroup(channel, null) }
+        channel?.let { current ->
+            runCatching { manager?.stopPeerDiscovery(current, null) }
+            runCatching { manager?.removeGroup(current, null) }
+        }
         cleanup()
         _status.value = TransportStatus(TransportConnectionState.STOPPED)
     }
