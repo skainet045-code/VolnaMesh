@@ -1,0 +1,464 @@
+package com.volnamesh.app.data.transport.wifi
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.wifi.p2p.WifiP2pConfig
+import android.net.wifi.p2p.WifiP2pDevice
+import android.net.wifi.p2p.WifiP2pDeviceList
+import android.net.wifi.p2p.WifiP2pInfo
+import android.net.wifi.p2p.WifiP2pManager
+import android.net.wps.WpsInfo
+import android.os.Build
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.domain.mesh.MeshPacketCodec
+import com.volnamesh.app.domain.transport.MeshTransport
+import com.volnamesh.app.domain.transport.MeshTransportId
+import com.volnamesh.app.domain.transport.TransportStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Local high-throughput Wi-Fi Direct transport. It does not provide Internet routing.
+ *
+ * Peer discovery and connection are explicit: the UI (Stage 5) selects a discovered
+ * peer and calls connectTo(). The negotiated group owner hosts the TCP listener on a
+ * fixed local port; the other peer connects to that address.
+ */
+class WifiDirectTransport(
+    context: Context,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO
+) : MeshTransport {
+    private val appContext = context.applicationContext
+    private val wifiP2pManager = appContext.getSystemService(Context.WIFI_P2P_SERVICE)
+        as? WifiP2pManager
+
+    override val id: MeshTransportId = MeshTransportId.WIFI_DIRECT
+
+    private val mutableState = MutableStateFlow(TransportStatus.STOPPED)
+    override val state: StateFlow<TransportStatus> = mutableState
+
+    private val mutableIncoming = MutableSharedFlow<ByteArray>(
+        replay = 0,
+        extraBufferCapacity = INCOMING_CAPACITY,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    override val incomingPackets: SharedFlow<ByteArray> = mutableIncoming.asSharedFlow()
+
+    private val mutablePeers = MutableStateFlow<List<WifiDirectPeer>>(emptyList())
+    val peers: StateFlow<List<WifiDirectPeer>> = mutablePeers
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val sendMutex = Mutex()
+    private val started = AtomicBoolean(false)
+
+    @Volatile
+    private var channel: WifiP2pManager.Channel? = null
+
+    @Volatile
+    private var activeSocket: Socket? = null
+
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+
+    @Volatile
+    private var receiverRegistered = false
+
+    private var serverJob: Job? = null
+    private var clientJob: Job? = null
+    private var receiver: BroadcastReceiver? = null
+
+    override suspend fun start() {
+        if (!started.compareAndSet(false, true)) return
+        checkPermissions()
+        val manager = requireNotNull(wifiP2pManager) {
+            "Wi-Fi Direct is not supported by this Android device"
+        }
+
+        mutableState.value = TransportStatus.CONNECTING
+        try {
+            channel = manager.initialize(
+                appContext,
+                Looper.getMainLooper()
+            ) {
+                mutableState.value = TransportStatus.DEGRADED
+            }
+
+            val filter = IntentFilter().apply {
+                addAction(WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION)
+                addAction(WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION)
+                addAction(WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION)
+                addAction(WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION)
+            }
+            receiver = createReceiver()
+            ContextCompat.registerReceiver(
+                appContext,
+                requireNotNull(receiver),
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            receiverRegistered = true
+
+            discoverPeers()
+        } catch (exception: Exception) {
+            started.set(false)
+            mutableState.value = TransportStatus.FAILED
+            unregisterReceiver()
+            throw exception
+        }
+    }
+
+    override suspend fun stop() {
+        if (!started.getAndSet(false)) return
+
+        serverJob?.cancelAndJoin()
+        clientJob?.cancelAndJoin()
+        serverJob = null
+        clientJob = null
+        closeActiveSocket()
+        closeServerSocket()
+        unregisterReceiver()
+        mutablePeers.value = emptyList()
+
+        val manager = wifiP2pManager
+        val activeChannel = channel
+        if (manager != null && activeChannel != null) {
+            runCatching {
+                manager.removeGroup(activeChannel, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() = Unit
+                    override fun onFailure(reason: Int) = Unit
+                })
+            }
+        }
+        channel = null
+        mutableState.value = TransportStatus.STOPPED
+    }
+
+    /** Start a Wi-Fi Direct connection to one of the discovered peer addresses. */
+    suspend fun connectTo(peerAddress: String): Boolean {
+        require(MAC_ADDRESS.matches(peerAddress)) { "Invalid Wi-Fi Direct peer address" }
+        check(started.get()) { "Wi-Fi Direct transport is not running" }
+        checkPermissions()
+
+        val manager = requireNotNull(wifiP2pManager)
+        val activeChannel = requireNotNull(channel)
+        mutableState.value = TransportStatus.CONNECTING
+
+        return withTimeout(CONNECT_ACTION_TIMEOUT_MS) {
+            kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+                val config = WifiP2pConfig().apply {
+                    deviceAddress = peerAddress
+                    wps.setup = WpsInfo.PBC
+                }
+                manager.connect(activeChannel, config, object : WifiP2pManager.ActionListener {
+                    override fun onSuccess() {
+                        if (continuation.isActive) continuation.resume(true) {}
+                    }
+
+                    override fun onFailure(reason: Int) {
+                        if (continuation.isActive) continuation.resume(false) {}
+                    }
+                })
+            }
+        }
+    }
+
+    override suspend fun send(encodedPacket: ByteArray): Boolean {
+        if (!started.get() || encodedPacket.isEmpty() ||
+            encodedPacket.size > SocketFrameCodec.MAX_FRAME_BYTES
+        ) return false
+
+        // Decode before sending so malformed frames cannot use the local socket as a relay.
+        runCatching { MeshPacketCodec.decode(encodedPacket) }.getOrNull() ?: return false
+        val socket = activeSocket?.takeIf { it.isConnected && !it.isClosed } ?: return false
+
+        return sendMutex.withLock {
+            withContext(dispatcher) {
+                runCatching {
+                    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
+                    SocketFrameCodec.writeFrame(output, encodedPacket)
+                    true
+                }.getOrDefault(false)
+            }
+        }
+    }
+
+    private fun checkPermissions() {
+        val required = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            listOf(Manifest.permission.NEARBY_WIFI_DEVICES)
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        val missing = required.filter {
+            ContextCompat.checkSelfPermission(appContext, it) != PackageManager.PERMISSION_GRANTED
+        }
+        check(missing.isEmpty()) {
+            "Missing runtime permissions for Wi-Fi Direct: ${missing.joinToString()}"
+        }
+    }
+
+    private suspend fun discoverPeers() {
+        val manager = requireNotNull(wifiP2pManager)
+        val activeChannel = requireNotNull(channel)
+        withContext(Dispatchers.Main.immediate) {
+            manager.discoverPeers(activeChannel, object : WifiP2pManager.ActionListener {
+                override fun onSuccess() {
+                    if (started.get()) mutableState.value = TransportStatus.CONNECTED
+                }
+
+                override fun onFailure(reason: Int) {
+                    if (started.get()) mutableState.value = TransportStatus.DEGRADED
+                }
+            })
+        }
+    }
+
+    private fun createReceiver(): BroadcastReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
+                    val state = intent.getIntExtra(
+                        WifiP2pManager.EXTRA_WIFI_STATE,
+                        WifiP2pManager.WIFI_P2P_STATE_DISABLED
+                    )
+                    mutableState.value = if (
+                        state == WifiP2pManager.WIFI_P2P_STATE_ENABLED && started.get()
+                    ) TransportStatus.CONNECTED else TransportStatus.DEGRADED
+                }
+
+                WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> requestPeers()
+
+                WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> requestConnectionInfo()
+
+                WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION -> Unit
+            }
+        }
+    }
+
+    private fun requestPeers() {
+        val manager = wifiP2pManager ?: return
+        val activeChannel = channel ?: return
+        runCatching {
+            manager.requestPeers(activeChannel) { deviceList: WifiP2pDeviceList? ->
+                mutablePeers.value = deviceList?.deviceList
+                    ?.map { WifiDirectPeer(it.deviceAddress, it.deviceName, it.status) }
+                    ?.sortedBy { it.address }
+                    .orEmpty()
+            }
+        }.onFailure {
+            mutableState.value = TransportStatus.DEGRADED
+        }
+    }
+
+    private fun requestConnectionInfo() {
+        val manager = wifiP2pManager ?: return
+        val activeChannel = channel ?: return
+        runCatching {
+            manager.requestConnectionInfo(activeChannel) { info: WifiP2pInfo? ->
+                if (info == null || !info.groupFormed) {
+                    scope.launch { closeSocketJobs() }
+                    if (started.get()) mutableState.value = TransportStatus.CONNECTED
+                    return@requestConnectionInfo
+                }
+                mutableState.value = TransportStatus.CONNECTED
+                if (info.isGroupOwner) {
+                    startGroupOwnerServer()
+                } else {
+                    val host = info.groupOwnerAddress?.hostAddress ?: return@requestConnectionInfo
+                    connectToGroupOwner(host)
+                }
+            }
+        }.onFailure {
+            mutableState.value = TransportStatus.DEGRADED
+        }
+    }
+
+    private fun startGroupOwnerServer() {
+        if (serverJob?.isActive == true) return
+        clientJob?.cancel()
+        serverJob = scope.launch {
+            withContext(dispatcher) {
+                val server = try {
+                    ServerSocket().apply {
+                        reuseAddress = true
+                        soTimeout = SERVER_ACCEPT_POLL_MS
+                        bind(InetSocketAddress(SERVER_PORT))
+                    }
+                } catch (_: IOException) {
+                    mutableState.value = TransportStatus.DEGRADED
+                    return@withContext
+                }
+                serverSocket = server
+
+                try {
+                    while (started.get() && kotlinx.coroutines.currentCoroutineContext().isActive) {
+                        try {
+                            val socket = server.accept().apply {
+                                soTimeout = SOCKET_READ_TIMEOUT_MS
+                                tcpNoDelay = true
+                            }
+                            closeActiveSocket()
+                            activeSocket = socket
+                            readSocketLoop(socket)
+                        } catch (_: SocketTimeoutException) {
+                            // Poll cancellation and service lifecycle.
+                        } catch (_: SocketException) {
+                            break
+                        } catch (_: IOException) {
+                            if (!started.get()) break
+                        }
+                    }
+                } finally {
+                    runCatching { server.close() }
+                    if (serverSocket === server) serverSocket = null
+                }
+            }
+        }
+    }
+
+    private fun connectToGroupOwner(hostAddress: String) {
+        if (clientJob?.isActive == true) return
+        serverJob?.cancel()
+        clientJob = scope.launch {
+            withContext(dispatcher) {
+                var attempts = 0
+                while (started.get() &&
+                    kotlinx.coroutines.currentCoroutineContext().isActive &&
+                    attempts < MAX_CLIENT_CONNECT_ATTEMPTS
+                ) {
+                    attempts++
+                    val socket = Socket()
+                    try {
+                        socket.connect(
+                            InetSocketAddress(hostAddress, SERVER_PORT),
+                            SOCKET_CONNECT_TIMEOUT_MS
+                        )
+                        socket.soTimeout = SOCKET_READ_TIMEOUT_MS
+                        socket.tcpNoDelay = true
+                        closeActiveSocket()
+                        activeSocket = socket
+                        readSocketLoop(socket)
+                        if (!started.get()) break
+                    } catch (cancelled: CancellationException) {
+                        runCatching { socket.close() }
+                        throw cancelled
+                    } catch (_: IOException) {
+                        runCatching { socket.close() }
+                        kotlinx.coroutines.delay(CLIENT_RETRY_DELAY_MS)
+                    }
+                }
+                if (started.get() && activeSocket == null) {
+                    mutableState.value = TransportStatus.DEGRADED
+                }
+            }
+        }
+    }
+
+    private suspend fun readSocketLoop(socket: Socket) {
+        val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
+        try {
+            while (started.get() &&
+                kotlinx.coroutines.currentCoroutineContext().isActive &&
+                !socket.isClosed
+            ) {
+                val frame = try {
+                    SocketFrameCodec.readFrame(input)
+                } catch (_: SocketTimeoutException) {
+                    continue
+                } catch (_: IOException) {
+                    break
+                } catch (_: IllegalArgumentException) {
+                    break
+                }
+
+                // MeshPacketCodec applies stricter protocol bounds after transport framing.
+                val valid = runCatching { MeshPacketCodec.decode(frame) }.isSuccess
+                if (valid) mutableIncoming.emit(frame)
+            }
+        } finally {
+            runCatching { socket.close() }
+            if (activeSocket === socket) activeSocket = null
+        }
+    }
+
+    private suspend fun closeSocketJobs() {
+        serverJob?.cancelAndJoin()
+        clientJob?.cancelAndJoin()
+        serverJob = null
+        clientJob = null
+        closeActiveSocket()
+        closeServerSocket()
+    }
+
+    private fun closeActiveSocket() {
+        val socket = activeSocket
+        activeSocket = null
+        runCatching { socket?.close() }
+    }
+
+    private fun closeServerSocket() {
+        val socket = serverSocket
+        serverSocket = null
+        runCatching { socket?.close() }
+    }
+
+    private fun unregisterReceiver() {
+        if (!receiverRegistered) return
+        receiver?.let { current ->
+            runCatching { appContext.unregisterReceiver(current) }
+        }
+        receiver = null
+        receiverRegistered = false
+    }
+
+    companion object {
+        private const val SERVER_PORT = 43_821
+        private const val INCOMING_CAPACITY = 64
+        private const val CONNECT_ACTION_TIMEOUT_MS = 12_000L
+        private const val SOCKET_CONNECT_TIMEOUT_MS = 3_000
+        private const val SOCKET_READ_TIMEOUT_MS = 2_000
+        private const val SERVER_ACCEPT_POLL_MS = 1_000
+        private const val MAX_CLIENT_CONNECT_ATTEMPTS = 10
+        private const val CLIENT_RETRY_DELAY_MS = 1_000L
+        private val MAC_ADDRESS = Regex("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")
+    }
+}
+
+data class WifiDirectPeer(
+    val address: String,
+    val name: String,
+    val status: Int
+)
