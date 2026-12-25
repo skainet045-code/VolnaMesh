@@ -36,7 +36,14 @@ import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,6 +113,8 @@ class BleMeshTransport(
     private val connectingAddresses = ConcurrentHashMap.newKeySet<String>()
     private val serverPeers = ConcurrentHashMap.newKeySet<String>()
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
+    private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var peerExpiryJob: Job? = null
 
     @Volatile
     private var running = false
@@ -164,11 +173,14 @@ class BleMeshTransport(
 
         try {
             running = true
+            startPeerExpiryLoop()
             startAdvertising()
             startScanning()
             mutableState.value = TransportStatus.CONNECTED
         } catch (exception: Exception) {
             running = false
+            peerExpiryJob?.cancel()
+            peerExpiryJob = null
             stopRadioResources()
             mutableState.value = TransportStatus.FAILED
             throw exception
@@ -177,6 +189,8 @@ class BleMeshTransport(
 
     override suspend fun stop() {
         running = false
+        peerExpiryJob?.cancelAndJoin()
+        peerExpiryJob = null
         stopRadioResources()
         connectedGattPeers.values.toList().forEach { peer ->
             runCatching { peer.gatt.disconnect() }
@@ -531,6 +545,28 @@ class BleMeshTransport(
         }
     }
 
+    private fun startPeerExpiryLoop() {
+        if (peerExpiryJob?.isActive == true) return
+        peerExpiryJob = peerExpiryScope.launch {
+            while (isActive && running) {
+                delay(PEER_EXPIRY_INTERVAL_MS)
+                expireDiscoveredPeers(System.currentTimeMillis())
+            }
+        }
+    }
+
+    private fun expireDiscoveredPeers(nowEpochMillis: Long) {
+        val current = mutableNearbyPeers.value
+        val fresh = BlePeerFreshness.retainFresh(
+            peers = current,
+            nowEpochMillis = nowEpochMillis,
+            maxAgeMillis = PEER_STALE_AFTER_MS
+        ).take(MAX_VISIBLE_PEERS)
+        if (fresh.size != current.size) {
+            mutableNearbyPeers.value = fresh
+        }
+    }
+
     private fun recordDiscoveredPeer(result: ScanResult) {
         val serviceData = result.scanRecord?.getServiceData(ParcelUuid(SERVICE_UUID)) ?: return
         if (serviceData.size < NODE_ID_BYTES + 1) return
@@ -549,10 +585,11 @@ class BleMeshTransport(
             sosBeaconActive = (serviceData[0].toInt() and SOS_FLAG) != 0,
             lastSeenEpochMillis = now
         )
-        mutableNearbyPeers.value = previous.values
-            .filter { now - it.lastSeenEpochMillis <= PEER_STALE_AFTER_MS }
-            .sortedByDescending { it.lastSeenEpochMillis }
-            .take(MAX_VISIBLE_PEERS)
+        mutableNearbyPeers.value = BlePeerFreshness.retainFresh(
+            peers = previous.values,
+            nowEpochMillis = now,
+            maxAgeMillis = PEER_STALE_AFTER_MS
+        ).take(MAX_VISIBLE_PEERS)
     }
 
     private fun connectToDevice(device: BluetoothDevice) {
@@ -731,6 +768,7 @@ class BleMeshTransport(
 
         private const val NODE_ID_BYTES = 8
         private const val PEER_STALE_AFTER_MS = 30_000L
+        private const val PEER_EXPIRY_INTERVAL_MS = 5_000L
         private const val MAX_VISIBLE_PEERS = 64
         private const val DEFAULT_ATT_MTU = 23
         private const val REQUESTED_MTU = 512
