@@ -67,7 +67,7 @@ class PttAudioSession(
 
     suspend fun stopTalking() {
         recorder.stop()
-        player.endTransmission(senderId)
+        player.endTransmission()
     }
 
     suspend fun stop() {
