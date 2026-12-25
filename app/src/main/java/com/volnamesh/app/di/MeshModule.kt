@@ -16,6 +16,7 @@ import com.volnamesh.app.data.transport.mqtt.InternetMqttTransport
 import com.volnamesh.app.data.transport.wifi.WifiDirectTransport
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.domain.transport.HybridTransportManager
+import com.volnamesh.app.ui.screens.radar.CompassSensorManager
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -31,6 +32,12 @@ object MeshModule {
     fun provideNodeIdentityStore(
         @ApplicationContext context: Context
     ): NodeIdentityStore = NodeIdentityStore(context)
+
+    @Provides
+    @Singleton
+    fun provideCompassSensorManager(
+        @ApplicationContext context: Context
+    ): CompassSensorManager = CompassSensorManager(context)
 
     @Provides
     @Singleton
