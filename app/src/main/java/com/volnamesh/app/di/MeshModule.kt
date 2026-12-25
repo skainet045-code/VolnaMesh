@@ -49,9 +49,15 @@ object MeshModule {
 
     @Provides
     @Singleton
-    fun provideChannelKeyProvider(
+    fun provideInMemoryChannelKeyProvider(
         profileStore: LocalProfileStore
-    ): ChannelKeyProvider = InMemoryChannelKeyProvider(profileStore)
+    ): InMemoryChannelKeyProvider = InMemoryChannelKeyProvider(profileStore)
+
+    @Provides
+    @Singleton
+    fun provideChannelKeyProvider(
+        provider: InMemoryChannelKeyProvider
+    ): ChannelKeyProvider = provider
 
     @Provides
     @Singleton
