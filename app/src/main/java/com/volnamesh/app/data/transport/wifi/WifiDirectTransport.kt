@@ -327,7 +327,7 @@ class WifiDirectTransport(
                 serverSocket = server
 
                 try {
-                    while (started.get() && kotlin.coroutines.coroutineContext.isActive) {
+                    while (started.get() && kotlinx.coroutines.currentCoroutineContext().isActive) {
                         try {
                             val socket = server.accept().apply {
                                 soTimeout = SOCKET_READ_TIMEOUT_MS
