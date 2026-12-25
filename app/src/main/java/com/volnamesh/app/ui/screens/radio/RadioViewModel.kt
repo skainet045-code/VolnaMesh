@@ -1,0 +1,245 @@
+package com.volnamesh.app.ui.screens.radio
+
+import android.content.Context
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.volnamesh.app.core.crypto.ChannelKeyDerivation
+import com.volnamesh.app.core.crypto.InMemoryChannelKeyProvider
+import com.volnamesh.app.core.identity.LocalProfileStore
+import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.data.audio.PttAudioPlayer
+import com.volnamesh.app.data.audio.PttAudioRecorder
+import com.volnamesh.app.data.transport.ble.BleMeshTransport
+import com.volnamesh.app.data.transport.ble.BleRadioMode
+import com.volnamesh.app.domain.transport.HybridTransportManager
+import com.volnamesh.app.domain.transport.NetworkMode
+import com.volnamesh.app.service.MeshForegroundService
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class RadioUiState(
+    val channelId: Int = 1,
+    val networkMode: NetworkMode = NetworkMode.OFFLINE_MESH,
+    val nearbyPeerCount: Int = 0,
+    val audioLevel: Float = 0f,
+    val audioLevelDb: Float = -60f,
+    val isTransmitting: Boolean = false,
+    val isReceiving: Boolean = false,
+    val activeSpeakerId: String? = null,
+    val bridgeEnabled: Boolean = true,
+    val longRangeEnabled: Boolean = true,
+    val codedPhySupported: Boolean = false,
+    val extendedAdvertisingSupported: Boolean = false,
+    val actualPhy: String = "не согласован",
+    val nodeId: String = "",
+    val callSign: String = "",
+    val passwordDialogVisible: Boolean = false,
+    val pendingChannelId: Int? = null,
+    val errorMessage: String? = null,
+    val infoMessage: String? = null
+)
+
+@HiltViewModel
+class RadioViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val transportManager: HybridTransportManager,
+    private val bleTransport: BleMeshTransport,
+    private val recorder: PttAudioRecorder,
+    private val player: PttAudioPlayer,
+    private val channelKeys: InMemoryChannelKeyProvider,
+    private val identityStore: NodeIdentityStore,
+    private val profileStore: LocalProfileStore
+) : ViewModel() {
+    private val mutableState = MutableStateFlow(
+        RadioUiState(
+            longRangeEnabled = bleTransport.currentRadioMode == BleRadioMode.TURBO,
+            codedPhySupported = bleTransport.hardwareCapabilities?.codedPhySupported == true,
+            extendedAdvertisingSupported =
+                bleTransport.hardwareCapabilities?.extendedAdvertisingSupported == true,
+            actualPhy = bleTransport.actualPhy.value,
+            nodeId = identityStore.getOrCreateNodeId(),
+            callSign = profileStore.callSign().orEmpty()
+        )
+    )
+    val uiState: StateFlow<RadioUiState> = mutableState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            combine(
+                transportManager.networkMode,
+                bleTransport.nearbyPeers,
+                recorder.audioLevel,
+                recorder.audioLevelDb,
+                recorder.isRecording,
+                player.isPlaying,
+                player.activeSpeaker,
+                transportManager.bridgeEnabledByUser,
+                bleTransport.actualPhy
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                val peers = values[1] as List<*>
+                Triple(
+                    values[0] as NetworkMode,
+                    peers.size,
+                    values[2] as Float
+                ) to values
+            }.collect { (_, values) ->
+                mutableState.update { current ->
+                    current.copy(
+                        networkMode = values[0] as NetworkMode,
+                        nearbyPeerCount = (values[1] as List<*>).size,
+                        audioLevel = values[2] as Float,
+                        audioLevelDb = values[3] as Float,
+                        isTransmitting = values[4] as Boolean,
+                        isReceiving = values[5] as Boolean,
+                        activeSpeakerId = values[6] as String?,
+                        bridgeEnabled = values[7] as Boolean,
+                        actualPhy = values[8] as String
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectChannel(channelId: Int) {
+        if (channelId !in 1..99) return
+        if (channelId == 1) {
+            updateChannelTopic(1, "volnamesh/v1/ch/public")
+            return
+        }
+        if (channelKeys.keyFor(channelId) != null) {
+            val topic = privateTopic(channelId)
+            updateChannelTopic(channelId, topic)
+        } else {
+            mutableState.update {
+                it.copy(
+                    pendingChannelId = channelId,
+                    passwordDialogVisible = true,
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun dismissPasswordDialog() {
+        mutableState.update {
+            it.copy(passwordDialogVisible = false, pendingChannelId = null)
+        }
+    }
+
+    fun unlockChannel(passphrase: String) {
+        val channelId = mutableState.value.pendingChannelId ?: return
+        viewModelScope.launch {
+            try {
+                require(passphrase.length >= ChannelKeyDerivation.MIN_PASSPHRASE_LENGTH) {
+                    "Пароль закрытого канала должен содержать не менее 12 символов."
+                }
+                channelKeys.setClosedChannelPassphrase(
+                    channelId = channelId,
+                    channelName = "channel-$channelId",
+                    passphrase = passphrase.toCharArray()
+                )
+                updateChannelTopic(channelId, privateTopic(channelId))
+                mutableState.update {
+                    it.copy(
+                        passwordDialogVisible = false,
+                        pendingChannelId = null,
+                        infoMessage = "Канал CH-${channelId.toString().padStart(2, '0')} разблокирован на этом устройстве."
+                    )
+                }
+            } catch (exception: Exception) {
+                mutableState.update { it.copy(errorMessage = exception.message ?: "Не удалось открыть канал.") }
+            }
+        }
+    }
+
+    private fun privateTopic(channelId: Int): String {
+        val key = requireNotNull(channelKeys.keyFor(channelId))
+        val hash = ChannelKeyDerivation.topicId("channel-$channelId", key)
+        return "volnamesh/v1/ch/$hash"
+    }
+
+    private fun updateChannelTopic(channelId: Int, topic: String) {
+        viewModelScope.launch {
+            try {
+                transportManager.updateChannelTopics(mapOf(channelId to topic))
+                mutableState.update {
+                    it.copy(
+                        channelId = channelId,
+                        passwordDialogVisible = false,
+                        pendingChannelId = null,
+                        errorMessage = null,
+                        infoMessage = null
+                    )
+                }
+            } catch (exception: Exception) {
+                mutableState.update { it.copy(errorMessage = exception.message ?: "Не удалось переключить канал.") }
+            }
+        }
+    }
+
+    fun setLongRangeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            runCatching {
+                bleTransport.setRadioMode(if (enabled) BleRadioMode.TURBO else BleRadioMode.ECO)
+            }.onSuccess {
+                mutableState.update { it.copy(longRangeEnabled = enabled, errorMessage = null) }
+            }.onFailure { error ->
+                mutableState.update { it.copy(errorMessage = error.message ?: "Не удалось изменить BLE-режим.") }
+            }
+        }
+    }
+
+    fun setBridgeEnabled(enabled: Boolean) {
+        transportManager.setBridgeEnabled(enabled)
+    }
+
+    fun startMeshService() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                context,
+                MeshForegroundService.createStartIntent(context)
+            )
+        }.onFailure { exception ->
+            mutableState.update {
+                it.copy(errorMessage = exception.message ?: "Не удалось запустить Mesh-службу.")
+            }
+        }
+    }
+
+    fun startPushToTalk() {
+        viewModelScope.launch {
+            runCatching { recorder.startPushToTalk(mutableState.value.channelId) }
+                .onSuccess { started ->
+                    if (!started) mutableState.update { it.copy(errorMessage = "Передача уже активна.") }
+                }
+                .onFailure { exception ->
+                    mutableState.update {
+                        it.copy(errorMessage = exception.message ?: "Не удалось открыть микрофон.")
+                    }
+                }
+        }
+    }
+
+    fun stopPushToTalk() {
+        viewModelScope.launch {
+            runCatching { recorder.stop() }.onFailure { exception ->
+                mutableState.update {
+                    it.copy(errorMessage = exception.message ?: "Не удалось завершить передачу.")
+                }
+            }
+        }
+    }
+
+    fun clearMessages() {
+        mutableState.update { it.copy(errorMessage = null, infoMessage = null) }
+    }
+}
