@@ -1,0 +1,696 @@
+package com.volnamesh.app.data.transport.ble
+
+import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattServer
+import android.bluetooth.BluetoothGattServerCallback
+import android.bluetooth.BluetoothGattService
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.AdvertiseCallback
+import android.bluetooth.le.AdvertiseData
+import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.AdvertisingSet
+import android.bluetooth.le.AdvertisingSetCallback
+import android.bluetooth.le.AdvertisingSetParameters
+import android.bluetooth.le.BluetoothLeAdvertiser
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.ParcelUuid
+import androidx.core.content.ContextCompat
+import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.domain.mesh.PacketFragmenter
+import com.volnamesh.app.domain.mesh.PacketReassembler
+import com.volnamesh.app.domain.transport.MeshTransport
+import com.volnamesh.app.domain.transport.MeshTransportId
+import com.volnamesh.app.domain.transport.TransportStatus
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * BLE discovery + GATT packet transport. Screen-off scanning is balanced/best-effort;
+ * Android Doze and OEM policies may still delay or suspend discovery.
+ *
+ * Coded PHY and TX power are requested only when hardware capabilities allow it.
+ * The actual PHY is reported separately from the requested mode.
+ */
+class BleMeshTransport(
+    context: Context,
+    private val nodeId: String,
+    initialRadioMode: BleRadioMode = BleRadioMode.TURBO
+) : MeshTransport {
+    private val appContext = context.applicationContext
+    private val bluetoothManager =
+        appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
+    private val adapter: BluetoothAdapter? = bluetoothManager.adapter
+
+    init {
+        require(nodeId.matches(Regex("[a-fA-F0-9]{16}"))) {
+            "nodeId must be an 8-byte hexadecimal identifier"
+        }
+    }
+
+    override val id: MeshTransportId = MeshTransportId.BLE
+
+    private val mutableState = MutableStateFlow(TransportStatus.STOPPED)
+    override val state: StateFlow<TransportStatus> = mutableState
+
+    private val mutableIncoming = MutableSharedFlow<ByteArray>(
+        replay = 0,
+        extraBufferCapacity = INCOMING_PACKET_CAPACITY
+    )
+    override val incomingPackets: SharedFlow<ByteArray> = mutableIncoming.asSharedFlow()
+
+    private val mutablePeerCount = MutableStateFlow(0)
+    val peerCount: StateFlow<Int> = mutablePeerCount
+
+    private val mutableActualPhy = MutableStateFlow("не согласован")
+    val actualPhy: StateFlow<String> = mutableActualPhy
+
+    private val mutableSosBeaconAddresses = MutableStateFlow<Set<String>>(emptySet())
+    val sosBeaconAddresses: StateFlow<Set<String>> = mutableSosBeaconAddresses
+
+    private val capabilities: BleCapabilities? = adapter?.let(BleCapabilities::fromAdapter)
+    private val reassembler = PacketReassembler(maxPendingTransfers = MAX_PENDING_TRANSFERS)
+    private val connectedGattPeers = ConcurrentHashMap<String, GattPeer>()
+    private val connectingAddresses = ConcurrentHashMap.newKeySet<String>()
+    private val serverPeers = ConcurrentHashMap.newKeySet<String>()
+    private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
+
+    @Volatile
+    private var running = false
+
+    @Volatile
+    private var radioMode = initialRadioMode
+
+    @Volatile
+    private var scanMode = BleScanMode.BALANCED
+
+    @Volatile
+    private var currentBeaconData = ByteArray(0)
+
+    @Volatile
+    private var sosActive = false
+
+    @Volatile
+    private var scanUsesExtendedPhy = false
+
+    private var gattServer: BluetoothGattServer? = null
+    private var advertiser: BluetoothLeAdvertiser? = null
+    private var scanner: BluetoothLeScanner? = null
+    private var advertisingSet: AdvertisingSet? = null
+
+    private class GattPeer(val gatt: BluetoothGatt) {
+        @Volatile var mtu: Int = DEFAULT_ATT_MTU
+        @Volatile var characteristic: BluetoothGattCharacteristic? = null
+        @Volatile var pendingWrite: CompletableDeferred<Boolean>? = null
+        val writeMutex = Mutex()
+    }
+
+    override suspend fun start() {
+        if (running) return
+        checkPermissions()
+
+        val currentAdapter = requireNotNull(adapter) { "Bluetooth LE is unavailable on this device" }
+        check(currentAdapter.isEnabled) { "Bluetooth must be enabled before starting Mesh" }
+
+        val bleAdvertiser = requireNotNull(currentAdapter.bluetoothLeAdvertiser) {
+            "Bluetooth LE advertising is unavailable"
+        }
+        val bleScanner = requireNotNull(currentAdapter.bluetoothLeScanner) {
+            "Bluetooth LE scanning is unavailable"
+        }
+
+        mutableState.value = TransportStatus.CONNECTING
+        advertiser = bleAdvertiser
+        scanner = bleScanner
+
+        val server = bluetoothManager.openGattServer(appContext, gattServerCallback)
+        checkNotNull(server) { "Unable to open the BLE GATT server" }
+        gattServer = server
+
+        val service = createGattService()
+        check(server.addService(service)) { "Unable to register the VolnaMesh GATT service" }
+
+        try {
+            running = true
+            startAdvertising()
+            startScanning()
+            mutableState.value = TransportStatus.CONNECTED
+        } catch (exception: Exception) {
+            running = false
+            stopRadioResources()
+            mutableState.value = TransportStatus.FAILED
+            throw exception
+        }
+    }
+
+    override suspend fun stop() {
+        running = false
+        stopRadioResources()
+        connectedGattPeers.values.toList().forEach { peer ->
+            runCatching { peer.gatt.disconnect() }
+            runCatching { peer.gatt.close() }
+        }
+        connectedGattPeers.clear()
+        connectingAddresses.clear()
+        serverPeers.clear()
+        discoveredAddresses.clear()
+        mutablePeerCount.value = 0
+        mutableState.value = TransportStatus.STOPPED
+    }
+
+    override suspend fun send(encodedPacket: ByteArray): Boolean {
+        if (!running || encodedPacket.isEmpty() ||
+            encodedPacket.size > PacketFragmenter.MAX_PACKET_BYTES
+        ) return false
+
+        var deliveredToPeer = false
+        connectedGattPeers.values.toList().forEach { peer ->
+            val mtuPayload = BlePacketFragmentCodec.tryMaxFragmentPayloadBytes(peer.mtu)
+                ?: return@forEach
+            if (peer.characteristic == null) return@forEach
+
+            val sent = peer.writeMutex.withLock {
+                val fragments = runCatching {
+                    PacketFragmenter.fragment(encodedPacket, mtuPayload)
+                }.getOrNull() ?: return@withLock false
+
+                for (fragment in fragments) {
+                    val characteristic = peer.characteristic ?: return@withLock false
+                    val frame = runCatching { BlePacketFragmentCodec.encode(fragment) }
+                        .getOrNull() ?: return@withLock false
+                    val completion = CompletableDeferred<Boolean>()
+                    peer.pendingWrite = completion
+
+                    characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    characteristic.value = frame
+                    val accepted = runCatching {
+                        peer.gatt.writeCharacteristic(characteristic)
+                    }.getOrDefault(false)
+
+                    if (!accepted) {
+                        peer.pendingWrite = null
+                        return@withLock false
+                    }
+
+                    val writeSucceeded = withTimeoutOrNull(GATT_WRITE_TIMEOUT_MS) {
+                        completion.await()
+                    } ?: false
+                    peer.pendingWrite = null
+                    if (!writeSucceeded) return@withLock false
+                }
+                true
+            }
+
+            deliveredToPeer = deliveredToPeer || sent
+        }
+        return deliveredToPeer
+    }
+
+    /** Switch between long-range Turbo and lower-duty Eco advertisement modes. */
+    fun setRadioMode(mode: BleRadioMode) {
+        if (radioMode == mode) return
+        radioMode = mode
+        if (!running) return
+        stopAdvertising()
+        startAdvertising()
+        restartScanning()
+    }
+
+    /** Update scan duty cycle from screen/PTT/battery lifecycle signals. */
+    fun updateScanContext(
+        screenInteractive: Boolean,
+        pttActive: Boolean,
+        batteryPercent: Int,
+        batteryLow: Boolean
+    ) {
+        val nextMode = BleScanPolicy.resolve(
+            screenInteractive = screenInteractive,
+            pttActive = pttActive,
+            batteryPercent = batteryPercent,
+            batteryLow = batteryLow
+        )
+        if (nextMode == scanMode) return
+        scanMode = nextMode
+        if (running) restartScanning()
+    }
+
+    /**
+     * Enables the short SOS advertisement marker. Optional SOS bytes are included
+     * only in extended advertising; the legacy scan response carries the SOS flag
+     * and compact node ID to remain inside the 31-byte legacy data limit.
+     */
+    fun setSosBeacon(active: Boolean, payload: ByteArray = ByteArray(0)) {
+        require(payload.size <= MAX_SOS_BEACON_PAYLOAD_BYTES)
+        sosActive = active
+        currentBeaconData = payload.copyOf()
+        if (running) {
+            stopAdvertising()
+            startAdvertising()
+        }
+    }
+
+    private fun checkPermissions() {
+        val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        val missing = requiredPermissions.filter {
+            ContextCompat.checkSelfPermission(appContext, it) != PackageManager.PERMISSION_GRANTED
+        }
+        check(missing.isEmpty()) {
+            "Missing runtime permissions for BLE: ${missing.joinToString()}"
+        }
+    }
+
+    private fun createGattService(): BluetoothGattService {
+        val service = BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
+        val packetCharacteristic = BluetoothGattCharacteristic(
+            PACKET_CHARACTERISTIC_UUID,
+            BluetoothGattCharacteristic.PROPERTY_WRITE or
+                BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
+            BluetoothGattCharacteristic.PERMISSION_WRITE
+        )
+        service.addCharacteristic(packetCharacteristic)
+        return service
+    }
+
+    private fun startScanning() {
+        val activeScanner = requireNotNull(scanner)
+        val filter = ScanFilter.Builder()
+            .setServiceUuid(ParcelUuid(SERVICE_UUID))
+            .build()
+
+        val settingsBuilder = ScanSettings.Builder()
+            .setScanMode(scanMode.toAndroidScanMode())
+
+        scanUsesExtendedPhy = capabilities?.extendedAdvertisingSupported == true
+        if (scanUsesExtendedPhy && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            settingsBuilder
+                .setLegacy(false)
+                .setPhy(ScanSettings.PHY_LE_ALL_SUPPORTED)
+        }
+
+        try {
+            activeScanner.startScan(listOf(filter), settingsBuilder.build(), scanCallback)
+        } catch (exception: IllegalArgumentException) {
+            if (!scanUsesExtendedPhy) throw exception
+            scanUsesExtendedPhy = false
+            activeScanner.startScan(
+                listOf(filter),
+                ScanSettings.Builder().setScanMode(scanMode.toAndroidScanMode()).build(),
+                scanCallback
+            )
+        }
+    }
+
+    private fun restartScanning() {
+        runCatching { scanner?.stopScan(scanCallback) }
+        if (running) {
+            runCatching { startScanning() }
+                .onFailure { mutableState.value = TransportStatus.DEGRADED }
+        }
+    }
+
+    private fun BleScanMode.toAndroidScanMode(): Int = when (this) {
+        BleScanMode.LOW_LATENCY -> ScanSettings.SCAN_MODE_LOW_LATENCY
+        BleScanMode.BALANCED -> ScanSettings.SCAN_MODE_BALANCED
+        BleScanMode.ECONOMY -> ScanSettings.SCAN_MODE_LOW_POWER
+    }
+
+    private fun startAdvertising() {
+        val activeAdvertiser = requireNotNull(advertiser)
+        val availableCapabilities = requireNotNull(capabilities)
+        val strategy = availableCapabilities.advertisingStrategy(radioMode)
+
+        if (strategy == BleAdvertisementStrategy.LEGACY) {
+            startLegacyAdvertising()
+            return
+        }
+
+        val coded = strategy == BleAdvertisementStrategy.CODED_EXTENDED
+        val interval = if (radioMode == BleRadioMode.TURBO) {
+            AdvertisingSetParameters.INTERVAL_LOW
+        } else {
+            AdvertisingSetParameters.INTERVAL_MEDIUM
+        }
+
+        val parameters = AdvertisingSetParameters.Builder()
+            .setLegacyMode(false)
+            .setConnectable(true)
+            .setScannable(false)
+            .setInterval(interval)
+            .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
+            .setPrimaryPhy(if (coded) BluetoothDevice.PHY_LE_CODED else BluetoothDevice.PHY_LE_1M)
+            .setSecondaryPhy(if (coded) BluetoothDevice.PHY_LE_CODED else BluetoothDevice.PHY_LE_1M)
+            .build()
+
+        try {
+            activeAdvertiser.startAdvertisingSet(
+                parameters,
+                buildExtendedAdvertisingData(),
+                null,
+                null,
+                null,
+                advertisingSetCallback
+            )
+        } catch (exception: Exception) {
+            startLegacyAdvertising()
+        }
+    }
+
+    private fun startLegacyAdvertising() {
+        val activeAdvertiser = requireNotNull(advertiser)
+        val settings = AdvertiseSettings.Builder()
+            .setAdvertiseMode(
+                if (radioMode == BleRadioMode.TURBO) {
+                    AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+                } else {
+                    AdvertiseSettings.ADVERTISE_MODE_BALANCED
+                }
+            )
+            .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+            .setConnectable(true)
+            .build()
+
+        activeAdvertiser.startAdvertising(
+            settings,
+            buildLegacyAdvertisingData(),
+            buildLegacyScanResponse(),
+            legacyAdvertiseCallback
+        )
+    }
+
+    private fun buildExtendedAdvertisingData(): AdvertiseData =
+        AdvertiseData.Builder()
+            .addServiceUuid(ParcelUuid(SERVICE_UUID))
+            .addServiceData(ParcelUuid(SERVICE_UUID), beaconPayload(includeOptionalSosData = true))
+            .build()
+
+    private fun buildLegacyAdvertisingData(): AdvertiseData =
+        AdvertiseData.Builder()
+            .addServiceUuid(ParcelUuid(SERVICE_UUID))
+            .build()
+
+    private fun buildLegacyScanResponse(): AdvertiseData =
+        AdvertiseData.Builder()
+            .addServiceData(ParcelUuid(SERVICE_UUID), beaconPayload(includeOptionalSosData = false))
+            .build()
+
+    private fun beaconPayload(includeOptionalSosData: Boolean): ByteArray {
+        val flags = if (sosActive) SOS_FLAG else 0
+        val nodeBytes = nodeId.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val prefix = byteArrayOf(flags.toByte()) + nodeBytes
+        return if (includeOptionalSosData && sosActive) prefix + currentBeaconData else prefix
+    }
+
+    private fun stopAdvertising() {
+        runCatching { advertiser?.stopAdvertisingSet(advertisingSetCallback) }
+        runCatching { advertiser?.stopAdvertising(legacyAdvertiseCallback) }
+        advertisingSet = null
+    }
+
+    private fun stopRadioResources() {
+        runCatching { scanner?.stopScan(scanCallback) }
+        stopAdvertising()
+        runCatching { gattServer?.clearServices() }
+        runCatching { gattServer?.close() }
+        gattServer = null
+        scanner = null
+        advertiser = null
+    }
+
+    private val advertisingSetCallback = object : AdvertisingSetCallback() {
+        override fun onAdvertisingSetStarted(
+            advertisingSet: AdvertisingSet?,
+            txPower: Int,
+            status: Int
+        ) {
+            if (status == ADVERTISE_SUCCESS) {
+                this@BleMeshTransport.advertisingSet = advertisingSet
+            } else if (running) {
+                // The controller rejected an extended/Coded request: use safe legacy advertising.
+                startLegacyAdvertising()
+            }
+        }
+    }
+
+    private val legacyAdvertiseCallback = object : AdvertiseCallback() {
+        override fun onStartFailure(errorCode: Int) {
+            mutableState.value = TransportStatus.DEGRADED
+        }
+    }
+
+    private val scanCallback = object : ScanCallback() {
+        override fun onScanResult(callbackType: Int, result: ScanResult) {
+            val device = result.device ?: return
+            if (device.address == adapter?.address) return
+
+            discoveredAddresses.add(device.address)
+            val serviceData = result.scanRecord?.getServiceData(ParcelUuid(SERVICE_UUID))
+            if (serviceData != null && serviceData.isNotEmpty() &&
+                (serviceData[0].toInt() and SOS_FLAG) != 0
+            ) {
+                mutableSosBeaconAddresses.value =
+                    mutableSosBeaconAddresses.value + device.address
+            }
+            if (discoveredAddresses.size > MAX_DISCOVERED_ADDRESSES) {
+                discoveredAddresses.clear()
+                discoveredAddresses.add(device.address)
+            }
+            connectToDevice(device)
+        }
+
+        override fun onScanFailed(errorCode: Int) {
+            if (scanUsesExtendedPhy) {
+                scanUsesExtendedPhy = false
+                runCatching {
+                    scanner?.stopScan(this)
+                    scanner?.startScan(
+                        listOf(
+                            ScanFilter.Builder()
+                                .setServiceUuid(ParcelUuid(SERVICE_UUID))
+                                .build()
+                        ),
+                        ScanSettings.Builder().setScanMode(scanMode.toAndroidScanMode()).build(),
+                        this
+                    )
+                }.onFailure { mutableState.value = TransportStatus.DEGRADED }
+            } else {
+                mutableState.value = TransportStatus.DEGRADED
+            }
+        }
+    }
+
+    private fun connectToDevice(device: BluetoothDevice) {
+        if (!running || connectedGattPeers.size >= MAX_GATT_PEERS) return
+        if (connectedGattPeers.containsKey(device.address) ||
+            !connectingAddresses.add(device.address)
+        ) return
+
+        try {
+            val gatt = device.connectGatt(
+                appContext,
+                false,
+                createGattCallback(device.address),
+                BluetoothDevice.TRANSPORT_LE
+            )
+            if (gatt == null) {
+                connectingAddresses.remove(device.address)
+                return
+            }
+            connectedGattPeers[device.address] = GattPeer(gatt)
+            updatePeerCount()
+        } catch (_: SecurityException) {
+            connectingAddresses.remove(device.address)
+        } catch (_: IllegalArgumentException) {
+            connectingAddresses.remove(device.address)
+        }
+    }
+
+    private fun createGattCallback(address: String) = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                connectingAddresses.remove(address)
+                val peer = connectedGattPeers[address] ?: GattPeer(gatt).also {
+                    connectedGattPeers[address] = it
+                }
+                runCatching { gatt.requestMtu(REQUESTED_MTU) }
+                runCatching { gatt.discoverServices() }
+                if (capabilities?.codedPhySupported == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    runCatching {
+                        gatt.setPreferredPhy(
+                            BluetoothDevice.PHY_LE_CODED,
+                            BluetoothDevice.PHY_LE_CODED,
+                            BluetoothDevice.PHY_OPTION_S8
+                        )
+                    }
+                }
+                updatePeerCount()
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                connectingAddresses.remove(address)
+                connectedGattPeers.remove(address)?.pendingWrite?.complete(false)
+                runCatching { gatt.close() }
+                updatePeerCount()
+            }
+        }
+
+        override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (status != BluetoothGatt.GATT_SUCCESS) return
+            val characteristic = gatt.getService(SERVICE_UUID)
+                ?.getCharacteristic(PACKET_CHARACTERISTIC_UUID)
+            val peer = connectedGattPeers[address] ?: return
+            if (characteristic == null) {
+                runCatching { gatt.disconnect() }
+                return
+            }
+            peer.characteristic = characteristic
+        }
+
+        override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (status == BluetoothGatt.GATT_SUCCESS) {
+                connectedGattPeers[address]?.mtu = mtu
+            }
+        }
+
+        override fun onPhyUpdate(
+            gatt: BluetoothGatt,
+            txPhy: Int,
+            rxPhy: Int,
+            status: Int
+        ) {
+            if (status != BluetoothGatt.GATT_SUCCESS) return
+            mutableActualPhy.value = "${phyName(txPhy)} / ${phyName(rxPhy)}"
+        }
+
+        override fun onCharacteristicWrite(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
+            connectedGattPeers[address]?.pendingWrite
+                ?.complete(status == BluetoothGatt.GATT_SUCCESS)
+        }
+    }
+
+    private fun phyName(phy: Int): String = when (phy) {
+        BluetoothDevice.PHY_LE_CODED -> "Coded"
+        BluetoothDevice.PHY_LE_2M -> "2M"
+        BluetoothDevice.PHY_LE_1M -> "1M"
+        else -> "?"
+    }
+
+    private val gattServerCallback = object : BluetoothGattServerCallback() {
+        override fun onConnectionStateChange(
+            device: BluetoothDevice,
+            status: Int,
+            newState: Int
+        ) {
+            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                serverPeers.add(device.address)
+            } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                serverPeers.remove(device.address)
+            }
+            updatePeerCount()
+        }
+
+        override fun onCharacteristicWriteRequest(
+            device: BluetoothDevice,
+            requestId: Int,
+            characteristic: BluetoothGattCharacteristic,
+            preparedWrite: Boolean,
+            responseNeeded: Boolean,
+            offset: Int,
+            value: ByteArray
+        ) {
+            var responseStatus = BluetoothGatt.GATT_SUCCESS
+            if (characteristic.uuid != PACKET_CHARACTERISTIC_UUID ||
+                preparedWrite ||
+                offset != 0
+            ) {
+                responseStatus = BluetoothGatt.GATT_FAILURE
+            } else {
+                val packet = runCatching {
+                    val fragment = BlePacketFragmentCodec.decode(value)
+                    reassembler.accept(fragment)
+                }.getOrElse {
+                    responseStatus = BluetoothGatt.GATT_FAILURE
+                    null
+                }
+                if (packet != null) mutableIncoming.tryEmit(packet)
+            }
+
+            if (responseNeeded) {
+                runCatching {
+                    gattServer?.sendResponse(
+                        device,
+                        requestId,
+                        responseStatus,
+                        offset,
+                        null
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updatePeerCount() {
+        val clientPeers = connectedGattPeers.values.count { it.characteristic != null }
+        mutablePeerCount.value = (serverPeers.size + clientPeers).coerceAtMost(MAX_GATT_PEERS * 2)
+    }
+
+    private fun closeGattPeers() {
+        connectedGattPeers.values.forEach { peer ->
+            peer.pendingWrite?.complete(false)
+            runCatching { peer.gatt.close() }
+        }
+        connectedGattPeers.clear()
+    }
+
+    private fun stopUnusedResources() {
+        if (!running) closeGattPeers()
+    }
+
+    companion object {
+        val SERVICE_UUID: UUID = UUID.fromString("c6c4a1e0-5e0b-4c5a-9b91-2e3b2c7e4101")
+        val PACKET_CHARACTERISTIC_UUID: UUID =
+            UUID.fromString("c6c4a1e1-5e0b-4c5a-9b91-2e3b2c7e4101")
+
+        private const val DEFAULT_ATT_MTU = 23
+        private const val REQUESTED_MTU = 512
+        private const val MAX_GATT_PEERS = 8
+        private const val MAX_DISCOVERED_ADDRESSES = 128
+        private const val MAX_PENDING_TRANSFERS = 24
+        private const val MAX_SOS_BEACON_PAYLOAD_BYTES = 64
+        private const val SOS_FLAG = 0x01
+        private const val GATT_WRITE_TIMEOUT_MS = 3_000L
+        private const val INCOMING_PACKET_CAPACITY = 64
+    }
+}
