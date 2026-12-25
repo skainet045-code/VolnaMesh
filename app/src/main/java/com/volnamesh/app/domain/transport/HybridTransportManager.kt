@@ -63,6 +63,8 @@ class HybridTransportManager(
     private val jobs = mutableListOf<Job>()
     @Volatile
     private var started = false
+    @Volatile
+    private var activeChannelTopics: Map<Int, String> = emptyMap()
 
     init {
         require(transportList.size == transportsById.size) {
@@ -84,6 +86,7 @@ class HybridTransportManager(
         }
 
         transportList.forEach { it.configureChannelTopics(channelTopics) }
+        activeChannelTopics = channelTopics.toMap()
         val startedLocalTransports = mutableListOf<MeshTransport>()
 
         try {
@@ -179,6 +182,38 @@ class HybridTransportManager(
         mutablePttActive.value = active
     }
 
+    /**
+     * Re-subscribes MQTT to the selected channel set without restarting local BLE/Wi-Fi.
+     * Used by the channel selector when a user changes channels after Mesh startup.
+     */
+    suspend fun updateChannelTopics(channelTopics: Map<Int, String>) = lifecycleMutex.withLock {
+        require(channelTopics.isNotEmpty() && channelTopics.keys.all { it in 1..99 }) {
+            "Channel topic map must contain valid Mesh channel IDs"
+        }
+        require(channelTopics.values.all(::isValidChannelTopic)) {
+            "Channel topics must be valid VolnaMesh v1 topics"
+        }
+
+        val previousTopics = activeChannelTopics
+        val bridgeWasConnected = mutableEffectiveBridge.value &&
+            mqttTransport.state.value == TransportStatus.CONNECTED
+        mqttTransport.stop()
+
+        try {
+            mqttTransport.configureChannelTopics(channelTopics)
+            activeChannelTopics = channelTopics.toMap()
+            if (started && bridgeWasConnected) mqttTransport.start()
+        } catch (exception: Exception) {
+            runCatching { mqttTransport.stop() }
+            runCatching { mqttTransport.configureChannelTopics(previousTopics) }
+            activeChannelTopics = previousTopics
+            if (started && bridgeWasConnected) {
+                runCatching { mqttTransport.start() }
+            }
+            throw exception
+        }
+    }
+
     /** Routes a locally originated packet through every currently connected transport. */
     suspend fun send(packet: MeshPacket): Boolean {
         if (!started) return false
@@ -245,6 +280,12 @@ class HybridTransportManager(
             .filter { it.id != MeshTransportId.INTERNET_MQTT || mutableEffectiveBridge.value }
             .map { it.id }
             .toSet()
+
+    private fun isValidChannelTopic(topic: String): Boolean =
+        topic.startsWith("volnamesh/v1/ch/") &&
+            topic.length <= 128 &&
+            !topic.contains("//") &&
+            topic.none { it.isWhitespace() || it == '#' || it == '+' }
 
     private fun requireTransport(id: MeshTransportId): MeshTransport =
         requireNotNull(transportsById[id]) { "Missing required transport: $id" }
