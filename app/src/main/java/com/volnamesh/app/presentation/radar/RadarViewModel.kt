@@ -1,6 +1,7 @@
 package com.volnamesh.app.presentation.radar
 
 import android.location.Location
+import android.hardware.GeomagneticField
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.crypto.ChannelKeyProvider
@@ -155,8 +156,11 @@ class RadarViewModel @Inject constructor(
                     payloadType = MeshPayloadType.SOS
                 )
                 // The BLE advertisement is only a short SOS marker; never put GPS in cleartext.
-                bleTransport.setSosBeacon(active = true)
-                transportManager.send(encryptedPacket)
+                val beaconActivated = runCatching {
+                    bleTransport.setSosBeacon(active = true)
+                }.isSuccess
+                val deliveredToMesh = transportManager.send(encryptedPacket)
+                beaconActivated to deliveredToMesh
             }.getOrElse { error ->
                 mutableUiState.update {
                     it.copy(
@@ -167,22 +171,26 @@ class RadarViewModel @Inject constructor(
                 return@launch
             }
 
+            val beaconActivated = sent.first
+            val deliveredToMesh = sent.second
             mutableUiState.update {
                 it.copy(
                     isSendingSos = false,
-                    sosBeaconActive = true,
-                    errorMessage = if (sent) {
-                        "SOS отправлен в Mesh-сеть."
-                    } else {
-                        "SOS-маяк BLE включён. Mesh-пакет пока не доставлен соседнему узлу."
+                    sosBeaconActive = beaconActivated,
+                    errorMessage = when {
+                        deliveredToMesh -> "SOS отправлен в Mesh-сеть."
+                        beaconActivated -> "BLE SOS-маяк включён. Mesh-пакет пока не доставлен соседнему узлу."
+                        else -> "SOS-пакет не доставлен: рядом пока нет доступного Mesh-транспорта."
                     }
                 )
             }
-            beaconJob?.cancel()
-            beaconJob = viewModelScope.launch {
-                delay(SOS_BEACON_DURATION_MS)
-                bleTransport.setSosBeacon(active = false)
-                mutableUiState.update { it.copy(sosBeaconActive = false) }
+            if (beaconActivated) {
+                beaconJob?.cancel()
+                beaconJob = viewModelScope.launch {
+                    delay(SOS_BEACON_DURATION_MS)
+                    runCatching { bleTransport.setSosBeacon(active = false) }
+                    mutableUiState.update { it.copy(sosBeaconActive = false) }
+                }
             }
         }
     }
@@ -251,10 +259,17 @@ class RadarViewModel @Inject constructor(
             target.longitude,
             result
         )
+        val declination = GeomagneticField(
+            origin.latitude.toFloat(),
+            origin.longitude.toFloat(),
+            origin.altitude.toFloat(),
+            System.currentTimeMillis()
+        ).declination
+        val trueHeading = CompassMath.normalize(azimuth + declination)
         mutableUiState.update {
             it.copy(
                 targetDistanceMeters = result[0],
-                targetRelativeBearingDegrees = CompassMath.relativeHeading(azimuth, result[1])
+                targetRelativeBearingDegrees = CompassMath.relativeHeading(trueHeading, result[1])
             )
         }
     }
