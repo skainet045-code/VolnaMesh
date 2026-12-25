@@ -257,6 +257,11 @@ class PttViewModel @Inject constructor(
             }
     }
 
+    /** Safety stop when the radio destination leaves composition. */
+    fun stopCaptureIfActive() {
+        viewModelScope.launch { endPushToTalk() }
+    }
+
     fun clearError() {
         mutableUiState.update { it.copy(errorMessage = null) }
     }
