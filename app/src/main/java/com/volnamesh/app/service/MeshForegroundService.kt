@@ -92,7 +92,7 @@ class MeshForegroundService : Service() {
                 observeNotificationState()
             }
         }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

@@ -233,7 +233,6 @@ class InternetMqttTransport(
         private const val MESSAGE_QOS = 1
         private const val CONNECT_TIMEOUT_MS = 12_000L
         private const val SUBSCRIBE_TIMEOUT_MS = 5_000L
-        private const val PUBLISH_TIMEOUT_MS = 5_000L
         private const val DISCONNECT_TIMEOUT_MS = 1_000L
         private const val INITIAL_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
