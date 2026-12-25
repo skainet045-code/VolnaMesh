@@ -9,6 +9,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import androidx.core.content.ContextCompat
+import com.volnamesh.app.data.transport.ble.BleMeshTransport
+import com.volnamesh.app.data.transport.ble.BlePowerMode
+import com.volnamesh.app.data.transport.ble.BlePowerProfile
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.domain.mesh.transport.MeshTransport
@@ -50,6 +53,8 @@ class HybridTransportManager(
     private val _bridgeEnabled = MutableStateFlow(bridgeEnabledInitially)
     val bridgeEnabled = _bridgeEnabled.asStateFlow()
     private val _batteryPercent = MutableStateFlow(100)
+    private val _screenInteractive = MutableStateFlow(true)
+    private val _pttActive = MutableStateFlow(false)
     private val _networkState = MutableStateFlow(HybridNetworkState.OFFLINE_MESH)
     val networkState = _networkState.asStateFlow()
     private val _transportStatuses = MutableStateFlow<Map<TransportId, TransportStatus>>(emptyMap())
@@ -65,6 +70,14 @@ class HybridTransportManager(
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_BATTERY_LOW -> updateBatteryPercent(15)
+                Intent.ACTION_SCREEN_ON -> {
+                    _screenInteractive.value = true
+                    syncBlePowerMode()
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    _screenInteractive.value = false
+                    syncBlePowerMode()
+                }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
                     val scale = intent.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
@@ -85,6 +98,17 @@ class HybridTransportManager(
         _bridgeEnabled.value = enabled
         updateNetworkState()
         syncMqttAvailability()
+        syncBlePowerMode()
+    }
+
+    fun setScreenInteractive(interactive: Boolean) {
+        _screenInteractive.value = interactive
+        syncBlePowerMode()
+    }
+
+    fun setPttActive(active: Boolean) {
+        _pttActive.value = active
+        syncBlePowerMode()
     }
 
     /** ACTION_BATTERY_CHANGED / ACTION_BATTERY_LOW receiver should update this value. */
@@ -93,10 +117,14 @@ class HybridTransportManager(
         _batteryPercent.value = percent
         updateNetworkState()
         syncMqttAvailability()
+        syncBlePowerMode()
     }
 
     suspend fun start() {
         if (!started.compareAndSet(false, true)) return
+        val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        _screenInteractive.value = powerManager?.isInteractive == true
+        syncBlePowerMode()
         registerNetworkCallback()
         collectorsJob = scope.launch {
             adapters.values.forEach { transport ->
@@ -193,6 +221,8 @@ class HybridTransportManager(
             val filter = IntentFilter().apply {
                 addAction(Intent.ACTION_BATTERY_CHANGED)
                 addAction(Intent.ACTION_BATTERY_LOW)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
             }
             ContextCompat.registerReceiver(
                 appContext,
