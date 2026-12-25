@@ -47,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +68,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.ui.components.TacticalPanel
 import com.volnamesh.app.ui.components.WaveformCanvas
@@ -79,6 +83,7 @@ fun RadioScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
     val pulseTransition = rememberInfiniteTransition(label = "ptt-pulse")
     val pulse by pulseTransition.animateFloat(
         initialValue = 0f,
@@ -248,17 +253,24 @@ fun RadioScreen(
                     .pointerInput(state.channelId) {
                         detectTapGestures(
                             onPress = {
-                                viewModel.startPushToTalk()
-                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                val released = try {
-                                    tryAwaitRelease()
+                                var started = false
+                                try {
+                                    // Wait for AudioRecord startup before waiting for finger release.
+                                    started = viewModel.startPushToTalk()
+                                    if (started) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    val released = tryAwaitRelease()
+                                    if (released && started) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
                                 } finally {
-                                    // Always close the recorder when the pointer is cancelled,
-                                    // the screen navigates away, or the Activity is interrupted.
-                                    viewModel.stopPushToTalk()
-                                }
-                                if (released) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    // Pointer cancellation must not cancel the matching AudioRecord stop.
+                                    if (started) {
+                                        withContext(NonCancellable) {
+                                            viewModel.stopPushToTalk()
+                                        }
+                                    }
                                 }
                             }
                         )
@@ -267,8 +279,10 @@ fun RadioScreen(
                         contentDescription = "Нажми и удерживай для передачи голоса"
                         role = Role.Button
                         onClick(label = "Переключить передачу") {
-                            if (state.isTransmitting) viewModel.stopPushToTalk()
-                            else viewModel.startPushToTalk()
+                            coroutineScope.launch {
+                                if (state.isTransmitting) viewModel.stopPushToTalk()
+                                else viewModel.startPushToTalk()
+                            }
                             true
                         }
                     },
