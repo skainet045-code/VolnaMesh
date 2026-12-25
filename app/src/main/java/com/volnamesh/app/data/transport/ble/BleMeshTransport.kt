@@ -87,6 +87,10 @@ class BleMeshTransport(
     private val mutablePeerCount = MutableStateFlow(0)
     val peerCount: StateFlow<Int> = mutablePeerCount
 
+    private val mutableNearbyPeers = MutableStateFlow<List<BleDiscoveredPeer>>(emptyList())
+    val nearbyPeers: StateFlow<List<BleDiscoveredPeer>> = mutableNearbyPeers.asStateFlow()
+    val currentRadioMode: BleRadioMode get() = radioMode
+
     private val mutableActualPhy = MutableStateFlow("не согласован")
     val actualPhy: StateFlow<String> = mutableActualPhy
 
@@ -182,6 +186,7 @@ class BleMeshTransport(
         serverPeers.clear()
         discoveredAddresses.clear()
         mutablePeerCount.value = 0
+        mutableNearbyPeers.value = emptyList()
         mutableState.value = TransportStatus.STOPPED
     }
 
@@ -488,6 +493,7 @@ class BleMeshTransport(
             val device = result.device ?: return
             if (device.address == adapter?.address) return
 
+            recordDiscoveredPeer(result)
             discoveredAddresses.add(device.address)
             val serviceData = result.scanRecord?.getServiceData(ParcelUuid(SERVICE_UUID))
             if (serviceData != null && serviceData.isNotEmpty() &&
@@ -522,6 +528,30 @@ class BleMeshTransport(
                 mutableState.value = TransportStatus.DEGRADED
             }
         }
+    }
+
+    private fun recordDiscoveredPeer(result: ScanResult) {
+        val serviceData = result.scanRecord?.getServiceData(ParcelUuid(SERVICE_UUID)) ?: return
+        if (serviceData.size < NODE_ID_BYTES + 1) return
+
+        val advertisedNodeId = serviceData.copyOfRange(1, NODE_ID_BYTES + 1)
+            .joinToString(separator = "") { byte ->
+                "%02x".format(byte.toInt() and 0xff)
+            }
+        if (advertisedNodeId.equals(nodeId, ignoreCase = true)) return
+
+        val now = System.currentTimeMillis()
+        val previous = mutableNearbyPeers.value.associateBy { it.nodeId }.toMutableMap()
+        previous[advertisedNodeId] = BleDiscoveredPeer(
+            nodeId = advertisedNodeId,
+            rssiDbm = result.rssi.coerceIn(-127, 20),
+            sosBeaconActive = serviceData[0].toInt() and SOS_FLAG != 0,
+            lastSeenEpochMillis = now
+        )
+        mutableNearbyPeers.value = previous.values
+            .filter { now - it.lastSeenEpochMillis <= PEER_STALE_AFTER_MS }
+            .sortedByDescending { it.lastSeenEpochMillis }
+            .take(MAX_VISIBLE_PEERS)
     }
 
     private fun connectToDevice(device: BluetoothDevice) {
