@@ -195,19 +195,18 @@ class HybridTransportManager(
         }
 
         val previousTopics = activeChannelTopics
-        val bridgeWasConnected = mutableEffectiveBridge.value &&
-            mqttTransport.state.value == TransportStatus.CONNECTED
+        val bridgeShouldRun = mutableEffectiveBridge.value
         mqttTransport.stop()
 
         try {
             mqttTransport.configureChannelTopics(channelTopics)
             activeChannelTopics = channelTopics.toMap()
-            if (started && bridgeWasConnected) mqttTransport.start()
+            if (started && bridgeShouldRun) mqttTransport.start()
         } catch (exception: Exception) {
             runCatching { mqttTransport.stop() }
             runCatching { mqttTransport.configureChannelTopics(previousTopics) }
             activeChannelTopics = previousTopics
-            if (started && bridgeWasConnected) {
+            if (started && bridgeShouldRun) {
                 runCatching { mqttTransport.start() }
             }
             throw exception
