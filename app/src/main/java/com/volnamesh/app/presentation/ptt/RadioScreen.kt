@@ -165,6 +165,16 @@ fun RadioScreen(
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodySmall
             )
+            Text(
+                if (state.selectedChannelId == 1) {
+                    "Открытый канал: общий ключ не скрывает содержимое от участников канала."
+                } else {
+                    "Закрытый канал: ключ AES-256 выводится из парольной фразы."
+                },
+                modifier = Modifier.padding(top = 5.dp),
+                color = if (state.selectedChannelId == 1) SignalOrange else RadarEmerald,
+                style = MaterialTheme.typography.bodySmall
+            )
             LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -216,7 +226,7 @@ fun RadioScreen(
                 )
             }
             SignalWaveform(
-                level = if (state.isRecording) state.audioLevel else if (state.isPlaying) 0.35f else 0f,
+                level = state.audioLevel,
                 transmitting = state.isRecording,
                 modifier = Modifier
                     .fillMaxWidth()
