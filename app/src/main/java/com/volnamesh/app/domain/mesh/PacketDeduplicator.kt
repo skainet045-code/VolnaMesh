@@ -14,7 +14,7 @@ class PacketDeduplicator(private val capacity: Int = DEFAULT_CAPACITY) {
 
     @Synchronized
     fun markIfNew(packetId: UUID): Boolean {
-        if (seen.containsKey(packetId)) return false
+        if (seen[packetId] != null) return false
         seen[packetId] = Unit
         return true
     }
