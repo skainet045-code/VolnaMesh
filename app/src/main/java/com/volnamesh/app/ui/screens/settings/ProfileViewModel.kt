@@ -9,6 +9,7 @@ import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.settings.AppSettingsStore
 import com.volnamesh.app.data.translation.OfflineTranslatorManager
 import com.volnamesh.app.data.translation.LanguageModelState
+import com.volnamesh.app.service.MeshForegroundService
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.util.LocalApkHttpServer
 import com.volnamesh.app.util.HotspotRequiredException
@@ -106,7 +107,12 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun setBatteryBeaconEnabled(enabled: Boolean) {
-        viewModelScope.launch { settings.setBatteryBeaconEnabled(enabled) }
+        viewModelScope.launch {
+            settings.setBatteryBeaconEnabled(enabled)
+            if (enabled && MeshForegroundService.isRunning) {
+                context.startService(MeshForegroundService.createCheckBatteryIntent(context))
+            }
+        }
     }
 
     fun downloadLanguageModel(languageTag: String) {
