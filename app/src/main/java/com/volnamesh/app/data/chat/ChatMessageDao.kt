@@ -33,6 +33,12 @@ interface ChatMessageDao {
     @Query("DELETE FROM chat_messages WHERE conversationId = :sessionKey AND payloadType = 7")
     suspend fun deleteVoiceNotePackets(sessionKey: String): Int
 
+    @Query("SELECT * FROM chat_messages WHERE payloadType = 7 AND routeLabel = 'voice-note-pending' ORDER BY timestampEpochMillis ASC LIMIT :limit")
+    suspend fun getPendingVoiceNotePackets(limit: Int): List<ChatMessageEntity>
+
+    @Query("UPDATE chat_messages SET routeLabel = 'voice-note' WHERE packetId = :packetId AND routeLabel = 'voice-note-pending'")
+    suspend fun markVoiceNotePacketAccepted(packetId: String): Int
+
     @Transaction
     suspend fun replaceVoiceNoteArchiveWithAbortTombstone(
         sessionKey: String,
