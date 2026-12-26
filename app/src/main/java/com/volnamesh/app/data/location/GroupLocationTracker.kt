@@ -1,0 +1,142 @@
+package com.volnamesh.app.data.location
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.os.BatteryManager
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
+import com.volnamesh.app.core.crypto.ChannelKeyProvider
+import com.volnamesh.app.core.crypto.MeshPacketEncryption
+import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.domain.mesh.GroupLocationPayload
+import com.volnamesh.app.domain.mesh.GroupLocationPayloadCodec
+import com.volnamesh.app.domain.mesh.MeshPayloadType
+import com.volnamesh.app.domain.transport.HybridTransportManager
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * Explicit opt-in group location broadcaster. Android throttling may delay updates
+ * in background; 20 seconds is a requested interval, not a hard real-time guarantee.
+ */
+@Singleton
+class GroupLocationTracker @Inject constructor(
+    @ApplicationContext context: Context,
+    private val channelKeys: ChannelKeyProvider,
+    private val encryption: MeshPacketEncryption,
+    private val identity: NodeIdentityStore,
+    private val transport: HybridTransportManager
+) {
+    private val appContext = context.applicationContext
+    private val fusedClient = LocationServices.getFusedLocationProviderClient(appContext)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val active = AtomicBoolean(false)
+    @Volatile private var activeChannelId: Int? = null
+    @Volatile private var lastSentLocation: Location? = null
+    @Volatile private var lastSentAtMillis: Long = 0L
+
+    private val callback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            val location = result.lastLocation ?: return
+            val now = System.currentTimeMillis()
+            val previous = lastSentLocation
+            val movedEnough = previous == null || previous.distanceTo(location) >= MIN_DISTANCE_METERS
+            val intervalElapsed = now - lastSentAtMillis >= UPDATE_INTERVAL_MILLIS
+            if (!movedEnough && !intervalElapsed) return
+            scope.launch { publish(location) }
+        }
+    }
+
+    @Synchronized
+    fun start(channelId: Int) {
+        require(channelId in 1..99)
+        check(hasLocationPermission()) {
+            "Для группового трекинга разрешите доступ к геопозиции."
+        }
+        if (active.get() && activeChannelId == channelId) return
+        stop()
+        activeChannelId = channelId
+        val request = LocationRequest.Builder(
+            Priority.PRIORITY_BALANCED_POWER_ACCURACY,
+            UPDATE_INTERVAL_MILLIS
+        )
+            .setMinUpdateIntervalMillis(UPDATE_INTERVAL_MILLIS)
+            .setMinUpdateDistanceMeters(MIN_DISTANCE_METERS)
+            .build()
+        try {
+            fusedClient.requestLocationUpdates(request, callback, Looper.getMainLooper())
+                .addOnSuccessListener { active.set(true) }
+                .addOnFailureListener {
+                    active.set(false)
+                    activeChannelId = null
+                }
+        } catch (security: SecurityException) {
+            active.set(false)
+            activeChannelId = null
+            throw IllegalStateException("Нет разрешения на геолокацию.", security)
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        active.set(false)
+        activeChannelId = null
+        lastSentLocation = null
+        lastSentAtMillis = 0L
+        fusedClient.removeLocationUpdates(callback)
+    }
+
+    fun isActive(): Boolean = active.get()
+
+    private suspend fun publish(location: Location) {
+        if (!active.get()) return
+        val channelId = activeChannelId ?: return
+        val key = channelKeys.keyFor(channelId) ?: return
+        val batteryManager = appContext.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        val battery = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            .takeIf { it in 0..100 } ?: 0
+        val payload = GroupLocationPayload(
+            latitude = location.latitude,
+            longitude = location.longitude,
+            speedKmh = if (location.hasSpeed()) (location.speed * 3.6f).coerceAtLeast(0f) else 0f,
+            batteryPercent = battery.toByte(),
+            timestampEpochMillis = location.time.takeIf { it > 0L } ?: System.currentTimeMillis()
+        )
+        val packet = encryption.seal(
+            plaintext = GroupLocationPayloadCodec.encode(payload),
+            key = key,
+            senderId = identity.getOrCreateNodeId(),
+            channelId = channelId,
+            payloadType = MeshPayloadType.GROUP_LOCATION
+        )
+        if (transport.send(packet)) {
+            lastSentLocation = Location(location)
+            lastSentAtMillis = System.currentTimeMillis()
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    companion object {
+        const val UPDATE_INTERVAL_MILLIS = 20_000L
+        const val MIN_DISTANCE_METERS = 15f
+    }
+}
