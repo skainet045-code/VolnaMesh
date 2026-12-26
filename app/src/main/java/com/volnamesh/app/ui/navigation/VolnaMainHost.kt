@@ -74,6 +74,7 @@ fun VolnaMainHost(
                 longRangeEnabled = radio.longRangeEnabled,
                 codedPhySupported = radio.codedPhySupported && radio.extendedAdvertisingSupported,
                 actualPhy = radio.actualPhy,
+                longRangeControlEnabled = radio.effectivePowerProfile == PowerProfile.BALANCED,
                 onLongRangeChange = radioViewModel::setLongRangeEnabled
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
