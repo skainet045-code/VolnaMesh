@@ -169,7 +169,29 @@ fun ProfileScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (state.hotspotRequired) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissHotspotDialog,
+            title = { Text("Нужна точка доступа Wi-Fi") },
+            text = {
+                Text("На этом телефоне не найден активный адрес Wi-Fi или точки доступа. Включите раздачу Wi-Fi, подключите к ней второй телефон и покажите ему QR-код.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.dismissHotspotDialog()
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                    }.onFailure {
+                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                    }
+                }) { Text("Открыть настройки точки доступа") }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissHotspotDialog) { Text("Позже") }
+            }
+        )
+    }
+    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Text(
             "Локальный сервер доступен только устройствам в одной Wi-Fi сети. Установка APK может потребовать разрешения Android на установку неизвестных приложений.",
             style = MaterialTheme.typography.bodySmall
