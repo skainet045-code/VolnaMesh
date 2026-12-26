@@ -4,6 +4,7 @@ import com.volnamesh.app.domain.mesh.PacketFragment
 import java.util.UUID
 import java.util.zip.CRC32
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class BlePeerPacketReassemblyTest {
@@ -27,7 +28,7 @@ class BlePeerPacketReassemblyTest {
         val b0 = byteArrayOf(5, 6)
         val b1 = byteArrayOf(7, 8)
 
-        assertArrayEquals(null, reassembly.accept("AA:AA", fragment(transferId, 0, 2, a0, totalSize = 4)))
+        assertNull(reassembly.accept("AA:AA", fragment(transferId, 0, 2, a0, totalSize = 4)))
         assertArrayEquals(null, reassembly.accept("BB:BB", fragment(transferId, 0, 2, b0, totalSize = 4)))
         assertArrayEquals(byteArrayOf(1, 2, 3, 4), reassembly.accept("AA:AA", fragment(transferId, 1, 2, a1, totalSize = 4)))
         assertArrayEquals(byteArrayOf(5, 6, 7, 8), reassembly.accept("BB:BB", fragment(transferId, 1, 2, b1, totalSize = 4)))
