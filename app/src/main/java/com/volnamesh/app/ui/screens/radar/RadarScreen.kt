@@ -3,6 +3,12 @@ package com.volnamesh.app.ui.screens.radar
 import android.Manifest
 import android.content.pm.PackageManager
 import android.location.Location
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -96,6 +102,24 @@ fun RadarScreen(
     LaunchedEffect(radar.incomingSos?.senderNodeId) {
         if (radar.incomingSos != null) radarViewModel.refreshLocation()
     }
+    LaunchedEffect(radar.incomingSos?.senderNodeId) {
+        if (radar.incomingSos != null) {
+            val tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 80) }.getOrNull()
+            tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 500)
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Vibrator::class.java)
+            }
+            runCatching {
+                vibrator?.vibrate(VibrationEffect.createOneShot(450L, VibrationEffect.DEFAULT_AMPLITUDE))
+            }
+            kotlinx.coroutines.delay(550L)
+            tone?.release()
+        }
+    }
+
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -157,6 +181,23 @@ fun RadarScreen(
                                     }
                                 }
                             }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Контроль разряда (Маяк 5%)")
+                            Text(
+                                "Авто-SOS при 5% или ниже без зарядки; повторно включится после зарядки до 10%.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = VolnaColors.TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = radar.batteryBeaconEnabled,
+                            onCheckedChange = radarViewModel::setBatteryBeaconEnabled
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
