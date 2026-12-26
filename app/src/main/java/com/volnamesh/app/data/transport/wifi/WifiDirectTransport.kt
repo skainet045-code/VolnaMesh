@@ -160,6 +160,7 @@ class WifiDirectTransport(
         closeActiveSocket()
         WifiDirectSocketState.closeServerPeerSockets(serverPeerSockets)
         closeServerSocket()
+        closeServerPeerReaders()
         serverJob?.cancelAndJoin()
         clientJob?.cancelAndJoin()
         serverJob = null
