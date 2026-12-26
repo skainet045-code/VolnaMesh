@@ -131,18 +131,7 @@ class MeshForegroundService : Service() {
         if (intent?.action == ACTION_STOP_LOCATION) {
             groupLocationTracker.stop()
             locationForegroundEnabled = batteryLocationEnabled
-            if (serviceRunning) {
-                val types = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                        (if (microphoneForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
-                } else 0
-                ServiceCompat.startForeground(
-                    this,
-                    NOTIFICATION_ID,
-                    buildNotification(bleTransport.peerCount.value, transportManager.networkMode.value),
-                    types
-                )
-            }
+            updateLocationForegroundType()
             return START_STICKY
         }
         if (intent?.action == ACTION_STOP) {
