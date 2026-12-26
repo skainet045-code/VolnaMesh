@@ -250,7 +250,7 @@ fun ProfileScreen(
             }
             Switch(
                 checked = state.translateOutgoingToPeerLanguage,
-                onCheckedChange = viewModel::setTranslateOutgoingToEnglish
+                onCheckedChange = viewModel::setTranslateOutgoingToPeerLanguage
             )
         }
         Text("ЯЗЫКОВЫЕ ПАКЕТЫ • ЗАГРУЗКА ПО WI-FI", style = MaterialTheme.typography.labelLarge)
