@@ -139,7 +139,7 @@ fun LiveStatusHeader(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Шлюз", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                Text("Шлюз", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
                 Switch(
                     checked = bridgeEnabled,
                     onCheckedChange = onBridgeChange,
