@@ -28,7 +28,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.domain.transport.NetworkMode
-import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.presentation.onboarding.OnboardingPermissionPolicy
@@ -37,10 +36,8 @@ import com.volnamesh.app.presentation.onboarding.PermissionFeature
 import com.volnamesh.app.presentation.onboarding.PermissionOnboardingScreen
 import com.volnamesh.app.presentation.theme.VolnaMeshTheme
 import com.volnamesh.app.service.MeshForegroundService
-import dagger.hilt.android.AndroidEntryPoint
 import android.content.pm.PackageManager
 
-@AndroidEntryPoint
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
