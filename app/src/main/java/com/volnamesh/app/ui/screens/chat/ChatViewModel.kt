@@ -388,8 +388,10 @@ class ChatViewModel @Inject constructor(
                             if (shouldDelete) {
                                 // Keep an encrypted, durable tombstone so delayed audio packets
                                 // cannot recreate an aborted archive after process restart.
-                                dao.deleteVoiceNotePackets(sessionKey)
-                                dao.insert(packet.toVoiceNoteEntity(signal.sessionId, aborted = true))
+                                dao.replaceVoiceNoteArchiveWithAbortTombstone(
+                                    sessionKey,
+                                    packet.toVoiceNoteEntity(signal.sessionId, aborted = true)
+                                )
                             }
                             return
                         }
