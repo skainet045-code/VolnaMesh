@@ -132,6 +132,11 @@ fun RadarScreen(
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
+                    Text(
+                        text = "BLE nodeId и SOS-маяк пока не подписаны ключом устройства. Это неподтверждённые радиосигналы, а не доказательство личности или реальной тревоги.",
+                        color = VolnaColors.TextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     radar.nearbyPeers.take(12).forEach { peer ->
                         PeerRow(peer)
                     }
@@ -173,6 +178,11 @@ fun RadarScreen(
                                 (incoming.estimatedHops?.let { " • HOPS ≈ $it" } ?: ""),
                             color = VolnaColors.TextSecondary,
                             style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            text = "AES-GCM проверяет целостность по ключу канала, но не подтверждает уникальную личность отправителя. Участник с ключом канала может сформировать SOS-пакет.",
+                            color = VolnaColors.TextSecondary,
+                            style = MaterialTheme.typography.bodySmall
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = radarViewModel::refreshLocation) {
@@ -285,7 +295,7 @@ private fun PeerRow(peer: BleDiscoveredPeer) {
                 style = MaterialTheme.typography.labelMedium
             )
             Text(
-                text = if (peer.sosBeaconActive) "BLE • SOS МАЯК" else "BLE • СИГНАЛ",
+                text = if (peer.sosBeaconActive) "BLE • SOS МАЯК • НЕ ПОДТВЕРЖДЁН" else "BLE • СИГНАЛ • ID НЕ ПРОВЕРЕН",
                 color = if (peer.sosBeaconActive) VolnaColors.AlertCrimson else VolnaColors.TextSecondary,
                 style = MaterialTheme.typography.labelSmall
             )
