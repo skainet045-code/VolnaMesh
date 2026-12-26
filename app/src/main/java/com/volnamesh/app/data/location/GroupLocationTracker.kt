@@ -67,7 +67,7 @@ class GroupLocationTracker @Inject constructor(
     @Synchronized
     fun start(channelId: Int) {
         require(channelId in 2..99) { "Групповая геопозиция доступна только в закрытых каналах 02–99." }
-        if (active.get() && activeChannelId == channelId) return
+        if (activeChannelId == channelId) return
         // Never keep broadcasting to the previous channel if a new channel cannot start.
         stop()
         check(hasLocationPermission()) {
@@ -113,7 +113,7 @@ class GroupLocationTracker @Inject constructor(
         fusedClient.removeLocationUpdates(callback)
     }
 
-    fun isActive(): Boolean = active.get()
+    fun isActive(): Boolean = activeChannelId != null
 
     private suspend fun publish(location: Location) = publishMutex.withLock {
         if (!active.get()) return@withLock
