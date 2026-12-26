@@ -1243,6 +1243,7 @@ class BleMeshTransport(
                     }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 serverPeers.remove(device.address)
+                serverPeerMtus.remove(device.address)
                 serverIdentityHellos.remove(device.address)
                 serverHandshakeSessions.remove(device.address)
                 serverHandshakeProofs.remove(device.address)
