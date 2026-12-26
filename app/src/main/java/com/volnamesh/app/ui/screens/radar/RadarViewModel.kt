@@ -18,6 +18,7 @@ import com.volnamesh.app.domain.mesh.SignedSosEnvelopeCodec
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -141,13 +142,21 @@ class RadarViewModel @Inject constructor(
                         createdAtEpochMillis = System.currentTimeMillis()
                     )
                 )
+                val packetId = UUID.randomUUID()
                 val publicKey = identityStore.getSigningPublicKeyEncoded()
                 val signature = identityStore.signWithDeviceKey(
-                    SignedSosEnvelopeCodec.signingBytes(localNodeId, locationPayload)
+                    SignedSosEnvelopeCodec.signingBytes(
+                        senderNodeId = localNodeId,
+                        packetId = packetId,
+                        channelId = channelId,
+                        encodedLocationPayload = locationPayload
+                    )
                 )
                 val signedEnvelope = SignedSosEnvelopeCodec.encode(
                     SignedSosEnvelope(
                         senderNodeId = localNodeId,
+                        packetId = packetId,
+                        channelId = channelId,
                         encodedPublicKey = publicKey,
                         encodedLocationPayload = locationPayload,
                         signature = signature
@@ -158,7 +167,8 @@ class RadarViewModel @Inject constructor(
                     key = key,
                     senderId = localNodeId,
                     channelId = channelId,
-                    payloadType = MeshPayloadType.SOS
+                    payloadType = MeshPayloadType.SOS,
+                    packetId = packetId
                 )
                 check(transportManager.send(packet)) {
                     "SOS не отправлен: нет доступного Mesh-маршрута. Проверь активность эфира и соседние узлы."
@@ -219,7 +229,9 @@ class RadarViewModel @Inject constructor(
         val payload = runCatching {
             SignedSosEnvelopeCodec.verifyAndDecode(
                 encoded = packetEncryption.open(packet, key),
-                expectedSenderNodeId = packet.senderId
+                expectedSenderNodeId = packet.senderId,
+                expectedPacketId = packet.packetId,
+                expectedChannelId = packet.channelId
             )
         }.getOrNull() ?: return
 
