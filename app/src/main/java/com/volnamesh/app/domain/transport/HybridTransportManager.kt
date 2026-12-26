@@ -10,6 +10,7 @@ import com.volnamesh.app.core.power.EffectivePowerProfile
 import com.volnamesh.app.core.power.PowerProfile
 import com.volnamesh.app.core.power.PowerProfilePolicy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -172,7 +173,7 @@ class HybridTransportManager(
             // Mark the coordinator active first so routeIncoming accepts those early frames.
             started = true
             transportList.forEach { transport ->
-                jobs += scope.launch(dispatcher) {
+                jobs += scope.launch(dispatcher, start = CoroutineStart.UNDISPATCHED) {
                     transport.incomingPackets.collect { bytes ->
                         routeIncoming(transport.id, bytes)
                     }
