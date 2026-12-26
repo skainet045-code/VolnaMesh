@@ -40,6 +40,41 @@ class VoiceNoteReceiverTest {
     }
 
     @Test
+    fun delayedFramesAndControlsCannotReopenAbortedSession() {
+        val receiver = VoiceNoteReceiver()
+        val started = signal(VoiceNoteSignal.Started(94, 8_000, 1_000))
+        val finished = signal(VoiceNoteSignal.Finished(94, 2, 400))
+        val aborted = signal(VoiceNoteSignal.Aborted(94, 2))
+
+        assertNull(receiver.accept("peer", 7, started, 1))
+        assertEquals(1, receiver.pendingSessionCount())
+        assertNull(receiver.accept("peer", 7, aborted, 2))
+        assertEquals(0, receiver.pendingSessionCount())
+
+        // Late/replayed packets for the same session must remain ignored.
+        assertNull(receiver.accept("peer", 7, frame(94, 0), 3))
+        assertNull(receiver.accept("peer", 7, finished, 4))
+        assertNull(receiver.accept("peer", 7, started, 5))
+        assertNull(receiver.accept("peer", 7, frame(94, 1), 6))
+        assertEquals(0, receiver.pendingSessionCount())
+    }
+
+    @Test
+    fun abortedSessionGuardIsBoundedAndEvictsLeastRecentlyUsed() {
+        val receiver = VoiceNoteReceiver(maxRememberedAborts = 1)
+        val abort1 = signal(VoiceNoteSignal.Aborted(95, 1))
+        val abort2 = signal(VoiceNoteSignal.Aborted(96, 1))
+        val start1 = signal(VoiceNoteSignal.Started(95, 8_000, 1))
+        val start2 = signal(VoiceNoteSignal.Started(96, 8_000, 1))
+
+        assertNull(receiver.accept("peer", 7, abort1, 1))
+        assertNull(receiver.accept("peer", 7, abort2, 2))
+        assertNull(receiver.accept("peer", 7, start2, 3))
+        assertNull(receiver.accept("peer", 7, start1, 4))
+        assertEquals(1, receiver.pendingSessionCount())
+    }
+
+    @Test
     fun sessionsAreIsolatedBySenderAndChannel() {
         val receiver = VoiceNoteReceiver()
         receiver.accept("peer-a", 1, signal(VoiceNoteSignal.Started(5, 8_000, 1)), 1)
