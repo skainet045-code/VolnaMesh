@@ -45,7 +45,7 @@ class HybridTransportManagerTest {
     }
 
     @Test
-    fun bridgeStartsOnlyWhenValidatedInternetAndBatteryPermitIt() = runBlocking {
+    fun bridgeAttemptsConnectionWithoutWaitingForAndroidNetworkValidationAndRespectsBattery() = runBlocking {
         val ble = FakeTransport(MeshTransportId.BLE)
         val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
         val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
@@ -60,11 +60,9 @@ class HybridTransportManagerTest {
 
         manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
         waitUntil { ble.state.value == TransportStatus.CONNECTED && wifi.state.value == TransportStatus.CONNECTED }
-        assertEquals(TransportStatus.STOPPED, mqtt.state.value)
-
-        internet.value = true
         waitUntil { mqtt.state.value == TransportStatus.CONNECTED }
         assertTrue(manager.effectiveBridgeEnabled.value)
+        assertFalse(internet.value)
 
         battery.value = BatteryStatus(15, false)
         waitUntil { mqtt.state.value == TransportStatus.STOPPED }
