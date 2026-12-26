@@ -22,6 +22,29 @@ import java.util.UUID
 
 class HybridTransportManagerTest {
     @Test
+    fun wifiDirectStartupFailureDoesNotDisableBleOrBlockCoordinator() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT).apply {
+            startFailure = IllegalStateException("Wi-Fi Direct permission denied")
+        }
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(),
+            internetValidated = MutableStateFlow(false),
+            batteryStatus = MutableStateFlow(BatteryStatus(80, false))
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+
+        assertTrue(manager.awaitStarted(100))
+        assertEquals(TransportStatus.CONNECTED, ble.state.value)
+        assertEquals(TransportStatus.FAILED, wifi.state.value)
+
+        manager.stop()
+    }
+
+    @Test
     fun bridgeStartsOnlyWhenValidatedInternetAndBatteryPermitIt() = runBlocking {
         val ble = FakeTransport(MeshTransportId.BLE)
         val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
@@ -215,6 +238,7 @@ class HybridTransportManagerTest {
         override val incomingPackets: Flow<ByteArray> = mutableIncoming
         val sentPackets = mutableListOf<ByteArray>()
         var sendResult: Boolean = true
+        var startFailure: Exception? = null
         var configuredTopics: Map<Int, String> = emptyMap()
 
         override fun configureChannelTopics(topicsByChannelId: Map<Int, String>) {
@@ -222,6 +246,10 @@ class HybridTransportManagerTest {
         }
 
         override suspend fun start() {
+            startFailure?.let {
+                mutableState.value = TransportStatus.FAILED
+                throw it
+            }
             mutableState.value = TransportStatus.CONNECTED
         }
 
