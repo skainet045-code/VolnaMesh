@@ -8,6 +8,8 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
+import java.io.FilterInputStream
 
 class SocketFrameCodecTest {
     @Test
@@ -23,6 +25,46 @@ class SocketFrameCodecTest {
         DataInputStream(ByteArrayInputStream(output.toByteArray())).use { stream ->
             assertArrayEquals(first, SocketFrameCodec.readFrame(stream))
             assertArrayEquals(second, SocketFrameCodec.readFrame(stream))
+        }
+    }
+
+    @Test
+    fun readFrameHandlesTcpLikePartialReads() {
+        val payload = ByteArray(4_097) { (it % 251).toByte() }
+        val encoded = SocketFrameCodec.encodeFrame(payload)
+        val fragmentedInput = object : FilterInputStream(ByteArrayInputStream(encoded)) {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                return super.read(buffer, offset, minOf(length, 2))
+            }
+        }
+
+        DataInputStream(fragmentedInput).use { stream ->
+            assertArrayEquals(payload, SocketFrameCodec.readFrame(stream))
+        }
+    }
+
+    @Test
+    fun readFrameRejectsInvalidLengthsBeforeAllocatingPayload() {
+        val negativeLength = byteArrayOf(0xff.toByte(), 0xff.toByte(), 0xff.toByte(), 0xff.toByte())
+        val oversizedLength = byteArrayOf(0, 5, 0, 1)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            SocketFrameCodec.readFrame(DataInputStream(ByteArrayInputStream(negativeLength)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SocketFrameCodec.readFrame(DataInputStream(ByteArrayInputStream(oversizedLength)))
+        }
+    }
+
+    @Test
+    fun readFrameRejectsTruncatedHeaderAndPayload() {
+        assertThrows(EOFException::class.java) {
+            SocketFrameCodec.readFrame(DataInputStream(ByteArrayInputStream(byteArrayOf(0, 0))))
+        }
+        assertThrows(EOFException::class.java) {
+            SocketFrameCodec.readFrame(
+                DataInputStream(ByteArrayInputStream(byteArrayOf(0, 0, 0, 3, 1, 2)))
+            )
         }
     }
 
