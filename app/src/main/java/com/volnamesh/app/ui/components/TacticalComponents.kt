@@ -91,7 +91,7 @@ fun LiveStatusHeader(
     val statusLabel = if (networkMode == NetworkMode.ONLINE_HYBRID) {
         "ОНЛАЙН + MESH"
     } else {
-        "ОФЛАЙН ЭФИР"
+        "ОФЛАЙН MESH"
     }
 
     TacticalPanel(modifier = modifier) {
@@ -117,7 +117,7 @@ fun LiveStatusHeader(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "РЯДОМ  ${nearbyPeerCount.toString().padStart(2, '0')}",
+                    text = "НАЙДЕНО  ${nearbyPeerCount.toString().padStart(2, '0')}",
                     color = VolnaColors.TextPrimary,
                     style = MaterialTheme.typography.labelMedium
                 )
