@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.identity.LocalProfileStore
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.domain.transport.HybridTransportManager
-import com.volnamesh.app.util.LocalApkHttpServer
+import com.volnamesh.app.util.LocalApkHttpServer\nimport com.volnamesh.app.util.HotspotRequiredException
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -69,15 +69,15 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch {
             mutableState.value = mutableState.value.copy(sharing = true, error = null)
             runCatching { withContext(Dispatchers.IO) { localServer.start() } }
-                .onSuccess { url -> mutableState.value = mutableState.value.copy(shareUrl = url) }
+                .onSuccess { url -> mutableState.value = mutableState.value.copy(shareUrl = url, hotspotRequired = false, error = null) }
                 .onFailure { exception ->
-                    mutableState.value = mutableState.value.copy(error = exception.message ?: "Не удалось запустить локальный сервер")
+                    mutableState.value = mutableState.value.copy(\n                        error = exception.message ?: "Не удалось запустить локальный сервер",\n                        hotspotRequired = exception is HotspotRequiredException\n                    )
                 }
             mutableState.value = mutableState.value.copy(sharing = false)
         }
     }
 
-    fun stopLocalApkShare() {
+    fun dismissHotspotDialog() {\n        mutableState.value = mutableState.value.copy(hotspotRequired = false)\n    }\n\n    fun stopLocalApkShare() {
         viewModelScope.launch(Dispatchers.IO) { localServer.stop() }
         mutableState.value = mutableState.value.copy(shareUrl = null)
     }
