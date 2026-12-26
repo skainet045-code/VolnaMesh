@@ -270,7 +270,7 @@ class MeshForegroundService : Service() {
         } ?: "координаты недоступны (нет свежего GPS-fix)"
         val alertText = "⚠️ АВТО-МАЯК РАЗРЯДА: У $callSign осталось $percent% батареи! Последние координаты: $coordinateText"
         val activeChannels = (listOf(1) + (2..99)).filter { channelKeys.keyFor(it) != null }
-        var accepted = false
+        val emergencyPackets = mutableListOf<MeshPacket>()
         for (channelId in activeChannels) {
             val key = channelKeys.keyFor(channelId) ?: continue
             if (channelId > 1 && location != null) {
@@ -305,7 +305,7 @@ class MeshForegroundService : Service() {
                     payloadType = MeshPayloadType.SOS_BEACON,
                     packetId = packetId
                 )
-                accepted = runCatching { transportManager.send(sosPacket) }.getOrDefault(false) || accepted
+                emergencyPackets += sosPacket
             }
             val textPacket = packetEncryption.seal(
                 plaintext = alertText.toByteArray(StandardCharsets.UTF_8),
@@ -314,11 +314,32 @@ class MeshForegroundService : Service() {
                 channelId = channelId,
                 payloadType = MeshPayloadType.SOS_BEACON_TEXT
             )
-            accepted = runCatching { transportManager.send(textPacket) }.getOrDefault(false) || accepted
+            emergencyPackets += textPacket
+        }
+        var acceptedCount = 0
+        emergencyPackets.forEach { packet ->
+            var accepted = false
+            for (attempt in 0..2) {
+                accepted = try {
+                    transportManager.send(packet, retryPreviouslyAcceptedPacket = attempt > 0)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                if (accepted) break
+                if (attempt < 2) delay(5_000L * (attempt + 1))
+            }
+            if (accepted) acceptedCount++
         }
         showPttMessage(
-            if (accepted) "АВТО-МАЯК 5% отправлен • $callSign"
-            else "АВТО-МАЯК 5% сформирован, но нет доступного Mesh-маршрута."
+            when {
+                emergencyPackets.isNotEmpty() && acceptedCount == emergencyPackets.size ->
+                    "АВТО-МАЯК 5% отправлен • $callSign"
+                acceptedCount > 0 ->
+                    "АВТО-МАЯК 5% отправлен частично ($acceptedCount из ${emergencyPackets.size} пакетов)."
+                else -> "АВТО-МАЯК 5% сформирован, но нет доступного Mesh-маршрута."
+            }
         )
     }
 
