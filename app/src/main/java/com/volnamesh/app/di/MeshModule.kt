@@ -20,6 +20,7 @@ import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.data.transport.mqtt.InternetMqttTransport
 import com.volnamesh.app.data.transport.wifi.WifiDirectTransport
 import com.volnamesh.app.domain.audio.VoiceNoteReceiver
+import com.volnamesh.app.domain.audio.VoiceNegotiationSessionStore
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.domain.mesh.PacketReplayStore
 import com.volnamesh.app.domain.mesh.MeshPacketV2ReplayStore
@@ -83,6 +84,11 @@ object MeshModule {
     @Provides
     @Singleton
     fun provideVoiceNoteReceiver(): VoiceNoteReceiver = VoiceNoteReceiver()
+
+    @Provides
+    @Singleton
+    fun provideVoiceNegotiationSessionStore(): VoiceNegotiationSessionStore =
+        VoiceNegotiationSessionStore()
 
     @Provides
     @Singleton
@@ -166,14 +172,18 @@ object MeshModule {
         channelKeys: ChannelKeyProvider,
         packetEncryption: MeshPacketEncryption,
         transportManager: HybridTransportManager,
-        rogerBeep: RogerBeep
+        rogerBeep: RogerBeep,
+        voiceNegotiation: VoiceNegotiationSessionStore
     ): PttAudioRecorder = PttAudioRecorder(
         context = context,
         nodeId = identityStore.getOrCreateNodeId(),
         channelKeys = channelKeys,
         packetEncryption = packetEncryption,
         transportManager = transportManager,
-        rogerBeep = rogerBeep
+        rogerBeep = rogerBeep,
+        isHdVoiceNegotiated = voiceNegotiation::isOpusEnabled,
+        negotiatedVoiceSessionId = voiceNegotiation::sessionIdFor,
+        pttRecipientIdProvider = voiceNegotiation::recipientIdFor
     )
 
     @Provides
