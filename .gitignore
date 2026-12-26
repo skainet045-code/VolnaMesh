@@ -1,0 +1,26 @@
+# Gradle / Android builds
+.gradle/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Android Studio / IDE
+.idea/
+*.iml
+.DS_Store
+
+# Signing material and secrets
+keystore.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+.env
+.env.*
+
+# Local test and generated artifacts
+*.apk
+*.aab
+*.ap_

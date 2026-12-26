@@ -1,0 +1,492 @@
+package com.volnamesh.app.ui.screens.chat
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.volnamesh.app.core.crypto.ChannelKeyProvider
+import com.volnamesh.app.core.crypto.MeshPacketEncryption
+import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.data.chat.ChatMessageDao
+import com.volnamesh.app.data.audio.PttAudioRecorder
+import com.volnamesh.app.data.audio.PttAudioPlayer
+import com.volnamesh.app.data.chat.ChatMessageEntity
+import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.audio.VoiceNoteArchiveAbortPolicy
+import com.volnamesh.app.domain.audio.VoiceNoteArchiveRestorer
+import com.volnamesh.app.domain.audio.VoiceNoteSignal
+import com.volnamesh.app.domain.audio.VoiceNoteSignalCodec
+import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.domain.mesh.MeshPacketCodec
+import com.volnamesh.app.domain.mesh.MeshPayloadType
+import com.volnamesh.app.core.power.PowerProfile
+import com.volnamesh.app.domain.transport.HybridTransportManager
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
+import javax.inject.Inject
+
+enum class ChatTab { CHANNEL, PRIVATE }
+
+data class ChatMessageUi(
+    val packetId: String,
+    val senderId: String,
+    val text: String,
+    val timestampEpochMillis: Long,
+    val outgoing: Boolean,
+    val routeLabel: String
+)
+
+data class VoiceNoteUi(
+    val sessionKey: String,
+    val senderId: String,
+    val timestampEpochMillis: Long,
+    val durationMillis: Long,
+    val frameCount: Int
+)
+
+data class ChatUiState(
+    val tab: ChatTab = ChatTab.CHANNEL,
+    val channelId: Int = 1,
+    val selectedPeerId: String? = null,
+    val peerIdDraft: String = "",
+    val messages: List<ChatMessageUi> = emptyList(),
+    val voiceNotes: List<VoiceNoteUi> = emptyList(),
+    val conversations: List<String> = emptyList(),
+    val draft: String = "",
+    val localNodeId: String = "",
+    val error: String? = null,
+    val sending: Boolean = false,
+    val recordingVoiceNote: Boolean = false,
+    val droppedAudioFrames: Long = 0L,
+    val incomingPacketErrors: Long = 0L,
+    val playingVoiceNoteSessionKey: String? = null
+)
+
+@HiltViewModel
+class ChatViewModel @Inject constructor(
+    private val dao: ChatMessageDao,
+    identity: NodeIdentityStore,
+    private val channelKeys: ChannelKeyProvider,
+    private val encryption: MeshPacketEncryption,
+    private val transport: HybridTransportManager,
+    private val recorder: PttAudioRecorder,
+    private val audioPlayer: PttAudioPlayer
+) : ViewModel() {
+    private val localNodeId = identity.getOrCreateNodeId()
+    private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
+    val uiState: StateFlow<ChatUiState> = mutableState.asStateFlow()
+    private var messageObservationJob: Job? = null
+    private var voiceNoteObservationJob: Job? = null
+    private val voiceNoteArchiveRestorer = VoiceNoteArchiveRestorer()
+    private val voiceNoteArchiveAbortPolicy = VoiceNoteArchiveAbortPolicy(voiceNoteArchiveRestorer)
+    private val sendMutex = Mutex()
+
+    init {
+        viewModelScope.launch {
+            transport.incomingPackets.collect { packet ->
+                if (packet.recipientId !in listOf(MeshPacket.BROADCAST_RECIPIENT, localNodeId) ||
+                    packet.senderId == localNodeId
+                ) return@collect
+
+                when (packet.payloadType) {
+                    MeshPayloadType.TEXT -> persistIncoming(packet)
+                    MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
+                    else -> Unit
+                }
+            }
+        }
+        viewModelScope.launch {
+            dao.observeConversationIds().collect { ids ->
+                mutableState.value = mutableState.value.copy(conversations = ids)
+            }
+        }
+        viewModelScope.launch {
+            recorder.captureError.collect { message ->
+                if (message != null) mutableState.value = mutableState.value.copy(error = message)
+            }
+        }
+        viewModelScope.launch {
+            recorder.droppedFrameCount.collect { count ->
+                mutableState.value = mutableState.value.copy(droppedAudioFrames = count)
+            }
+        }
+        observeSelectedMessages()
+    }
+
+    fun selectTab(tab: ChatTab) {
+        mutableState.value = mutableState.value.copy(tab = tab, messages = emptyList(), voiceNotes = emptyList())
+        observeSelectedMessages()
+    }
+
+    fun selectChannel(channelId: Int) {
+        require(channelId in 1..99)
+        mutableState.value = mutableState.value.copy(
+            channelId = channelId, tab = ChatTab.CHANNEL, selectedPeerId = null, messages = emptyList(), voiceNotes = emptyList()
+        )
+        observeSelectedMessages()
+    }
+
+    fun updatePeerIdDraft(value: String) {
+        val normalized = value.filterNot(Char::isWhitespace).take(NODE_ID_LENGTH)
+        mutableState.value = mutableState.value.copy(peerIdDraft = normalized, error = null)
+    }
+
+    fun openPrivateConversation(peerId: String) {
+        val normalizedPeerId = peerId.trim().lowercase()
+        if (!normalizedPeerId.matches(NODE_ID_REGEX)) {
+            mutableState.value = mutableState.value.copy(error = "ID узла должен содержать 16 шестнадцатеричных символов")
+            return
+        }
+        if (normalizedPeerId == localNodeId.lowercase()) {
+            mutableState.value = mutableState.value.copy(error = "Нельзя открыть личный чат с собственным узлом")
+            return
+        }
+        mutableState.value = mutableState.value.copy(
+            tab = ChatTab.PRIVATE,
+            selectedPeerId = normalizedPeerId,
+            peerIdDraft = normalizedPeerId,
+            messages = emptyList(),
+            voiceNotes = emptyList(),
+            error = null
+        )
+        observeSelectedMessages()
+    }
+
+    fun updateDraft(value: String) {
+        mutableState.value = mutableState.value.copy(draft = value.take(ChatTextCodec.MAX_MESSAGE_CHARS))
+    }
+
+    fun startVoiceNote() {
+        if (transport.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
+            mutableState.value = mutableState.value.copy(
+                error = "Режим «Выживание»: исходящая передача отключена. Приём сообщений и SOS доступны."
+            )
+            return
+        }
+        val channelId = mutableState.value.channelId
+        viewModelScope.launch {
+            try {
+                val started = recorder.startVoiceNote(channelId)
+                if (started) mutableState.value = mutableState.value.copy(recordingVoiceNote = true, error = null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(error = error.message ?: "Не удалось начать запись")
+            }
+        }
+    }
+
+    fun stopVoiceNote() {
+        viewModelScope.launch {
+            try {
+                recorder.stop()
+                mutableState.value = mutableState.value.copy(recordingVoiceNote = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    recordingVoiceNote = false,
+                    error = error.message ?: "Не удалось завершить голосовое сообщение"
+                )
+            }
+        }
+    }
+
+    fun playVoiceNote(note: VoiceNoteUi) {
+        if (mutableState.value.playingVoiceNoteSessionKey != null) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                playingVoiceNoteSessionKey = note.sessionKey,
+                error = null
+            )
+            try {
+                val rows = dao.getVoiceNotePackets(note.sessionKey)
+                require(rows.isNotEmpty()) { "Архив голосовой заметки не найден" }
+                val payloads = rows.mapNotNull { row ->
+                    runCatching {
+                        val packet = MeshPacketCodec.decode(row.encodedPacket)
+                        require(packet.channelId == mutableState.value.channelId)
+                        require(packet.senderId == note.senderId)
+                        val key = channelKeys.keyFor(packet.channelId) ?: return@runCatching null
+                        encryption.open(packet, key)
+                    }.getOrNull()
+                }
+                val snapshot = voiceNoteArchiveRestorer.restore(
+                    note.senderId,
+                    mutableState.value.channelId,
+                    payloads,
+                    System.currentTimeMillis()
+                ) ?: error("Голосовая заметка неполная или повреждена")
+                val played = withContext(Dispatchers.IO) { audioPlayer.playVoiceNote(snapshot) }
+                if (!played) {
+                    mutableState.value = mutableState.value.copy(
+                        error = "Воспроизведение остановлено: активна PTT-связь или аудиовыход недоступен"
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    error = exception.message ?: "Не удалось воспроизвести голосовую заметку"
+                )
+            } finally {
+                mutableState.value = mutableState.value.copy(playingVoiceNoteSessionKey = null)
+            }
+        }
+    }
+
+    fun sendDraft() {
+        viewModelScope.launch {
+            sendMutex.withLock {
+                val state = mutableState.value
+                val message = state.draft.trim()
+                if (message.isEmpty()) return@withLock
+                if (transport.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
+                    mutableState.value = mutableState.value.copy(
+                        error = "Режим «Выживание»: исходящая передача отключена. Приём сообщений и SOS доступны."
+                    )
+                    return@withLock
+                }
+                mutableState.value = state.copy(sending = true, error = null)
+                try {
+                    val recipient = if (state.tab == ChatTab.PRIVATE) {
+                        state.selectedPeerId ?: error("Сначала укажи ID собеседника")
+                    } else MeshPacket.BROADCAST_RECIPIENT
+                    val key = channelKeys.keyFor(state.channelId)
+                        ?: error("Канал закрыт: сначала введи пароль")
+                    val packet = encryption.seal(
+                        plaintext = ChatTextCodec.encode(message),
+                        key = key,
+                        senderId = localNodeId,
+                        recipientId = recipient,
+                        channelId = state.channelId,
+                        payloadType = MeshPayloadType.TEXT
+                    )
+                    val accepted = withContext(Dispatchers.IO) { transport.send(packet) }
+                    if (!accepted) error("Пакет не отправлен: нет активного транспорта")
+                    dao.insert(packet.toEntity())
+                    mutableState.value = mutableState.value.copy(draft = "")
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (exception: Exception) {
+                    mutableState.value = mutableState.value.copy(
+                        error = exception.message ?: "Не удалось отправить сообщение"
+                    )
+                } finally {
+                    mutableState.value = mutableState.value.copy(sending = false)
+                }
+            }
+        }
+    }
+
+    private fun observeSelectedMessages() {
+        val state = mutableState.value
+        messageObservationJob?.cancel()
+        voiceNoteObservationJob?.cancel()
+        if (state.tab == ChatTab.CHANNEL) observeVoiceNotes(state.channelId)
+        else mutableState.value = mutableState.value.copy(voiceNotes = emptyList())
+        messageObservationJob = viewModelScope.launch {
+            val source = if (state.tab == ChatTab.CHANNEL) {
+                dao.observeChannel(state.channelId)
+            } else {
+                val peer = state.selectedPeerId ?: return@launch
+                dao.observeConversation(conversationId(localNodeId, peer))
+            }
+            source.collect { rows ->
+                val latest = mutableState.value
+                if (latest.tab == state.tab && latest.channelId == state.channelId &&
+                    latest.selectedPeerId == state.selectedPeerId
+                ) mutableState.value = latest.copy(messages = rows.mapNotNull(::toUi))
+            }
+        }
+    }
+
+    /** Restores only complete voice-note sessions from encrypted Room packets. */
+    private fun observeVoiceNotes(channelId: Int) {
+        voiceNoteObservationJob = viewModelScope.launch {
+            dao.observeVoiceNoteSessionKeys(channelId).collect { sessionKeys ->
+                val restored = sessionKeys.mapNotNull { sessionKey ->
+                    try {
+                        val rows = dao.getVoiceNotePackets(sessionKey)
+                        if (rows.isEmpty()) return@mapNotNull null
+                        val senderId = rows.first().senderId
+                        val payloads = rows.mapNotNull { row ->
+                            runCatching {
+                                val packet = MeshPacketCodec.decode(row.encodedPacket)
+                                require(packet.channelId == channelId && packet.senderId == senderId)
+                                val key = channelKeys.keyFor(packet.channelId) ?: return@runCatching null
+                                encryption.open(packet, key)
+                            }.getOrNull()
+                        }
+                        val snapshot = voiceNoteArchiveRestorer.restore(senderId, channelId, payloads, System.currentTimeMillis())
+                            ?: return@mapNotNull null
+                        VoiceNoteUi(sessionKey, senderId, rows.minOf { it.timestampEpochMillis },
+                            snapshot.durationMillis ?: return@mapNotNull null, snapshot.frames.size)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val latest = mutableState.value
+                if (latest.tab == ChatTab.CHANNEL && latest.channelId == channelId) {
+                    mutableState.value = latest.copy(voiceNotes = restored)
+                }
+            }
+        }
+    }
+
+    private suspend fun persistIncoming(packet: MeshPacket) {
+        try {
+            val key = channelKeys.keyFor(packet.channelId) ?: return
+            val clear = encryption.open(packet, key)
+            ChatTextCodec.decode(clear)
+            dao.insert(packet.toEntity())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Keep packet collection alive while exposing rejected input to the operator.
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                incomingPacketErrors = current.incomingPacketErrors + 1,
+                error = "Входящее сообщение не прошло проверку и не было сохранено"
+            )
+        }
+    }
+
+    /**
+     * Persist the original authenticated ciphertext, never decoded audio bytes.
+     * A deterministic conversation key groups STARTED, frame and FINISHED packets.
+     */
+    private suspend fun persistIncomingVoiceNote(packet: MeshPacket) {
+        try {
+            val key = channelKeys.keyFor(packet.channelId) ?: return
+            val plaintext = encryption.open(packet, key)
+            if (plaintext.size < MAGIC_BYTES) return
+            val sessionId = when (ByteBuffer.wrap(plaintext, 0, MAGIC_BYTES).int) {
+                VOICE_NOTE_SIGNAL_MAGIC -> {
+                    when (val signal = VoiceNoteSignalCodec.decode(plaintext)) {
+                        is VoiceNoteSignal.Aborted -> {
+                            val sessionKey = voiceNoteSessionKey(packet, signal.sessionId)
+                            val existingRows = dao.getVoiceNotePackets(sessionKey)
+                            val existingPayloads = existingRows.mapNotNull { row ->
+                                runCatching {
+                                    val archivedPacket = MeshPacketCodec.decode(row.encodedPacket)
+                                    require(
+                                        archivedPacket.channelId == packet.channelId &&
+                                            archivedPacket.senderId == packet.senderId
+                                    )
+                                    encryption.open(archivedPacket, key)
+                                }.getOrNull()
+                            }
+                            // Keep this decision in a pure domain policy so delayed ABORTED
+                            // handling is covered independently from Android/Room plumbing.
+                            val shouldDelete = voiceNoteArchiveAbortPolicy.shouldDeleteArchive(
+                                packet.senderId,
+                                packet.channelId,
+                                existingPayloads,
+                                System.currentTimeMillis()
+                            )
+                            if (shouldDelete) {
+                                // Keep an encrypted, durable tombstone so delayed audio packets
+                                // cannot recreate an aborted archive after process restart.
+                                dao.replaceVoiceNoteArchiveWithAbortTombstone(
+                                    sessionKey,
+                                    packet.toVoiceNoteEntity(signal.sessionId, aborted = true)
+                                )
+                            }
+                            return
+                        }
+                        else -> signal.sessionId
+                    }
+                }
+                VOICE_FRAME_MAGIC -> VoiceFrameCodec.decode(plaintext).sessionId
+                else -> return
+            }
+            val sessionKey = voiceNoteSessionKey(packet, sessionId)
+            if (dao.hasVoiceNoteAbortTombstone(sessionKey)) return
+            dao.insert(packet.toVoiceNoteEntity(sessionId))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Do not expose cryptographic/parser details, but make packet loss observable.
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                incomingPacketErrors = current.incomingPacketErrors + 1,
+                error = "Голосовой пакет не прошёл проверку и не был сохранён"
+            )
+        }
+    }
+
+    private fun MeshPacket.toEntity(): ChatMessageEntity {
+        val conversation = if (recipientId == MeshPacket.BROADCAST_RECIPIENT) {
+            ""
+        } else conversationId(senderId, recipientId)
+        return ChatMessageEntity(
+            packetId = packetId.toString(),
+            channelId = channelId,
+            senderId = senderId,
+            recipientId = recipientId,
+            conversationId = conversation,
+            payloadType = payloadType.wireValue,
+            timestampEpochMillis = timestampEpochMillis,
+            encodedPacket = MeshPacketCodec.encode(this),
+            routeLabel = "маршрут не подтверждён"
+        )
+    }
+
+    private fun MeshPacket.toVoiceNoteEntity(
+        sessionId: Long,
+        aborted: Boolean = false
+    ): ChatMessageEntity =
+        ChatMessageEntity(
+            packetId = packetId.toString(),
+            channelId = channelId,
+            senderId = senderId,
+            recipientId = recipientId,
+            conversationId = voiceNoteSessionKey(this, sessionId),
+            payloadType = payloadType.wireValue,
+            timestampEpochMillis = timestampEpochMillis,
+            encodedPacket = MeshPacketCodec.encode(this),
+            routeLabel = if (aborted) "voice-note-aborted" else "voice-note"
+        )
+
+    private fun voiceNoteSessionKey(packet: MeshPacket, sessionId: Long): String =
+        "voice-note:${packet.channelId}:${packet.senderId}:$sessionId"
+
+    private fun toUi(row: ChatMessageEntity): ChatMessageUi? = try {
+        val packet = MeshPacketCodec.decode(row.encodedPacket)
+        val key = channelKeys.keyFor(packet.channelId) ?: return null
+        val clear = encryption.open(packet, key)
+        ChatMessageUi(
+            packetId = row.packetId,
+            senderId = row.senderId,
+            text = ChatTextCodec.decode(clear),
+            timestampEpochMillis = row.timestampEpochMillis,
+            outgoing = row.senderId == localNodeId,
+            routeLabel = row.routeLabel
+        )
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun conversationId(first: String, second: String): String =
+        listOf(first, second).sorted().joinToString(":")
+
+    companion object {
+        private const val NODE_ID_LENGTH = 16
+        private const val MAGIC_BYTES = 4
+        private const val VOICE_NOTE_SIGNAL_MAGIC = 0x564d4e31 // VMN1
+        private const val VOICE_FRAME_MAGIC = 0x564d5632 // VMV2
+        private val NODE_ID_REGEX = Regex("[a-f0-9]{16}")
+    }
+}

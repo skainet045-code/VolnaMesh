@@ -1,0 +1,216 @@
+package com.volnamesh.app.ui.screens.settings
+
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import com.volnamesh.app.util.ApkSharer
+import com.volnamesh.app.core.power.PowerProfile
+
+@Composable
+fun ProfileScreen(
+    viewModel: ProfileViewModel,
+    onOpenBatterySettings: () -> Unit,
+    onProfileSaved: () -> Unit,
+    selectedPowerProfile: PowerProfile,
+    effectivePowerProfile: PowerProfile,
+    powerProfileAutomatic: Boolean,
+    onPowerProfileChange: (PowerProfile) -> Unit,
+    volumePttEnabled: Boolean,
+    onVolumePttEnabledChange: (Boolean) -> Unit,
+    audioRouteLabel: String,
+    onToggleAudioRoute: () -> Unit,
+    onOpenAutostartSettings: () -> Unit,
+    batteryOptimizationGuidance: String,
+    modifier: Modifier = Modifier
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    Column(
+        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("ПРОФИЛЬ И ЭФИР", style = MaterialTheme.typography.headlineSmall)
+        OutlinedTextField(
+            value = state.callSign,
+            onValueChange = viewModel::updateCallSign,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Позывной") },
+            singleLine = true
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                viewModel.saveCallSign()
+                onProfileSaved()
+            }) { Text("Сохранить") }
+            if (state.saved) Text("Сохранено")
+        }
+        Text("ID УЗЛА", style = MaterialTheme.typography.labelSmall)
+        Text(state.nodeId, style = MaterialTheme.typography.titleMedium)
+        Text("ПЕРЕДАТЬ ПРИЛОЖЕНИЕ БЕЗ ИНТЕРНЕТА", style = MaterialTheme.typography.titleMedium)
+        Button(
+            onClick = { shareInstalledApk(context) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Отправить APK по Bluetooth / Nearby") }
+        Button(
+            onClick = viewModel::startLocalApkShare,
+            enabled = !state.sharing,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (state.sharing) "Запуск сервера…" else "Раздать по локальному Wi-Fi (QR)") }
+        state.shareUrl?.let { url ->
+            QrCode(url, Modifier.size(220.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp))
+            Text(url, style = MaterialTheme.typography.bodySmall)
+            TextButton(onClick = viewModel::stopLocalApkShare) { Text("Остановить сервер") }
+        }
+        Text("УПРАВЛЕНИЕ РАЦИЕЙ", style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Аппаратная тангента", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Использовать кнопки громкости как тангенту рации (PTT)",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = volumePttEnabled,
+                onCheckedChange = onVolumePttEnabledChange
+            )
+        }
+        Text(
+            "Кнопки громкости работают как PTT, пока приложение открыто. Кнопки гарнитуры поддерживаются через медиасессию фоновой службы.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        OutlinedButton(onClick = onToggleAudioRoute, modifier = Modifier.fillMaxWidth()) {
+            Text("ВЫХОД ЗВУКА • $audioRouteLabel")
+        }
+
+        Text("ЭНЕРГОПОТРЕБЛЕНИЕ", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PowerProfileChoice("Турбо", PowerProfile.TURBO, selectedPowerProfile, Modifier.weight(1f), onPowerProfileChange)
+            PowerProfileChoice("Баланс", PowerProfile.BALANCED, selectedPowerProfile, Modifier.weight(1f), onPowerProfileChange)
+            PowerProfileChoice("Выживание", PowerProfile.SURVIVAL, selectedPowerProfile, Modifier.weight(1f), onPowerProfileChange)
+        }
+        Text(
+            when {
+                powerProfileAutomatic -> "Сейчас активно «Выживание» автоматически: заряд ниже 20% или Android сообщил о низком заряде. Выбранный профиль сохранён."
+                effectivePowerProfile == PowerProfile.SURVIVAL -> "Выживание выбрано вручную: Интернет-шлюз и исходящая PTT-передача отключены; приём и SOS остаются доступны."
+                effectivePowerProfile == PowerProfile.TURBO -> "Турбо: BLE Coded PHY и частое сканирование запрашиваются, если оборудование это поддерживает."
+                else -> "Баланс: сканирование адаптируется к экрану, передаче и состоянию батареи."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Text("ЗАЩИТА ОТ ОСТАНОВКИ В ФОНЕ", style = MaterialTheme.typography.titleMedium)
+        Button(onClick = onOpenBatterySettings, modifier = Modifier.fillMaxWidth()) {
+            Text("Запросить исключение из оптимизации батареи")
+        }
+        OutlinedButton(onClick = onOpenAutostartSettings, modifier = Modifier.fillMaxWidth()) {
+            Text("Открыть настройки автозапуска")
+        }
+        Text(batteryOptimizationGuidance, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Это рекомендации, а не обход ограничений Android. Даже исключение из Doze не гарантирует работу после принудительной остановки или ограничений прошивки.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Text(
+            "Локальный сервер доступен только устройствам в одной Wi-Fi сети. Установка APK может потребовать разрешения Android на установку неизвестных приложений.",
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+}
+
+private fun shareInstalledApk(context: Context) {
+    runCatching {
+        val uri = ApkSharer.prepareInstallableApk(context)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/vnd.android.package-archive"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Передать ВолнаMesh"))
+    }.onFailure {
+        android.widget.Toast.makeText(context, it.message ?: "Не удалось подготовить APK", android.widget.Toast.LENGTH_LONG).show()
+    }
+}
+
+@Composable
+private fun QrCode(value: String, modifier: Modifier = Modifier) {
+    val matrix = remember(value) {
+        QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 256, 256)
+    }
+    Canvas(modifier = modifier) {
+        val cellWidth = size.width / matrix.width
+        val cellHeight = size.height / matrix.height
+        for (x in 0 until matrix.width) {
+            for (y in 0 until matrix.height) {
+                if (matrix[x, y]) {
+                    drawRect(
+                        color = Color.Black,
+                        topLeft = androidx.compose.ui.geometry.Offset(x * cellWidth, y * cellHeight),
+                        size = androidx.compose.ui.geometry.Size(cellWidth, cellHeight)
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun PowerProfileChoice(
+    label: String,
+    profile: PowerProfile,
+    selected: PowerProfile,
+    modifier: Modifier = Modifier,
+    onSelect: (PowerProfile) -> Unit
+) {
+    OutlinedButton(
+        onClick = { onSelect(profile) },
+        modifier = modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+            containerColor = if (selected == profile) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surface,
+            contentColor = if (selected == profile) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurface
+        )
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}

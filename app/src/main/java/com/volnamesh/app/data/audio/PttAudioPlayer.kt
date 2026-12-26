@@ -1,0 +1,384 @@
+package com.volnamesh.app.data.audio
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.AudioTrack.WRITE_BLOCKING
+import android.os.SystemClock
+import com.volnamesh.app.core.crypto.ChannelKeyProvider
+import com.volnamesh.app.core.crypto.MeshPacketEncryption
+import com.volnamesh.app.domain.audio.QueuedSpeakerFrame
+import com.volnamesh.app.domain.audio.SpeakerQueue
+import com.volnamesh.app.domain.audio.VoiceCodec
+import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.audio.VoiceFrameDeduplicator
+import com.volnamesh.app.domain.audio.VoiceNoteAssemblySnapshot
+import com.volnamesh.app.domain.audio.VoiceNoteReceiver
+import com.volnamesh.app.domain.audio.VoiceNotePlaybackPlanner
+import com.volnamesh.app.domain.mesh.MeshPayloadType
+import com.volnamesh.app.domain.transport.HybridTransportManager
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Decrypts and plays incoming PTT frames. SpeakerQueue prevents overlapping speakers;
+ * a two-frame prebuffer (with a short startup timeout) smooths packet jitter.
+ */
+class PttAudioPlayer(
+    context: Context,
+    private val localNodeId: String,
+    private val channelKeys: ChannelKeyProvider,
+    private val packetEncryption: MeshPacketEncryption,
+    private val transportManager: HybridTransportManager,
+    private val voiceNoteReceiver: VoiceNoteReceiver = VoiceNoteReceiver(),
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO
+) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val speakerQueue = SpeakerQueue<PlayableFrame>(
+        maxFramesPerSpeaker = MAX_FRAMES_PER_SPEAKER,
+        maxSpeakers = MAX_SPEAKERS
+    )
+    private val frameDeduplicator = VoiceFrameDeduplicator(MAX_SEEN_FRAME_IDENTITIES)
+    private val firstFrameAt = ConcurrentHashMap<String, Long>()
+    private val lastFrameAt = ConcurrentHashMap<String, Long>()
+    private val voiceNoteRequests = Channel<VoiceNotePlaybackRequest>(capacity = 1)
+
+    private val mutableCompletedVoiceNotes = MutableSharedFlow<VoiceNoteAssemblySnapshot>(
+        replay = MAX_COMPLETED_NOTES_REPLAY,
+        extraBufferCapacity = MAX_COMPLETED_NOTES_REPLAY
+    )
+    /** Completed, authenticated voice notes; audio is kept only in a bounded in-memory replay cache. */
+    val completedVoiceNotes: SharedFlow<VoiceNoteAssemblySnapshot> =
+        mutableCompletedVoiceNotes.asSharedFlow()
+
+    private val mutableActiveSpeaker = MutableStateFlow<String?>(null)
+    val activeSpeaker: StateFlow<String?> = mutableActiveSpeaker.asStateFlow()
+
+    private val mutableIsPlaying = MutableStateFlow(false)
+    val isPlaying: StateFlow<Boolean> = mutableIsPlaying.asStateFlow()
+
+    private var receiveJob: Job? = null
+    private var playbackJob: Job? = null
+    @Volatile private var running = false
+    private val lifecycleMutex = Mutex()
+
+    suspend fun start() = lifecycleMutex.withLock {
+        if (running) return@withLock
+        running = true
+        receiveJob = scope.launch(dispatcher) {
+            transportManager.incomingPackets.collect { packet ->
+                if (!running || packet.senderId == localNodeId) return@collect
+                if (packet.payloadType != MeshPayloadType.PTT_AUDIO &&
+                    packet.payloadType != MeshPayloadType.VOICE_NOTE
+                ) return@collect
+
+                val key = channelKeys.keyFor(packet.channelId) ?: return@collect
+                val plaintext = runCatching { packetEncryption.open(packet, key) }.getOrNull()
+                    ?: return@collect
+
+                if (packet.payloadType == MeshPayloadType.VOICE_NOTE) {
+                    val nowMillis = System.currentTimeMillis()
+                    voiceNoteReceiver.pruneExpired(nowMillis)
+                    val completed = voiceNoteReceiver.accept(
+                        senderId = packet.senderId,
+                        channelId = packet.channelId,
+                        plaintext = plaintext,
+                        nowMillis = nowMillis
+                    )
+                    if (completed != null) mutableCompletedVoiceNotes.emit(completed)
+                    return@collect
+                }
+
+                val decoded = runCatching { VoiceFrameCodec.decode(plaintext) }.getOrNull()
+                    ?: return@collect
+                if (!frameDeduplicator.accept(packet.senderId, decoded.sessionId, decoded.sequenceNumber)) return@collect
+
+                val pcm = runCatching { VoiceCodec.decode(decoded.encodedAudio) }.getOrNull()
+                    ?: return@collect
+                if (pcm.size != decoded.sampleCount) return@collect
+                val queueWasEmpty = speakerQueue.queuedFrameCount(packet.senderId) == 0
+                val accepted = speakerQueue.offer(
+                    packet.senderId,
+                    PlayableFrame(decoded.sessionId, decoded.sequenceNumber, decoded.sampleRateHz, pcm)
+                )
+                if (accepted) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (queueWasEmpty) firstFrameAt[packet.senderId] = now
+                    lastFrameAt[packet.senderId] = now
+                }
+            }
+        }
+        playbackJob = scope.launch(dispatcher) { playbackLoop() }
+    }
+
+    /**
+     * Plays a fully restored note through the same AudioTrack owner as live PTT.
+     * Live PTT always has priority: a newly queued speaker interrupts archive playback
+     * at the next audio-frame boundary.
+     */
+    suspend fun playVoiceNote(snapshot: VoiceNoteAssemblySnapshot): Boolean {
+        val plan = VoiceNotePlaybackPlanner.create(snapshot) ?: return false
+        val result = CompletableDeferred<Boolean>()
+        val accepted = lifecycleMutex.withLock {
+            if (!running || speakerQueue.activeSpeaker != null) {
+                false
+            } else {
+                voiceNoteRequests.trySend(VoiceNotePlaybackRequest(plan, result)).isSuccess
+            }
+        }
+        if (!accepted) return false
+        return try {
+            result.await()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            result.cancel()
+            throw cancelled
+        }
+    }
+
+    suspend fun stop() = lifecycleMutex.withLock {
+        if (!running) return@withLock
+        running = false
+        voiceNoteRequests.tryReceive().getOrNull()?.result?.complete(false)
+        receiveJob?.cancelAndJoin()
+        playbackJob?.cancelAndJoin()
+        receiveJob = null
+        playbackJob = null
+        speakerQueue.clear()
+        frameDeduplicator.clear()
+        firstFrameAt.clear()
+        lastFrameAt.clear()
+        mutableActiveSpeaker.value = null
+        mutableIsPlaying.value = false
+    }
+
+    private suspend fun playbackLoop() = withContext(dispatcher) {
+        var track: AudioTrack? = null
+        var trackRate = 0
+
+        try {
+            while (running && kotlinx.coroutines.currentCoroutineContext().isActive) {
+                val speaker = speakerQueue.activeSpeaker
+                mutableActiveSpeaker.value = speaker
+
+                if (speaker != null) {
+                    // A request queued just before a PTT frame arrived must not start later.
+                    voiceNoteRequests.tryReceive().getOrNull()?.result?.complete(false)
+                }
+
+                if (speaker == null) {
+                    val request = voiceNoteRequests.tryReceive().getOrNull()
+                    if (request != null) {
+                        var completed = true
+                        try {
+                            for (pcm in request.plan.frames) {
+                                if (!running || !request.result.isActive || speakerQueue.activeSpeaker != null) {
+                                    completed = false
+                                    break
+                                }
+                                if (track == null || trackRate != request.plan.sampleRateHz) {
+                                    track = replaceTrack(track, request.plan.sampleRateHz)
+                                    trackRate = request.plan.sampleRateHz
+                                    val created = track
+                                    if (created == null) {
+                                        completed = false
+                                        break
+                                    }
+                                }
+                                val output = track
+                                if (output == null) {
+                                    completed = false
+                                    break
+                                }
+                                var offset = 0
+                                while (running && offset < pcm.size && request.result.isActive &&
+                                    speakerQueue.activeSpeaker == null
+                                ) {
+                                    val written = runCatching {
+                                        output.write(pcm, offset, pcm.size - offset, WRITE_BLOCKING)
+                                    }.getOrNull()
+                                    if (written == null || written <= 0) {
+                                        completed = false
+                                        track = replaceTrack(track, null)
+                                        trackRate = 0
+                                        break
+                                    }
+                                    offset += written
+                                }
+                                if (offset < pcm.size) {
+                                    completed = false
+                                    break
+                                }
+                                mutableIsPlaying.value = true
+                            }
+                        } finally {
+                            request.result.complete(completed && request.result.isActive)
+                            mutableIsPlaying.value = false
+                        }
+                        continue
+                    }
+                    mutableIsPlaying.value = false
+                    delay(10)
+                    continue
+                }
+
+                val queuedFrames = speakerQueue.queuedFrameCount(speaker)
+                val waitedMs = SystemClock.elapsedRealtime() -
+                    (firstFrameAt[speaker] ?: SystemClock.elapsedRealtime())
+
+                if (queuedFrames == 0) {
+                    if (speakerQueue.hasPendingSpeakers()) {
+                        firstFrameAt.remove(speaker)
+                        lastFrameAt.remove(speaker)
+                        speakerQueue.releaseActive(speaker)
+                        continue
+                    }
+                    val idleMs = SystemClock.elapsedRealtime() -
+                        (lastFrameAt[speaker] ?: firstFrameAt[speaker] ?: SystemClock.elapsedRealtime())
+                    if (idleMs >= SPEAKER_IDLE_TIMEOUT_MS) {
+                        firstFrameAt.remove(speaker)
+                        lastFrameAt.remove(speaker)
+                        speakerQueue.releaseActive(speaker)
+                        continue
+                    }
+                    delay(10)
+                    continue
+                }
+
+                // Wait for 2 frames unless the sender pauses; don't add unbounded latency.
+                if (queuedFrames < JITTER_BUFFER_FRAMES && waitedMs < JITTER_START_TIMEOUT_MS) {
+                    delay(8)
+                    continue
+                }
+
+                val queued: QueuedSpeakerFrame<PlayableFrame>? = speakerQueue.poll()
+                if (queued == null) {
+                    delay(5)
+                    continue
+                }
+                val frame = queued.value
+
+                if (track == null || trackRate != frame.sampleRateHz) {
+                    track = replaceTrack(track, frame.sampleRateHz)
+                    trackRate = frame.sampleRateHz
+                }
+
+                val currentTrack = track ?: continue
+                var offset = 0
+                var writeFailed = false
+                while (offset < frame.pcm.size) {
+                    val written = runCatching {
+                        currentTrack.write(frame.pcm, offset, frame.pcm.size - offset, WRITE_BLOCKING)
+                    }.getOrNull()
+                    if (written == null || written <= 0) {
+                        writeFailed = true
+                        break
+                    }
+                    offset += written
+                }
+                if (writeFailed) {
+                    track = replaceTrack(track, null)
+                    trackRate = 0
+                }
+                mutableIsPlaying.value = offset > 0
+
+                if (speakerQueue.queuedFrameCount(speaker) == 0 && !speakerQueue.hasPendingSpeakers()) {
+                    // Keep active speaker for a short gap; following frame may arrive on the next packet.
+                    delay(5)
+                }
+            }
+        } finally {
+            mutableIsPlaying.value = false
+            runCatching { track?.pause() }
+            runCatching { track?.flush() }
+            runCatching { track?.release() }
+        }
+    }
+
+    /** Releases a broken/obsolete track and returns a fully initialized, already playing replacement. */
+    private fun replaceTrack(current: AudioTrack?, sampleRateHz: Int?): AudioTrack? {
+        runCatching { current?.pause() }
+        runCatching { current?.flush() }
+        runCatching { current?.release() }
+        if (sampleRateHz == null) return null
+        val replacement = createTrack(sampleRateHz) ?: return null
+        return if (runCatching { replacement.play() }.isSuccess) replacement else {
+            runCatching { replacement.release() }
+            null
+        }
+    }
+
+    private fun createTrack(sampleRateHz: Int): AudioTrack? {
+        val minBuffer = AudioTrack.getMinBufferSize(
+            sampleRateHz,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        if (minBuffer <= 0) return null
+
+        return runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(sampleRateHz)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .build()
+                )
+                .setBufferSizeInBytes(maxOf(minBuffer * 2, sampleRateHz / 5 * 2))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+                .takeIf { it.state == AudioTrack.STATE_INITIALIZED }
+                ?: return@runCatching null
+        }.getOrNull()
+    }
+
+    private data class VoiceNotePlaybackRequest(
+        val plan: com.volnamesh.app.domain.audio.VoiceNotePlaybackPlan,
+        val result: CompletableDeferred<Boolean>
+    )
+
+    private data class PlayableFrame(
+        val sessionId: Long,
+        val sequenceNumber: Long,
+        val sampleRateHz: Int,
+        val pcm: ShortArray
+    )
+
+    companion object {
+        private const val JITTER_BUFFER_FRAMES = 2
+        private const val JITTER_START_TIMEOUT_MS = 120L
+        private const val SPEAKER_IDLE_TIMEOUT_MS = 350L
+        private const val MAX_FRAMES_PER_SPEAKER = 12
+        private const val MAX_SPEAKERS = 4
+        private const val MAX_SEEN_FRAME_IDENTITIES = 2_048
+        private const val MAX_COMPLETED_NOTES_REPLAY = 4
+    }
+}
