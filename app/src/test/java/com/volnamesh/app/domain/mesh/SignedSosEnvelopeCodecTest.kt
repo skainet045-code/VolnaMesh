@@ -51,7 +51,7 @@ class SignedSosEnvelopeCodecTest {
 
         assertEquals(50.8503, decoded.latitude, 0.000001)
         assertEquals(4.3517, decoded.longitude, 0.000001)
-        assertEquals(8f, decoded.accuracyMeters)
+        assertEquals(8f, decoded.accuracyMeters, 0f)
     }
 
     @Test
