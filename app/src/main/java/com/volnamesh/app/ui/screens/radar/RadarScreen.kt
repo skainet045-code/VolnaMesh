@@ -127,12 +127,13 @@ fun RadarScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Делиться геопозицией с каналом")
                             Text(
-                                "Координаты шифруются ключом CH-${radio.channelId.toString().padStart(2, '0')}. Интервал до 20 секунд или смещение от 15 м.",
+                                if (radio.channelId == 1) "Выбери закрытый канал 02–99: ключ CH-01 публичный и не защищает координаты от посторонних." else "Координаты шифруются ключом закрытого канала CH-${radio.channelId.toString().padStart(2, '0')}. Интервал до 20 секунд или смещение от 15 м.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = VolnaColors.TextSecondary
                             )
                         }
                         Switch(
+                            enabled = radio.channelId > 1 || radar.sharingLocation,
                             checked = radar.sharingLocation,
                             onCheckedChange = { enabled ->
                                 if (enabled) {
