@@ -136,9 +136,10 @@ class InternetMqttTransport(
                 setQos(MESSAGE_QOS)
                 isRetained = false
             }
-            // Queue the MQTT publish asynchronously; do not stall live PTT frames
-            // while waiting for a remote QoS acknowledgement.
-            client.publish(topic, message)
+            // QoS 1 is only broker-level acceptance, not end-to-end peer delivery.
+            // Wait for the bounded PUBACK so callers never report success merely because
+            // Paho accepted the publish into its local queue.
+            client.publish(topic, message).waitForCompletion(PUBLISH_ACK_TIMEOUT_MS)
             true
         }.getOrDefault(false)
     }
@@ -292,6 +293,7 @@ class InternetMqttTransport(
         private const val MESSAGE_QOS = 1
         private const val CONNECT_TIMEOUT_MS = 12_000L
         private const val SUBSCRIBE_TIMEOUT_MS = 5_000L
+        private const val PUBLISH_ACK_TIMEOUT_MS = 3_000L
         private const val DISCONNECT_TIMEOUT_MS = 1_000L
         private const val MAX_DIAGNOSTIC_LENGTH = 500
         private const val INITIAL_BACKOFF_MS = 1_000L
