@@ -26,7 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -82,6 +84,9 @@ fun LiveStatusHeader(
     actualPhy: String,
     longRangeControlEnabled: Boolean = true,
     onLongRangeChange: (Boolean) -> Unit,
+    bridgeEnabled: Boolean = false,
+    onBridgeChange: (Boolean) -> Unit = {},
+    onOpenProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val statusColor = if (networkMode == NetworkMode.ONLINE_HYBRID) {
@@ -92,68 +97,42 @@ fun LiveStatusHeader(
     val statusLabel = if (networkMode == NetworkMode.ONLINE_HYBRID) {
         "ОНЛАЙН + MESH"
     } else {
-        "ОФЛАЙН MESH"
+        "АВТОНОМНЫЙ ЭФИР"
     }
 
     TacticalPanel(modifier = modifier) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(statusColor)
-                )
-                Text(
-                    text = statusLabel,
-                    modifier = Modifier.padding(start = 9.dp),
-                    color = statusColor,
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "НАЙДЕНО  ${nearbyPeerCount.toString().padStart(2, '0')}",
-                    color = VolnaColors.TextPrimary,
-                    style = MaterialTheme.typography.labelMedium
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("ДАЛЬНОБОЙ", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        text = when {
-                            !longRangeControlEnabled -> "Режим BLE задаётся профилем энергопотребления"
-                            longRangeEnabled && codedPhySupported -> if (actualPhy.equals("не согласован", ignoreCase = true)) {
-                                "Включён • Coded PHY поддерживается • ожидает соединения"
-                            } else {
-                                "Включён • Coded PHY • $actualPhy"
-                            }
-                            longRangeEnabled -> "Высокая мощность • legacy fallback"
-                            else -> "Стандартный режим BLE"
-                        },
-                        color = VolnaColors.TextSecondary,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-                Switch(
-                    checked = longRangeEnabled,
-                    onCheckedChange = onLongRangeChange,
-                    enabled = longRangeControlEnabled,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = VolnaColors.SignalOrange,
-                        checkedTrackColor = VolnaColors.SignalOrange.copy(alpha = 0.25f),
-                        uncheckedThumbColor = VolnaColors.TextSecondary,
-                        uncheckedTrackColor = VolnaColors.BorderSubtle
-                    )
+            Box(
+                modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor)
+            )
+            Text(
+                text = statusLabel,
+                modifier = Modifier.weight(1f),
+                color = statusColor,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
+            Text(
+                text = "НАЙДЕНО: ${nearbyPeerCount.toString().padStart(2, '0')}",
+                color = VolnaColors.TextPrimary,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
+            Text("Шлюз", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+            Switch(
+                checked = bridgeEnabled,
+                onCheckedChange = onBridgeChange,
+                modifier = Modifier.defaultMinSize(minWidth = 38.dp)
+            )
+            IconButton(onClick = onOpenProfile, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Профиль и дальность",
+                    tint = VolnaColors.CyberCyan
                 )
             }
         }
