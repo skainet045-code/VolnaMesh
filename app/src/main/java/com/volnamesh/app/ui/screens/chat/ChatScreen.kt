@@ -183,7 +183,7 @@ fun ChatScreen(
                     .size(52.dp)
                     .clip(CircleShape)
                     .background(if (state.recordingVoiceNote) Color(0xFF5A1720) else MaterialTheme.colorScheme.primaryContainer)
-                    .pointerInput(viewModel, state.recordingVoiceNote, state.recordingPtt) {
+                    .pointerInput(viewModel, state.recordingPtt) {
                         detectTapGestures(onPress = {
                             var started = false
                             try {
