@@ -88,6 +88,7 @@ data class ChatUiState(
     val error: String? = null,
     val sending: Boolean = false,
     val recordingVoiceNote: Boolean = false,
+    val startingVoiceNote: Boolean = false,
     val recordingPtt: Boolean = false,
     val negotiatingPtt: Boolean = false,
     val droppedAudioFrames: Long = 0L,
@@ -256,6 +257,24 @@ class ChatViewModel @Inject constructor(
         mutableState.value = mutableState.value.copy(draft = value.take(ChatTextCodec.MAX_MESSAGE_CHARS))
     }
 
+    fun onVoiceNoteButtonClick() {
+        val current = mutableState.value
+        if (current.recordingVoiceNote) {
+            viewModelScope.launch { stopVoiceNote() }
+            return
+        }
+        if (current.startingVoiceNote || current.recordingPtt) return
+
+        mutableState.value = current.copy(startingVoiceNote = true, error = null)
+        viewModelScope.launch {
+            try {
+                startVoiceNote()
+            } finally {
+                mutableState.value = mutableState.value.copy(startingVoiceNote = false)
+            }
+        }
+    }
+
     suspend fun startVoiceNote(): Boolean {
         if (transport.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
             mutableState.value = mutableState.value.copy(
@@ -285,7 +304,7 @@ class ChatViewModel @Inject constructor(
     suspend fun stopVoiceNote() {
         try {
             recorder.stop()
-            mutableState.value = mutableState.value.copy(recordingVoiceNote = false)
+            mutableState.value = mutableState.value.copy(recordingVoiceNote = false, startingVoiceNote = false)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -297,13 +316,21 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun ensureMeshServiceReady(includeMicrophone: Boolean) {
-        if (MeshForegroundService.isRunning && transport.awaitStarted(100L)) return
-        ContextCompat.startForegroundService(
-            context,
-            MeshForegroundService.createStartIntent(context, includeMicrophone)
-        )
+        val serviceReady = MeshForegroundService.isRunning && transport.awaitStarted(100L)
+        val microphoneReady = !includeMicrophone || MeshForegroundService.isMicrophoneForegroundEnabled
+        if (!serviceReady || !microphoneReady) {
+            // A running service may have been started without the microphone FGS type.
+            // Send an explicit upgrade request instead of treating transport readiness as enough.
+            ContextCompat.startForegroundService(
+                context,
+                MeshForegroundService.createStartIntent(context, includeMicrophone)
+            )
+        }
         check(transport.awaitStarted()) {
             "Не удалось запустить Mesh-транспорт. Проверьте разрешения и повторите попытку."
+        }
+        check(!includeMicrophone || MeshForegroundService.isMicrophoneForegroundEnabled) {
+            "Android не разрешил фоновый доступ к микрофону. Проверьте разрешение на запись звука."
         }
     }
 
