@@ -1,6 +1,7 @@
 package com.volnamesh.app.domain.mesh
 
 import com.volnamesh.app.domain.transport.MeshTransportId
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,14 +28,16 @@ class MeshRouterTest {
     )
 
     @Test
-    fun duplicatePacketFromDifferentTransportsIsIgnored() {
+    fun duplicatePacketFromDifferentTransportsIsIgnored() = runBlocking {
         val router = MeshRouter()
         val original = packet()
 
         val first = router.accept(original, MeshTransportId.BLE, transports, bridgeEnabled = true)
         assertNotNull(first)
-        assertEquals(setOf(MeshTransportId.WIFI_DIRECT, MeshTransportId.INTERNET_MQTT),
-            first!!.targetTransports)
+        assertEquals(
+            setOf(MeshTransportId.WIFI_DIRECT, MeshTransportId.INTERNET_MQTT),
+            first!!.targetTransports
+        )
         assertEquals(4, first.forwardedPacket!!.ttl)
 
         val duplicate = router.accept(
@@ -47,13 +50,12 @@ class MeshRouterTest {
     }
 
     @Test
-    fun forgedPacketWithReusedUuidCannotPoisonLegitimatePacket() {
+    fun forgedPacketWithReusedUuidCannotPoisonLegitimatePacket() = runBlocking {
         val router = MeshRouter()
         val legitimate = packet()
         val forged = legitimate.copy(encryptedPayload = byteArrayOf(9, 8, 7))
 
-        // The relay cannot decrypt every channel, but a different ciphertext must
-        // not reserve the legitimate packet's UUID in the deduplication cache.
+        // A different ciphertext cannot reserve the legitimate packet's UUID.
         assertNotNull(
             router.accept(forged, MeshTransportId.BLE, transports, bridgeEnabled = true)
         )
@@ -66,7 +68,7 @@ class MeshRouterTest {
     }
 
     @Test
-    fun ttlOneIsDeliveredLocallyButNotForwarded() {
+    fun ttlOneIsDeliveredLocallyButNotForwarded() = runBlocking {
         val decision = MeshRouter().accept(
             packet(ttl = 1),
             MeshTransportId.WIFI_DIRECT,
@@ -80,7 +82,7 @@ class MeshRouterTest {
     }
 
     @Test
-    fun ttlZeroIsAlsoNeverForwarded() {
+    fun ttlZeroIsAlsoNeverForwarded() = runBlocking {
         val decision = MeshRouter().accept(
             packet(ttl = 0),
             MeshTransportId.BLE,
@@ -94,7 +96,7 @@ class MeshRouterTest {
     }
 
     @Test
-    fun bridgeDisabledNeverSelectsMqttAsOutboundTransport() {
+    fun bridgeDisabledNeverSelectsMqttAsOutboundTransport() = runBlocking {
         val decision = MeshRouter().accept(
             packet(),
             ingress = null,
