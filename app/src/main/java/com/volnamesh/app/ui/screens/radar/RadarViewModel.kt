@@ -79,7 +79,9 @@ data class RadarUiState(
     val bleLongRange: Boolean = false,
     val bluetoothEnabled: Boolean = false,
     val wifiActionMessage: String? = null,
-    val wifiConnectedCount: Int = 0
+    val wifiConnectedCount: Int = 0,
+    val mqttTransportStatus: TransportStatus = TransportStatus.STOPPED,
+    val mqttDiagnosticMessage: String? = null
 ) {
     val hasSosTarget: Boolean get() = incomingSos != null
 }
@@ -125,6 +127,8 @@ class RadarViewModel @Inject constructor(
         viewModelScope.launch { wifiDirectTransport.p2pEnabled.collect { enabled -> mutableState.update { it.copy(wifiP2pEnabled = enabled) } } }
         viewModelScope.launch { wifiDirectTransport.groupFormed.collect { formed -> mutableState.update { it.copy(wifiGroupFormed = formed) } } }
         viewModelScope.launch { wifiDirectTransport.state.collect { status -> mutableState.update { it.copy(wifiTransportStatus = status, wifiConnectedCount = wifiDirectTransport.connectedPeerCount) } } }
+        viewModelScope.launch { transportManager.internetBridgeStatus.collect { status -> mutableState.update { it.copy(mqttTransportStatus = status) } } }
+        viewModelScope.launch { transportManager.internetBridgeDiagnostic.collect { message -> mutableState.update { it.copy(mqttDiagnosticMessage = message) } } }
         viewModelScope.launch {
             compassSensorManager.headingDegrees.collect { heading ->
                 mutableState.update { current ->
