@@ -943,64 +943,98 @@ class ChatViewModel @Inject constructor(
      * Persist the original authenticated ciphertext, never decoded audio bytes.
      * A deterministic conversation key groups STARTED, frame and FINISHED packets.
      */
-    private suspend fun persistIncomingVoiceNote(packet: MeshPacket) {
-        try {
-            val key = channelKeys.keyFor(packet.channelId) ?: return
-            val plaintext = encryption.open(packet, key)
-            if (plaintext.size < MAGIC_BYTES) return
-            val sessionId = when (ByteBuffer.wrap(plaintext, 0, MAGIC_BYTES).int) {
-                VOICE_NOTE_SIGNAL_MAGIC -> {
-                    when (val signal = VoiceNoteSignalCodec.decode(plaintext)) {
-                        is VoiceNoteSignal.Aborted -> {
-                            val sessionKey = voiceNoteSessionKey(packet, signal.sessionId)
-                            val existingRows = dao.getVoiceNotePackets(sessionKey)
-                            val existingPayloads = existingRows.mapNotNull { row ->
-                                runCatching {
-                                    val archivedPacket = MeshPacketCodec.decode(row.encodedPacket)
-                                    require(
-                                        archivedPacket.channelId == packet.channelId &&
-                                            archivedPacket.senderId == packet.senderId
-                                    )
-                                    encryption.open(archivedPacket, key)
-                                }.getOrNull()
-                            }
-                            // Keep this decision in a pure domain policy so delayed ABORTED
-                            // handling is covered independently from Android/Room plumbing.
-                            val shouldDelete = voiceNoteArchiveAbortPolicy.shouldDeleteArchive(
-                                packet.senderId,
-                                packet.channelId,
-                                existingPayloads,
-                                System.currentTimeMillis()
-                            )
-                            if (shouldDelete) {
-                                // Keep an encrypted, durable tombstone so delayed audio packets
-                                // cannot recreate an aborted archive after process restart.
-                                dao.replaceVoiceNoteArchiveWithAbortTombstone(
-                                    sessionKey,
-                                    packet.toVoiceNoteEntity(signal.sessionId, aborted = true)
-                                )
-                            }
-                            return
-                        }
-                        else -> signal.sessionId
-                    }
-                }
-                VOICE_FRAME_MAGIC -> VoiceFrameCodec.decode(plaintext).sessionId
-                else -> return
-            }
-            val sessionKey = voiceNoteSessionKey(packet, sessionId)
-            if (dao.hasVoiceNoteAbortTombstone(sessionKey)) return
-            dao.insert(packet.toVoiceNoteEntity(sessionId))
+    private suspend fun persistIncomingVoiceNote(packet: MeshPacket): Boolean {
+        val key = channelKeys.keyFor(packet.channelId) ?: return false
+        val plaintext = try {
+            encryption.open(packet, key)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Do not expose cryptographic/parser details, but make packet loss observable.
-            val current = mutableState.value
-            mutableState.value = current.copy(
-                incomingPacketErrors = current.incomingPacketErrors + 1,
-                error = "Голосовой пакет не прошёл проверку и не был сохранён"
-            )
+            reportInvalidVoicePacket()
+            return true
         }
+        if (plaintext.size < MAGIC_BYTES) {
+            reportInvalidVoicePacket()
+            return true
+        }
+
+        val signalId: Long?
+        val aborted: Boolean
+        try {
+            when (ByteBuffer.wrap(plaintext, 0, MAGIC_BYTES).int) {
+                VOICE_NOTE_SIGNAL_MAGIC -> {
+                    when (val signal = VoiceNoteSignalCodec.decode(plaintext)) {
+                        is VoiceNoteSignal.Aborted -> {
+                            signalId = signal.sessionId
+                            aborted = true
+                        }
+                        else -> {
+                            signalId = signal.sessionId
+                            aborted = false
+                        }
+                    }
+                }
+                VOICE_FRAME_MAGIC -> {
+                    signalId = VoiceFrameCodec.decode(plaintext).sessionId
+                    aborted = false
+                }
+                else -> {
+                    reportInvalidVoicePacket()
+                    return true
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            reportInvalidVoicePacket()
+            return true
+        }
+
+        val sessionKey = voiceNoteSessionKey(packet, signalId)
+        return try {
+            if (aborted) {
+                val existingRows = dao.getVoiceNotePackets(sessionKey)
+                val existingPayloads = existingRows.mapNotNull { row ->
+                    runCatching {
+                        val archivedPacket = MeshPacketCodec.decode(row.encodedPacket)
+                        require(
+                            archivedPacket.channelId == packet.channelId &&
+                                archivedPacket.senderId == packet.senderId
+                        )
+                        encryption.open(archivedPacket, key)
+                    }.getOrNull()
+                }
+                val shouldDelete = voiceNoteArchiveAbortPolicy.shouldDeleteArchive(
+                    packet.senderId,
+                    packet.channelId,
+                    existingPayloads,
+                    System.currentTimeMillis()
+                )
+                if (shouldDelete) {
+                    // Persist the encrypted tombstone before acknowledging the inbox row.
+                    dao.replaceVoiceNoteArchiveWithAbortTombstone(
+                        sessionKey,
+                        packet.toVoiceNoteEntity(signalId, aborted = true)
+                    )
+                }
+            } else if (!dao.hasVoiceNoteAbortTombstone(sessionKey)) {
+                dao.insert(packet.toVoiceNoteEntity(signalId))
+            }
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Room failures must leave the durable inbox row pending for a later retry.
+            false
+        }
+    }
+
+    private fun reportInvalidVoicePacket() {
+        val current = mutableState.value
+        mutableState.value = current.copy(
+            incomingPacketErrors = current.incomingPacketErrors + 1,
+            error = "Голосовой пакет не прошёл проверку и был отброшен"
+        )
     }
 
     private fun MeshPacket.toEntity(routeLabel: String): ChatMessageEntity {
