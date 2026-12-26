@@ -1,8 +1,7 @@
 package com.volnamesh.app.util
 
 import android.content.Context
-import android.net.wifi.WifiManager
-import java.io.BufferedReader
+import java.net.Inet4Address\nimport java.net.NetworkInterface\nimport java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
 import java.net.InetAddress
@@ -48,17 +47,29 @@ class LocalApkHttpServer(private val context: Context) {
     }
 
     private fun currentUrl(): String {
-        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        @Suppress("DEPRECATION")
-        val ip = wifi.connectionInfo.ipAddress
-        check(ip != 0) {
-            "Не удалось определить IP Wi-Fi. Подключи оба телефона к одной локальной Wi-Fi сети."
-        }
-        val address = listOf(
-            ip and 0xff, ip shr 8 and 0xff, ip shr 16 and 0xff, ip shr 24 and 0xff
-        ).joinToString(".")
+        val address = findLocalIpv4Address()
+            ?: throw HotspotRequiredException(
+                "HOTSPOT_REQUIRED: включите точку доступа Wi-Fi и подключите к ней второй телефон."
+            )
         val port = checkNotNull(serverSocket).localPort
         return "http://$address:$port/volnamesh.apk"
+    }
+
+    private fun findLocalIpv4Address(): String? {
+        val interfaces = runCatching {
+            NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+        }.getOrDefault(emptyList()).filter { network ->
+            runCatching { network.isUp && !network.isLoopback }.getOrDefault(false)
+        }
+        val preferredNames = listOf("ap0", "swlan0", "wlan0")
+        val ordered = interfaces.sortedBy { network ->
+            preferredNames.indexOf(network.name).let { if (it < 0) Int.MAX_VALUE else it }
+        }
+        return ordered.asSequence()
+            .flatMap { network -> network.inetAddresses.toList().asSequence() }
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            ?.hostAddress
     }
 
     private fun serve(socket: ServerSocket) {
@@ -88,3 +99,6 @@ class LocalApkHttpServer(private val context: Context) {
         }
     }
 }
+
+/** Raised when neither a Wi-Fi client address nor a hotspot interface is available. */
+class HotspotRequiredException(message: String) : IllegalStateException(message)
