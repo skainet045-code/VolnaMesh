@@ -110,17 +110,19 @@ class ChatViewModel @Inject constructor(
 
     init {
         // The foreground service writes encrypted wire packets to Room first.
-        // The UI consumes the durable queue, not a transient transport flow.
+        // Polling also retries packets whose channel key has not been entered yet.
         viewModelScope.launch {
-            dao.observeIncomingPackets().collect { rows ->
+            while (true) {
+                val rows = dao.getPendingIncomingPackets(INCOMING_BATCH_SIZE)
                 rows.forEach { row ->
                     val packet = runCatching { MeshPacketCodec.decode(row.encodedPacket) }.getOrNull()
                     val ingress = runCatching { MeshTransportId.valueOf(row.ingress) }.getOrNull()
-                    if (packet != null && ingress != null) {
+                    val processed = if (packet != null && ingress != null) {
                         processIncomingPacket(packet, ingress)
-                    }
-                    dao.deleteIncomingPacket(row.packetId)
+                    } else true
+                    if (processed) dao.deleteIncomingPacket(row.packetId)
                 }
+                kotlinx.coroutines.delay(INCOMING_RETRY_INTERVAL_MILLIS)
             }
         }
         viewModelScope.launch {
@@ -567,7 +569,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private suspend fun processIncomingPacket(packet: MeshPacket, ingress: MeshTransportId) {
+    private suspend fun processIncomingPacket(packet: MeshPacket, ingress: MeshTransportId): Boolean {
         val routeLabel = when (ingress) {
             MeshTransportId.BLE -> "Получено через BLE"
             MeshTransportId.WIFI_DIRECT -> "Получено через Wi-Fi Direct"
@@ -575,7 +577,12 @@ class ChatViewModel @Inject constructor(
         }
         if (packet.recipientId !in listOf(MeshPacket.BROADCAST_RECIPIENT, localNodeId) ||
             packet.senderId == localNodeId
-        ) return
+        ) return true
+
+        // Keep encrypted packets queued until the user supplies the channel key.
+        if (packet.payloadType in setOf(MeshPayloadType.TEXT, MeshPayloadType.VOICE_NOTE, MeshPayloadType.CONTROL) &&
+            channelKeys.keyFor(packet.channelId) == null
+        ) return false
 
         when (packet.payloadType) {
             MeshPayloadType.TEXT -> persistIncoming(packet, routeLabel)
@@ -583,6 +590,7 @@ class ChatViewModel @Inject constructor(
             MeshPayloadType.CONTROL -> handleVoiceControl(packet)
             else -> Unit
         }
+        return true
     }
 
     private suspend fun persistIncoming(packet: MeshPacket, routeLabel: String) {
@@ -723,6 +731,8 @@ class ChatViewModel @Inject constructor(
         listOf(first, second).sorted().joinToString(":")
 
     companion object {
+        private const val INCOMING_BATCH_SIZE = 128
+        private const val INCOMING_RETRY_INTERVAL_MILLIS = 5_000L
         private const val NODE_ID_LENGTH = 16
         private const val MAGIC_BYTES = 4
         private const val VOICE_NOTE_SIGNAL_MAGIC = 0x564d4e31 // VMN1
