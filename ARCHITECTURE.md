@@ -107,3 +107,5 @@ Bluetooth Classic RFCOMM пока не реализован в интеграц�
 - Do not use an advertised node ID alone as authorization for private messaging, trusted SOS handling, or key distribution. A future authenticated peer handshake must bind a fresh challenge, node ID, and public-key identity, and verify a signature before marking a peer as trusted.
 - Current SOS beacon expiry is best-effort freshness only. It prevents stale markers from lingering; it does not authenticate the SOS sender or validate the truth of an SOS claim.
 
+
+The signed SOS envelope uses magic `VMS1` / version 1 and is intentionally not backward-compatible with unsigned SOS payloads: receivers reject packets that lack a valid device signature. Existing installations migrate from their previous random node ID to the public-key-derived ID on first access; peers must exchange the new ID. This is a protocol/security migration and requires multi-device upgrade testing before release.
