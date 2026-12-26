@@ -1,6 +1,7 @@
 package com.volnamesh.app.ui.screens.radar
 
 import android.location.Location
+import android.content.Context
 import android.hardware.GeomagneticField
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,6 +22,8 @@ import com.volnamesh.app.domain.mesh.SignedSosEnvelopeCodec
 import com.volnamesh.app.domain.mesh.SosFreshnessPolicy
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.volnamesh.app.service.MeshForegroundService
 import javax.inject.Inject
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +73,7 @@ data class RadarUiState(
 
 @HiltViewModel
 class RadarViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val bleTransport: BleMeshTransport,
     private val transportManager: HybridTransportManager,
     private val compassSensorManager: CompassSensorManager,
@@ -169,7 +173,12 @@ class RadarViewModel @Inject constructor(
     }
 
     fun setBatteryBeaconEnabled(enabled: Boolean) {
-        viewModelScope.launch { settings.setBatteryBeaconEnabled(enabled) }
+        viewModelScope.launch {
+            settings.setBatteryBeaconEnabled(enabled)
+            if (enabled && MeshForegroundService.isRunning) {
+                context.startService(MeshForegroundService.createCheckBatteryIntent(context))
+            }
+        }
     }
 
     fun setGroupMapMode(enabled: Boolean) {
