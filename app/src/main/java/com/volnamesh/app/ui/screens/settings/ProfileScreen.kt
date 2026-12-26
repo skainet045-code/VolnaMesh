@@ -1,9 +1,15 @@
 package com.volnamesh.app.ui.screens.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.volnamesh.app.service.MeshForegroundService
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +76,22 @@ fun ProfileScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val batteryLocationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            ContextCompat.startForegroundService(
+                context,
+                MeshForegroundService.createStartIntent(context, includeBatteryLocation = true)
+            )
+            viewModel.setBatteryBeaconEnabled(true)
+        } else {
+            viewModel.setBatteryBeaconEnabled(false)
+            viewModel.reportError("Для автоматического SOS с координатами разрешите доступ к геопозиции.")
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(viewModel) { viewModel.refreshBatteryOptimizationStatus() }
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -276,7 +298,29 @@ fun ProfileScreen(
             }
             Switch(
                 checked = state.batteryBeaconEnabled,
-                onCheckedChange = viewModel::setBatteryBeaconEnabled
+                onCheckedChange = { enabled ->
+                    if (!enabled) {
+                        viewModel.setBatteryBeaconEnabled(false)
+                        if (MeshForegroundService.isRunning) {
+                            context.startService(MeshForegroundService.createStopBatteryLocationIntent(context))
+                        }
+                    } else {
+                        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        if (fine || coarse) {
+                            ContextCompat.startForegroundService(
+                                context,
+                                MeshForegroundService.createStartIntent(context, includeBatteryLocation = true)
+                            )
+                            viewModel.setBatteryBeaconEnabled(true)
+                        } else {
+                            batteryLocationPermissionLauncher.launch(arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION
+                            ))
+                        }
+                    }
+                }
             )
         }
 
