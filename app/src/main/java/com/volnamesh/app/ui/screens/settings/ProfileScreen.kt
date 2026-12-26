@@ -1,5 +1,6 @@
 package com.volnamesh.app.ui.screens.settings
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -236,6 +237,7 @@ private fun shareInstalledApk(context: Context) {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "application/vnd.android.package-archive"
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newUri(context.contentResolver, "VolnaMesh APK", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "Передать ВолнаMesh"))
