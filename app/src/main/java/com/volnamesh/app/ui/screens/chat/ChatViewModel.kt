@@ -87,7 +87,8 @@ data class ChatUiState(
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,\n    private val dao: ChatMessageDao,
+    @ApplicationContext private val context: Context,
+    private val dao: ChatMessageDao,
     identity: NodeIdentityStore,
     private val channelKeys: ChannelKeyProvider,
     private val encryption: MeshPacketEncryption,
