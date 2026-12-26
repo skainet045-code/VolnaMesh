@@ -230,23 +230,29 @@ class PttAudioPlayer(
                         }
                         is VoiceJitterBuffer.PollResult.Gap -> {
                             if (streamCodecs[streamKey] == VoiceCodecId.OPUS) {
-                                val decoder = synchronized(opusDecoders) { opusDecoders[streamKey] }
-                                if (decoder != null) {
-                                    val firstMissing = buffer.expectedSequence() - result.missingFrames
-                                    repeat(result.missingFrames.coerceAtMost(MAX_PLC_FRAMES_PER_GAP)) { index ->
-                                        val pcm = runCatching { decoder.concealLostFrame() }.getOrNull()
-                                            ?: return@repeat
-                                        val concealed = PlayableFrame(
-                                            senderId = streamKey.senderId,
-                                            sessionId = streamKey.sessionId,
-                                            sequenceNumber = firstMissing + index,
-                                            sampleRateHz = OpusVoiceCodec.SAMPLE_RATE_HZ,
-                                            codec = VoiceCodecId.OPUS,
-                                            sampleCount = pcm.size,
-                                            encodedAudio = ByteArray(0),
-                                            pcm = pcm
-                                        )
-                                        enqueueDecodedFrame(concealed, pcm, now)
+                                if (result.missingFrames > MAX_PLC_FRAMES_PER_GAP) {
+                                    // A long outage is not a short concealment event.
+                                    // Reset predictor state before decoding the next packet.
+                                    synchronized(opusDecoders) { opusDecoders.remove(streamKey) }
+                                } else {
+                                    val decoder = synchronized(opusDecoders) { opusDecoders[streamKey] }
+                                    if (decoder != null) {
+                                        val firstMissing = buffer.expectedSequence() - result.missingFrames
+                                        repeat(result.missingFrames) { index ->
+                                            val pcm = runCatching { decoder.concealLostFrame() }.getOrNull()
+                                                ?: return@repeat
+                                            val concealed = PlayableFrame(
+                                                senderId = streamKey.senderId,
+                                                sessionId = streamKey.sessionId,
+                                                sequenceNumber = firstMissing + index,
+                                                sampleRateHz = OpusVoiceCodec.SAMPLE_RATE_HZ,
+                                                codec = VoiceCodecId.OPUS,
+                                                sampleCount = pcm.size,
+                                                encodedAudio = ByteArray(0),
+                                                pcm = pcm
+                                            )
+                                            enqueueDecodedFrame(concealed, pcm, now)
+                                        }
                                     }
                                 }
                             }
