@@ -10,6 +10,7 @@ import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.transport.ble.BleDiscoveredPeer
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
+import com.volnamesh.app.data.transport.ble.BleRadioMode
 import com.volnamesh.app.data.transport.wifi.WifiDirectTransport
 import com.volnamesh.app.data.transport.wifi.WifiDirectPeer
 import com.volnamesh.app.domain.transport.TransportStatus
@@ -118,7 +119,7 @@ class RadarViewModel @Inject constructor(
             while (true) { mutableState.update { it.copy(bluetoothEnabled = bleTransport.isBluetoothEnabled) }; delay(2_000L) }
         }
         viewModelScope.launch {
-            bleTransport.state.collect { status -> mutableState.update { it.copy(bleTransportStatus = status, bleLongRange = bleTransport.currentRadioMode.name.contains("LONG", ignoreCase = true)) } }
+            bleTransport.state.collect { status -> mutableState.update { it.copy(bleTransportStatus = status, bleLongRange = bleTransport.currentRadioMode == BleRadioMode.TURBO) } }
         }
         viewModelScope.launch { wifiDirectTransport.peers.collect { peers -> mutableState.update { it.copy(wifiPeers = peers) } } }
         viewModelScope.launch { wifiDirectTransport.p2pEnabled.collect { enabled -> mutableState.update { it.copy(wifiP2pEnabled = enabled) } } }
