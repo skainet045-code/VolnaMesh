@@ -357,7 +357,7 @@ class ChatViewModel @Inject constructor(
             val key = channelKeys.keyFor(packet.channelId) ?: return
             val clear = encryption.open(packet, key)
             ChatTextCodec.decode(clear)
-            dao.insert(packet.toEntity())
+            dao.insert(packet.toEntity(routeLabel))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
