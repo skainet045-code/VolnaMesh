@@ -66,7 +66,7 @@ class GroupLocationTracker @Inject constructor(
 
     @Synchronized
     fun start(channelId: Int) {
-        require(channelId in 1..99)
+        require(channelId in 2..99) { "Групповая геопозиция доступна только в закрытых каналах 02–99." }
         check(hasLocationPermission()) {
             "Для группового трекинга разрешите доступ к геопозиции."
         }
