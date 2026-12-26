@@ -67,7 +67,7 @@ data class ChatUiState(
     val sending: Boolean = false,
     val recordingVoiceNote: Boolean = false,
     val droppedAudioFrames: Long = 0L,
-    val incomingVoiceNoteErrors: Long = 0L,
+    val incomingPacketErrors: Long = 0L,
     val playingVoiceNoteSessionKey: String? = null
 )
 
@@ -343,7 +343,12 @@ class ChatViewModel @Inject constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Invalid ciphertext or an unavailable local key must not terminate packet collection.
+            // Keep packet collection alive while exposing rejected input to the operator.
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                incomingPacketErrors = current.incomingPacketErrors + 1,
+                error = "Входящее сообщение не прошло проверку и не было сохранено"
+            )
         }
     }
 
