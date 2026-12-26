@@ -19,9 +19,8 @@ object HybridTransportPolicy {
         mqttConnected: Boolean,
         localMeshConnected: Boolean
     ): NetworkMode =
-        if (mqttConnected && localMeshConnected) {
-            NetworkMode.ONLINE_HYBRID
-        } else {
-            NetworkMode.OFFLINE_MESH
-        }
+        // MQTT is an Internet Mesh transport in its own right. Requiring a
+        // simultaneously connected BLE/Wi-Fi peer incorrectly marked a healthy
+        // 4G+ broker session as offline when no nearby peer was present.
+        if (mqttConnected) NetworkMode.ONLINE_HYBRID else NetworkMode.OFFLINE_MESH
 }
