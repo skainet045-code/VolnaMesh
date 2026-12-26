@@ -11,9 +11,11 @@ import java.util.zip.CRC32
  * Compact GATT frame for a PacketFragment.
  *
  * The on-air transfer token is a 32-bit projection of the PacketFragment UUID.
- * At most 24 transfers are concurrently reassembled, so token collisions are
- * rejected by the reassembler's size/count/CRC checks and expire with transfer state.
- * Short frames remain possible at the default ATT MTU 23.
+ * Reassembly is isolated per connected peer, preventing token collisions between
+ * different devices from mixing their fragments. A same-peer 32-bit collision is
+ * still theoretically possible; end-to-end MeshPacket validation/authentication
+ * must reject any resulting corrupted packet. Short frames remain possible at
+ * the default ATT MTU 23.
  */
 object BlePacketFragmentCodec {
     private const val MAGIC = 0x56 // "V"
