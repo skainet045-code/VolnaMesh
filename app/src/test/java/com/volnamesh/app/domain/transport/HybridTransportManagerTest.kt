@@ -80,6 +80,36 @@ class HybridTransportManagerTest {
     }
 
     @Test
+    fun failedLocalSendCanBeRetriedWithoutAllowingOrdinaryDuplicateSend() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE).apply { sendResult = false }
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT).apply { sendResult = false }
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT).apply { sendResult = false }
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(),
+            internetValidated = MutableStateFlow(false),
+            batteryStatus = MutableStateFlow(BatteryStatus(90, false)),
+            bridgeEnabledByDefault = false
+        )
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        waitUntil { ble.state.value == TransportStatus.CONNECTED && wifi.state.value == TransportStatus.CONNECTED }
+
+        val original = packet()
+        assertFalse(manager.send(original))
+        assertFalse(manager.send(original))
+
+        ble.sendResult = true
+        wifi.sendResult = true
+        assertTrue(manager.send(original, retryPreviouslyAcceptedPacket = true))
+        assertEquals(2, ble.sentPackets.size)
+        assertEquals(2, wifi.sentPackets.size)
+        assertEquals(original.packetId, MeshPacketCodec.decode(ble.sentPackets.last()).packetId)
+        assertEquals(original.ttl - 1, MeshPacketCodec.decode(ble.sentPackets.last()).ttl)
+
+        manager.stop()
+    }
+
+    @Test
     fun duplicatePacketFromBleAndMqttIsRelayedOnlyOnce() = runBlocking {
         val ble = FakeTransport(MeshTransportId.BLE)
         val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
@@ -156,6 +186,7 @@ class HybridTransportManagerTest {
         private val mutableIncoming = MutableSharedFlow<ByteArray>(extraBufferCapacity = 16)
         override val incomingPackets: Flow<ByteArray> = mutableIncoming
         val sentPackets = mutableListOf<ByteArray>()
+        var sendResult: Boolean = true
         var configuredTopics: Map<Int, String> = emptyMap()
 
         override fun configureChannelTopics(topicsByChannelId: Map<Int, String>) {
@@ -172,7 +203,7 @@ class HybridTransportManagerTest {
 
         override suspend fun send(encodedPacket: ByteArray): Boolean {
             sentPackets += encodedPacket.copyOf()
-            return true
+            return sendResult
         }
 
         suspend fun emit(packet: MeshPacket) {
