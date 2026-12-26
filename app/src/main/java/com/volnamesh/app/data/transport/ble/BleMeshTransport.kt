@@ -679,6 +679,9 @@ class BleMeshTransport(
             // A callback can run before connectGatt() returns. A synchronous
             // disconnect invalidates the attempt before this handle is registered.
             if (!running || !connectionAttempts.isCurrent(device.address, attemptId)) {
+                if (connectionAttempts.finish(device.address, attemptId)) {
+                    connectingAddresses.remove(device.address)
+                }
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
                 return
