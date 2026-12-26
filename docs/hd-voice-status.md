@@ -67,3 +67,9 @@ Quality reports are represented in the encrypted CONTROL codec but are not yet g
 - Receiver reports are emitted after a bounded window of 25 received Opus frames; no periodic RTT probe has been implemented.
 - Broadcast PTT remains ADPCM; this feedback path applies only to negotiated private Opus sessions.
 - Unit tests have been added for telemetry and remote adaptation. GitHub Actions validation is pending; physical two-device and poor-network tests remain required.
+
+## Receiver feedback adaptation hardening
+
+Receiver reports now feed sequence-gap loss, smoothed arrival jitter, PLC frame count and decode errors into the sender's adaptive controller. A severe report (loss >= 8%, jitter >= 80 ms, at least two PLC frames, or any decode error) forces the resilient 16 kbps profile. Moderate loss/jitter/PLC selects balanced 24 kbps. FEC remains enabled for all Opus profiles.
+
+After a remote congestion downgrade, the sender holds the selected profile for 50 subsequent 20 ms frames (about one second) before local stable windows can upgrade it. This prevents a few locally fast sends from immediately undoing evidence that the receiver is struggling. These thresholds are conservative heuristics, not a guarantee of speech intelligibility.
