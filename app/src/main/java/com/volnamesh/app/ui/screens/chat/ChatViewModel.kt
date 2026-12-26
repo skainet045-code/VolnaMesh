@@ -3,6 +3,8 @@ package com.volnamesh.app.ui.screens.chat
 import android.Manifest
 import android.content.Context
 import android.net.Uri
+import android.content.ContentValues
+import android.provider.MediaStore
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
@@ -510,6 +512,48 @@ class ChatViewModel @Inject constructor(
                 mutableState.value = mutableState.value.copy(error = exception.message ?: "Не удалось отправить фото")
             } finally {
                 mutableState.value = mutableState.value.copy(sending = false)
+            }
+        }
+    }
+
+    fun saveImageToGallery(message: ChatMessageUi) {
+        val bytes = message.imageBytes ?: return
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, "VolnaMesh-${message.packetId}.webp")
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/webp")
+                        if (android.os.Build.VERSION.SDK_INT >= 29) {
+                            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/VolnaMesh")
+                            put(MediaStore.Images.Media.IS_PENDING, 1)
+                        }
+                    }
+                    val uri = context.contentResolver.insert(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        values
+                    ) ?: error("Не удалось создать файл в галерее")
+                    try {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            output.write(bytes)
+                            output.flush()
+                        } ?: error("Не удалось записать фото в галерею")
+                        if (android.os.Build.VERSION.SDK_INT >= 29) {
+                            val completed = ContentValues().apply {
+                                put(MediaStore.Images.Media.IS_PENDING, 0)
+                            }
+                            context.contentResolver.update(uri, completed, null, null)
+                        }
+                    } catch (exception: Exception) {
+                        context.contentResolver.delete(uri, null, null)
+                        throw exception
+                    }
+                }
+                mutableState.value = mutableState.value.copy(error = null)
+            } catch (exception: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    error = exception.message ?: "Не удалось сохранить фото"
+                )
             }
         }
     }
