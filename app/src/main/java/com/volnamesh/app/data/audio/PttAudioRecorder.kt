@@ -30,6 +30,7 @@ import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.service.MeshForegroundService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +52,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.log10
 import kotlin.math.sqrt
 import javax.crypto.SecretKey
-import java.io.ByteArrayOutputStream
 
 data class SentVoiceNotePacket(val packet: MeshPacket, val sessionId: Long)
 
@@ -114,7 +114,6 @@ class PttAudioRecorder(
     private var captureJob: Job? = null
     private var sendJob: Job? = null
     private var frameChannel: Channel<ShortArray>? = null
-    @Volatile private var activeVoiceNotePcm: ByteArrayOutputStream? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var echoCanceler: AcousticEchoCanceler? = null
     private var automaticGainControl: AutomaticGainControl? = null
@@ -258,8 +257,10 @@ class PttAudioRecorder(
             val sessionId = activeSessionId
             val startedAtElapsed = SystemClock.elapsedRealtime()
             val startedAtEpoch = System.currentTimeMillis()
+            // Voice notes are buffered in memory until capture is fully stopped.
+            // MAX_FRAMES_PER_NOTE bounds this queue; PTT remains a small live queue.
             val queue = Channel<ShortArray>(
-                capacity = SEND_QUEUE_CAPACITY,
+                capacity = if (mode == CaptureMode.VOICE_NOTE) Channel.UNLIMITED else SEND_QUEUE_CAPACITY,
                 onBufferOverflow = if (mode == CaptureMode.VOICE_NOTE) {
                     BufferOverflow.SUSPEND
                 } else {
@@ -267,8 +268,8 @@ class PttAudioRecorder(
                 },
                 onUndeliveredElement = { mutableDroppedFrameCount.update { count -> count + 1L } }
             )
+            val captureCompleted = CompletableDeferred<Unit>()
             frameChannel = queue
-            activeVoiceNotePcm = if (mode == CaptureMode.VOICE_NOTE) ByteArrayOutputStream() else null
 
             sendJob = scope.launch(dispatcher) {
                 val opusEncoder = if (useHdOpus) OpusVoiceCodec.createEncoder() else null
@@ -280,6 +281,10 @@ class PttAudioRecorder(
                 var sentFrames = 0
                 try {
                     if (mode == CaptureMode.VOICE_NOTE) {
+                        // Do not announce or transmit a note until the user releases PTT
+                        // and the complete recording has been captured successfully.
+                        captureCompleted.await()
+                        if (mutableCaptureError.value != null) return@launch
                         val started = VoiceNoteSignal.Started(sessionId, sampleRateHz, startedAtEpoch)
                         sendVoiceNoteSignal(started, key, channelId)
                         startDelivered = true
@@ -426,15 +431,8 @@ class PttAudioRecorder(
                         mutableLevel.value = rms
                         mutableLevelDb.value = if (rms <= 0f) MIN_LEVEL_DB else
                             (20f * log10(rms)).coerceAtLeast(MIN_LEVEL_DB)
-                        if (mode == CaptureMode.VOICE_NOTE) {
-                            val pcmBytes = ByteArray(frame.size * 2)
-                            frame.forEachIndexed { index, sample ->
-                                val value = sample.toInt()
-                                pcmBytes[index * 2] = (value and 0xFF).toByte()
-                                pcmBytes[index * 2 + 1] = (value shr 8).toByte()
-                            }
-                            activeVoiceNotePcm?.write(pcmBytes)
-                        }
+                        // For voice notes this frame remains buffered until capture completes;
+                        // the sender coroutine starts consuming only after captureCompleted.
                         queue.send(frame.copyOf())
                         capturedFrames++
                     }
@@ -446,12 +444,13 @@ class PttAudioRecorder(
                     mutableRecording.value = false
                 } finally {
                     if (mode == CaptureMode.VOICE_NOTE && mutableCaptureError.value == null) {
-                        val pcmBytes = activeVoiceNotePcm?.size() ?: 0
-                        if (pcmBytes < sampleRateHz) {
+                        val capturedPcmBytes = capturedFrames.toLong() * frameSamples * 2L
+                        if (capturedPcmBytes < sampleRateHz.toLong()) {
                             mutableCaptureError.value = "Голосовое сообщение должно длиться не менее 0,5 секунды"
                         }
                     }
                     queue.close()
+                    captureCompleted.complete(Unit)
                     releaseAudioEffects()
                     if (activeRecorder === recorder) activeRecorder = null
                     runCatching {
@@ -506,7 +505,6 @@ class PttAudioRecorder(
         }
         sendJob = null
         frameChannel = null
-        activeVoiceNotePcm = null
         activeMode = null
         mutableLevel.value = 0f
         mutableLevelDb.value = MIN_LEVEL_DB
