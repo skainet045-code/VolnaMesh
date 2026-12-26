@@ -158,6 +158,8 @@ fun RadarScreen(
                 wifiGroupFormed = radar.wifiGroupFormed,
                 wifiConnected = radar.wifiTransportStatus == com.volnamesh.app.domain.transport.TransportStatus.CONNECTED,
                 wifiPeerCount = radar.wifiConnectedCount,
+                mqttStatus = radar.mqttTransportStatus,
+                mqttError = radar.mqttDiagnosticMessage,
                 onEnableBluetooth = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                 onEnableWifi = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
                 onDiscoverWifi = {
@@ -497,6 +499,7 @@ private fun ScaleMark(label: String, tint: androidx.compose.ui.graphics.Color) {
 private fun RadioStatusCard(
     bluetoothEnabled: Boolean, bleActive: Boolean, longRange: Boolean,
     wifiEnabled: Boolean, wifiGroupFormed: Boolean, wifiConnected: Boolean, wifiPeerCount: Int,
+    mqttStatus: com.volnamesh.app.domain.transport.TransportStatus, mqttError: String?,
     onEnableBluetooth: () -> Unit, onEnableWifi: () -> Unit, onDiscoverWifi: () -> Unit
 ) {
     TacticalPanel {
@@ -517,6 +520,22 @@ private fun RadioStatusCard(
             }
             if (!wifiEnabled) OutlinedButton(onClick = onEnableWifi, modifier = Modifier.fillMaxWidth()) { Text("Включить Wi-Fi") }
             OutlinedButton(onClick = onDiscoverWifi, modifier = Modifier.fillMaxWidth()) { Text("Найти по Wi-Fi Direct") }
+            HorizontalDivider(color = VolnaColors.TextSecondary.copy(alpha = 0.25f))
+            Text("Интернет-мост MQTT", style = MaterialTheme.typography.titleSmall)
+            Text(
+                when (mqttStatus) {
+                    com.volnamesh.app.domain.transport.TransportStatus.CONNECTED -> "Подключён к брокеру"
+                    com.volnamesh.app.domain.transport.TransportStatus.CONNECTING -> "Подключение к брокерам…"
+                    com.volnamesh.app.domain.transport.TransportStatus.DEGRADED -> "Нет соединения • повторяем попытки"
+                    com.volnamesh.app.domain.transport.TransportStatus.FAILED -> "Ошибка подключения"
+                    com.volnamesh.app.domain.transport.TransportStatus.STOPPED -> "Отключён настройкой или режимом энергосбережения"
+                },
+                color = if (mqttStatus == com.volnamesh.app.domain.transport.TransportStatus.CONNECTED) VolnaColors.RadarEmerald else VolnaColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            mqttError?.let {
+                Text("Причина: $it", color = VolnaColors.AlertCrimson, style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
