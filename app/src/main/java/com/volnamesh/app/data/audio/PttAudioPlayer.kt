@@ -11,7 +11,10 @@ import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.domain.audio.QueuedSpeakerFrame
 import com.volnamesh.app.domain.audio.SpeakerQueue
 import com.volnamesh.app.domain.audio.VoiceCodec
+import com.volnamesh.app.domain.audio.OpusVoiceCodec
+import com.volnamesh.app.domain.audio.VoiceCodecId
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.audio.VoiceFrameV3Codec
 import com.volnamesh.app.domain.audio.VoiceFrameDeduplicator
 import com.volnamesh.app.domain.audio.VoiceNoteAssemblySnapshot
 import com.volnamesh.app.domain.audio.VoiceNoteReceiver
@@ -61,6 +64,8 @@ class PttAudioPlayer(
         maxSpeakers = MAX_SPEAKERS
     )
     private val frameDeduplicator = VoiceFrameDeduplicator(MAX_SEEN_FRAME_IDENTITIES)
+    // Opus decoder state is scoped to a sender/session pair.
+    private val opusDecoders = ConcurrentHashMap<VoiceStreamKey, OpusVoiceCodec.Decoder>()
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
     private val lastFrameAt = ConcurrentHashMap<String, Long>()
     private val voiceNoteRequests = Channel<VoiceNotePlaybackRequest>(capacity = 1)
@@ -111,18 +116,16 @@ class PttAudioPlayer(
                     return@collect
                 }
 
-                val decoded = runCatching { VoiceFrameCodec.decode(plaintext) }.getOrNull()
-                    ?: return@collect
-                if (!frameDeduplicator.accept(packet.senderId, decoded.sessionId, decoded.sequenceNumber)) return@collect
+                val playable = decodePttFrame(packet.senderId, plaintext) ?: return@collect
+                if (!frameDeduplicator.accept(
+                        packet.senderId,
+                        playable.sessionId,
+                        playable.sequenceNumber
+                    )
+                ) return@collect
 
-                val pcm = runCatching { VoiceCodec.decode(decoded.encodedAudio) }.getOrNull()
-                    ?: return@collect
-                if (pcm.size != decoded.sampleCount) return@collect
                 val queueWasEmpty = speakerQueue.queuedFrameCount(packet.senderId) == 0
-                val accepted = speakerQueue.offer(
-                    packet.senderId,
-                    PlayableFrame(decoded.sessionId, decoded.sequenceNumber, decoded.sampleRateHz, pcm)
-                )
+                val accepted = speakerQueue.offer(packet.senderId, playable)
                 if (accepted) {
                     val now = SystemClock.elapsedRealtime()
                     if (queueWasEmpty) firstFrameAt[packet.senderId] = now
@@ -138,6 +141,37 @@ class PttAudioPlayer(
      * Live PTT always has priority: a newly queued speaker interrupts archive playback
      * at the next audio-frame boundary.
      */
+    private fun decodePttFrame(senderId: String, plaintext: ByteArray): PlayableFrame? {
+        // Explicit magic keeps V3 decoding separate from legacy V2 frames.
+        if (plaintext.size >= 4 &&
+            plaintext[0] == 0x56.toByte() &&
+            plaintext[1] == 0x4d.toByte() &&
+            plaintext[2] == 0x56.toByte() &&
+            plaintext[3] == 0x33.toByte()
+        ) {
+            val frame = runCatching { VoiceFrameV3Codec.decode(plaintext) }.getOrNull()
+                ?: return null
+            val pcm = when (frame.codec) {
+                VoiceCodecId.IMA_ADPCM ->
+                    runCatching { VoiceCodec.decode(frame.encodedAudio) }.getOrNull()
+                VoiceCodecId.OPUS -> {
+                    val key = VoiceStreamKey(senderId, frame.sessionId)
+                    val decoder = opusDecoders.getOrPut(key) { OpusVoiceCodec.createDecoder() }
+                    runCatching { decoder.decode(frame.encodedAudio) }.getOrNull()
+                }
+            } ?: return null
+            if (pcm.size != frame.sampleCount) return null
+            return PlayableFrame(frame.sessionId, frame.sequenceNumber, frame.sampleRateHz, pcm)
+        }
+
+        val legacy = runCatching { VoiceFrameCodec.decode(plaintext) }.getOrNull()
+            ?: return null
+        val pcm = runCatching { VoiceCodec.decode(legacy.encodedAudio) }.getOrNull()
+            ?: return null
+        if (pcm.size != legacy.sampleCount) return null
+        return PlayableFrame(legacy.sessionId, legacy.sequenceNumber, legacy.sampleRateHz, pcm)
+    }
+
     suspend fun playVoiceNote(snapshot: VoiceNoteAssemblySnapshot): Boolean {
         val plan = VoiceNotePlaybackPlanner.create(snapshot) ?: return false
         val result = CompletableDeferred<Boolean>()
@@ -167,6 +201,7 @@ class PttAudioPlayer(
         playbackJob = null
         speakerQueue.clear()
         frameDeduplicator.clear()
+        opusDecoders.clear()
         firstFrameAt.clear()
         lastFrameAt.clear()
         mutableActiveSpeaker.value = null
@@ -364,6 +399,8 @@ class PttAudioPlayer(
         val plan: com.volnamesh.app.domain.audio.VoiceNotePlaybackPlan,
         val result: CompletableDeferred<Boolean>
     )
+
+    private data class VoiceStreamKey(val senderId: String, val sessionId: Long)
 
     private data class PlayableFrame(
         val sessionId: Long,
