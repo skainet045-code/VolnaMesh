@@ -74,9 +74,9 @@ class VoiceNoteProtocolTest {
         assembler.acceptSignal("peer", 1, VoiceNoteSignal.Finished(5, 1, 200), 1)
         val result = assembler.acceptFrame("peer", 1, frame(5, 1), 2)!!
         assertTrue(result.frames.isEmpty())
-        assertThrows(IllegalArgumentException::class.java) {
-            assembler.acceptFrame("peer", 1, frame(5, 900), 3)
-        }
+        val beyondLimit = assembler.acceptFrame("peer", 1, frame(5, 900), 3)!!
+        assertEquals(0, beyondLimit.frames.size)
+        assertFalse(beyondLimit.isComplete)
     }
 
     private fun frame(session: Long, sequence: Long) = VoiceFrame(
