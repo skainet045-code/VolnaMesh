@@ -9,6 +9,7 @@ import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.chat.ChatMessageEntity
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.audio.VoiceNoteArchiveRestorer
 import com.volnamesh.app.domain.audio.VoiceNoteSignal
 import com.volnamesh.app.domain.audio.VoiceNoteSignalCodec
 import com.volnamesh.app.domain.mesh.MeshPacket
@@ -42,12 +43,21 @@ data class ChatMessageUi(
     val routeLabel: String
 )
 
+data class VoiceNoteUi(
+    val sessionKey: String,
+    val senderId: String,
+    val timestampEpochMillis: Long,
+    val durationMillis: Long,
+    val frameCount: Int
+)
+
 data class ChatUiState(
     val tab: ChatTab = ChatTab.CHANNEL,
     val channelId: Int = 1,
     val selectedPeerId: String? = null,
     val peerIdDraft: String = "",
     val messages: List<ChatMessageUi> = emptyList(),
+    val voiceNotes: List<VoiceNoteUi> = emptyList(),
     val conversations: List<String> = emptyList(),
     val draft: String = "",
     val localNodeId: String = "",
@@ -70,6 +80,8 @@ class ChatViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
     val uiState: StateFlow<ChatUiState> = mutableState.asStateFlow()
     private var messageObservationJob: Job? = null
+    private var voiceNoteObservationJob: Job? = null
+    private val voiceNoteArchiveRestorer = VoiceNoteArchiveRestorer()
     private val sendMutex = Mutex()
 
     init {
@@ -105,14 +117,14 @@ class ChatViewModel @Inject constructor(
     }
 
     fun selectTab(tab: ChatTab) {
-        mutableState.value = mutableState.value.copy(tab = tab, messages = emptyList())
+        mutableState.value = mutableState.value.copy(tab = tab, messages = emptyList(), voiceNotes = emptyList())
         observeSelectedMessages()
     }
 
     fun selectChannel(channelId: Int) {
         require(channelId in 1..99)
         mutableState.value = mutableState.value.copy(
-            channelId = channelId, tab = ChatTab.CHANNEL, selectedPeerId = null, messages = emptyList()
+            channelId = channelId, tab = ChatTab.CHANNEL, selectedPeerId = null, messages = emptyList(), voiceNotes = emptyList()
         )
         observeSelectedMessages()
     }
@@ -137,6 +149,7 @@ class ChatViewModel @Inject constructor(
             selectedPeerId = normalizedPeerId,
             peerIdDraft = normalizedPeerId,
             messages = emptyList(),
+            voiceNotes = emptyList(),
             error = null
         )
         observeSelectedMessages()
@@ -217,6 +230,9 @@ class ChatViewModel @Inject constructor(
     private fun observeSelectedMessages() {
         val state = mutableState.value
         messageObservationJob?.cancel()
+        voiceNoteObservationJob?.cancel()
+        if (state.tab == ChatTab.CHANNEL) observeVoiceNotes(state.channelId)
+        else mutableState.value = mutableState.value.copy(voiceNotes = emptyList())
         messageObservationJob = viewModelScope.launch {
             val source = if (state.tab == ChatTab.CHANNEL) {
                 dao.observeChannel(state.channelId)
@@ -229,6 +245,41 @@ class ChatViewModel @Inject constructor(
                 if (latest.tab == state.tab && latest.channelId == state.channelId &&
                     latest.selectedPeerId == state.selectedPeerId
                 ) mutableState.value = latest.copy(messages = rows.mapNotNull(::toUi))
+            }
+        }
+    }
+
+    /** Restores only complete voice-note sessions from encrypted Room packets. */
+    private fun observeVoiceNotes(channelId: Int) {
+        voiceNoteObservationJob = viewModelScope.launch {
+            dao.observeVoiceNoteSessionKeys(channelId).collect { sessionKeys ->
+                val restored = sessionKeys.mapNotNull { sessionKey ->
+                    try {
+                        val rows = dao.getVoiceNotePackets(sessionKey)
+                        if (rows.isEmpty()) return@mapNotNull null
+                        val senderId = rows.first().senderId
+                        val payloads = rows.mapNotNull { row ->
+                            runCatching {
+                                val packet = MeshPacketCodec.decode(row.encodedPacket)
+                                require(packet.channelId == channelId && packet.senderId == senderId)
+                                val key = channelKeys.keyFor(packet.channelId) ?: return@runCatching null
+                                encryption.open(packet, key)
+                            }.getOrNull()
+                        }
+                        val snapshot = voiceNoteArchiveRestorer.restore(senderId, channelId, payloads, System.currentTimeMillis())
+                            ?: return@mapNotNull null
+                        VoiceNoteUi(sessionKey, senderId, rows.minOf { it.timestampEpochMillis },
+                            snapshot.durationMillis ?: return@mapNotNull null, snapshot.frames.size)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                val latest = mutableState.value
+                if (latest.tab == ChatTab.CHANNEL && latest.channelId == channelId) {
+                    mutableState.value = latest.copy(voiceNotes = restored)
+                }
             }
         }
     }
