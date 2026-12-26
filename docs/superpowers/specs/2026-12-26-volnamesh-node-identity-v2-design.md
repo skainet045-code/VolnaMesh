@@ -1,8 +1,8 @@
 # VolnaMesh Node Identity v2 — Design
 
-Status: proposed protocol migration; not yet implemented.
+Status: experimental migration groundwork is partially implemented; production packet routing remains on MeshPacket v1 with 64-bit hexadecimal node IDs.
 Branch: `stage-5a-ptt-radar-ui`.
-Current wire protocol remains MeshPacket v1 with 64-bit hexadecimal node IDs.
+The isolated v2 codecs and BLE mutual-authentication handshake are present in the branch, but MeshPacket v2 is not enabled for production routing.
 
 ## Goals
 
@@ -158,4 +158,4 @@ The v1 legacy ID is the same 8-byte prefix, preserving the current derivation an
 - Outbound packet fragments are sent only to authenticated client-side peers. The GATT server rejects inbound packet fragments until that address has completed the responder-side proof check. Authenticated peer counts exclude unauthenticated/legacy GATT links.
 - A peer without the identity characteristic may still establish a legacy GATT connection, but packet exchange is deliberately disabled for that link; there is no silent unauthenticated fallback.
 - The domain state machine tests cover role-bound mutual proof, nonce/transcript binding, spoofed IDs, timeout, and replay/duplicate proof rejection. GitHub Actions must still pass for the integrated Android transport code.
-- Physical two-device validation remains outstanding. This integration is not yet proven across OEM Bluetooth stacks or real radio conditions. Identity-control writes now use a bounded VMF2 fragment envelope (11-byte header, transfer ID, ordered fragment index/count, total length, CRC32) so each write fits the negotiated ATT MTU, including the 23-byte minimum. The client sends one acknowledged fragment at a time; the server reassembles per peer with a 512-byte cap, 64-fragment cap, duplicate checks, CRC validation, and monotonic timeout cleanup. Server identity reads use Android's offset-aware GATT read-response API with the complete characteristic value and requested offset, allowing the Android GATT stack to perform Read Blob responses according to the negotiated ATT MTU. Long-read interoperability still requires device testing. Physical two-device validation remains outstanding, so do not claim device-level verification.
+- Physical two-device validation remains outstanding. This integration is not yet proven across OEM Bluetooth stacks or real radio conditions. Identity-control writes now use a bounded `VI`-magic fragment envelope (11-byte header, transfer ID, ordered fragment index/count, total length, CRC32) so each write fits the negotiated ATT MTU, including the 23-byte minimum. The client sends one acknowledged fragment at a time; the server reassembles per peer with a 512-byte cap, 64-fragment cap, duplicate checks, CRC validation, and monotonic timeout cleanup. Server identity reads use Android's offset-aware GATT read-response API with the complete characteristic value and requested offset, allowing the Android GATT stack to perform Read Blob responses according to the negotiated ATT MTU. Long-read interoperability still requires device testing. Physical two-device validation remains outstanding, so do not claim device-level verification.
