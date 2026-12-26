@@ -29,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
@@ -99,7 +100,8 @@ fun RadioScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .clipToBounds()
+            .padding(start = 18.dp, top = 14.dp, end = 18.dp, bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row(
@@ -248,7 +250,7 @@ fun RadioScreen(
             )
             Box(
                 modifier = Modifier
-                    .size(252.dp)
+                    .size(220.dp)
                     .graphicsLayer { scaleX = scale; scaleY = scale }
                     .pointerInput(state.channelId) {
                         detectTapGestures(
@@ -320,7 +322,7 @@ fun RadioScreen(
                 }
                 Box(
                     modifier = Modifier
-                        .size(190.dp)
+                        .size(166.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
