@@ -2,6 +2,7 @@ package com.volnamesh.app.domain.transport
 
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
+import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.core.power.BatteryStatus
 import com.volnamesh.app.core.power.EffectivePowerProfile
@@ -250,6 +251,11 @@ class HybridTransportManager(
     /** Routes a locally originated packet through every currently connected transport. */
     suspend fun send(packet: MeshPacket): Boolean {
         if (!started) return false
+        // Survival permits only locally originated SOS; incoming packets are still received
+        // and relayed by routeIncoming so the rest of the mesh remains useful.
+        if (mutableEffectivePowerProfile.value.effective == PowerProfile.SURVIVAL &&
+            packet.payloadType != MeshPayloadType.SOS
+        ) return false
         val decision = try {
             router.accept(
                 packet = packet,
