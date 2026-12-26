@@ -26,7 +26,7 @@ class MeshRouter(
         availableTransports: Set<MeshTransportId>,
         bridgeEnabled: Boolean
     ): MeshRoutingDecision? {
-        if (!deduplicator.markIfNew(packet.packetId)) return null
+        if (!deduplicator.markIfNew(packet)) return null
 
         val forwarded = packet.forwarded()
         val targets = if (forwarded == null) {
