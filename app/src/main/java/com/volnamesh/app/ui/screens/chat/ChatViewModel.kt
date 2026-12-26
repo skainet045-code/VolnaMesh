@@ -790,7 +790,7 @@ class ChatViewModel @Inject constructor(
                             ?: error("Пока нет определённого языка собеседника. Дождись входящего сообщения на нужном языке.")
                         withContext(Dispatchers.IO) {
                             translator.translate(message, targetLanguage)
-                        } ?: message
+                        } ?: error("Не удалось определить язык исходящего текста для перевода.")
                     } else message
                     val packet = encryption.seal(
                         plaintext = ChatTextCodec.encode(outgoingText),
