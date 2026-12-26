@@ -47,4 +47,42 @@ class AdaptiveVoiceControllerTest {
         controller.observe(20, 0)
         assertEquals(AdaptiveVoiceController.Profile.RESILIENT, controller.currentProfile())
     }
+    @Test
+    fun remoteLossAndPlcHoldResilientProfileBeforeUpgrade() {
+        val controller = AdaptiveVoiceController(stableWindowsToUpgrade = 2)
+        assertEquals(
+            AdaptiveVoiceController.Profile.RESILIENT,
+            controller.observeRemoteQuality(
+                lossPercent = 12,
+                jitterMillis = 90,
+                plcFrames = 2,
+                decodeErrors = 0
+            )
+        )
+        repeat(49) {
+            controller.observe(20, 0)
+        }
+        assertEquals(AdaptiveVoiceController.Profile.RESILIENT, controller.currentProfile())
+        controller.observe(20, 0)
+        assertEquals(AdaptiveVoiceController.Profile.RESILIENT, controller.currentProfile())
+        controller.observe(20, 0)
+        assertEquals(AdaptiveVoiceController.Profile.RESILIENT, controller.currentProfile())
+        controller.observe(20, 0)
+        assertEquals(AdaptiveVoiceController.Profile.BALANCED, controller.currentProfile())
+    }
+
+    @Test
+    fun decoderErrorsForceResilientProfile() {
+        val controller = AdaptiveVoiceController()
+        assertEquals(
+            AdaptiveVoiceController.Profile.RESILIENT,
+            controller.observeRemoteQuality(
+                lossPercent = 0,
+                jitterMillis = 0,
+                plcFrames = 0,
+                decodeErrors = 1
+            )
+        )
+    }
+
 }
