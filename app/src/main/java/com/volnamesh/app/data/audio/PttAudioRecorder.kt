@@ -108,6 +108,8 @@ class PttAudioRecorder(
     private var automaticGainControl: AutomaticGainControl? = null
     private var sequenceNumber = 0L
     private var activeSessionId = 0L
+    @Volatile private var activeAdaptiveVoiceController: AdaptiveVoiceController? = null
+    @Volatile private var activeAdaptiveSessionId = 0L
 
     init {
         require(nodeId.matches(Regex("[a-fA-F0-9]{16}"))) {
@@ -126,6 +128,17 @@ class PttAudioRecorder(
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
             ) > 0
+
+    fun applyRemoteVoiceQuality(
+        sessionId: Long,
+        lossPercent: Int,
+        jitterMillis: Int
+    ): Boolean {
+        if (sessionId == 0L || activeAdaptiveSessionId != sessionId) return false
+        val controller = activeAdaptiveVoiceController ?: return false
+        controller.observeRemoteQuality(lossPercent, jitterMillis)
+        return true
+    }
 
     suspend fun startPushToTalk(channelId: Int): Boolean =
         startCapture(channelId, CaptureMode.PUSH_TO_TALK)
@@ -242,6 +255,8 @@ class PttAudioRecorder(
             sendJob = scope.launch(dispatcher) {
                 val opusEncoder = if (useHdOpus) OpusVoiceCodec.createEncoder() else null
                 val adaptiveVoice = if (useHdOpus) AdaptiveVoiceController() else null
+                activeAdaptiveVoiceController = adaptiveVoice
+                activeAdaptiveSessionId = if (useHdOpus) sessionId else 0L
                 var lastObservedDroppedFrames = mutableDroppedFrameCount.value
                 var startDelivered = false
                 var sentFrames = 0
@@ -260,6 +275,9 @@ class PttAudioRecorder(
                             MeshPayloadType.PTT_AUDIO
                         } else {
                             MeshPayloadType.VOICE_NOTE
+                        }
+                        if (useHdOpus) {
+                            checkNotNull(opusEncoder).configure(checkNotNull(adaptiveVoice).currentProfile())
                         }
                         val plaintext = if (useHdOpus) {
                             val encodedAudio = checkNotNull(opusEncoder).encode(samples)
@@ -344,6 +362,9 @@ class PttAudioRecorder(
                             }
                         }
                     }
+                } finally {
+                    activeAdaptiveVoiceController = null
+                    activeAdaptiveSessionId = 0L
                 }
             }
 
