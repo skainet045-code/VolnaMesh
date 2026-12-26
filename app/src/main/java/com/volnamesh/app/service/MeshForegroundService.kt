@@ -312,7 +312,7 @@ class MeshForegroundService : Service() {
                 key = key,
                 senderId = identityStore.getOrCreateNodeId(),
                 channelId = channelId,
-                payloadType = MeshPayloadType.TEXT
+                payloadType = MeshPayloadType.SOS_BEACON_TEXT
             )
             accepted = runCatching { transportManager.send(textPacket) }.getOrDefault(false) || accepted
         }
