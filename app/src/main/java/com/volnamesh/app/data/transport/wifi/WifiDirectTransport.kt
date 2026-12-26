@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pDeviceList
@@ -86,7 +85,9 @@ class WifiDirectTransport(
 
     private val mutablePeers = MutableStateFlow<List<WifiDirectPeer>>(emptyList())
     val peers: StateFlow<List<WifiDirectPeer>> = mutablePeers
-    private val mutableP2pEnabled = MutableStateFlow((appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.isWifiEnabled == true)
+    // Wi-Fi being enabled does not imply Wi-Fi Direct is enabled. Until Android
+    // reports WIFI_P2P_STATE_CHANGED, expose false rather than a misleading Wi-Fi proxy.
+    private val mutableP2pEnabled = MutableStateFlow(false)
     val p2pEnabled: StateFlow<Boolean> = mutableP2pEnabled
     private val mutableGroupFormed = MutableStateFlow(false)
     val groupFormed: StateFlow<Boolean> = mutableGroupFormed
@@ -179,7 +180,6 @@ class WifiDirectTransport(
         unregisterReceiver()
         mutablePeers.value = emptyList()
         mutableGroupFormed.value = false
-        mutableP2pEnabled.value = (appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.isWifiEnabled == true
 
         val manager = wifiP2pManager
         val activeChannel = channel
