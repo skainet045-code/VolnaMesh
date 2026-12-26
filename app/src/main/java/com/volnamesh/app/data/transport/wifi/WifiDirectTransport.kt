@@ -153,10 +153,7 @@ class WifiDirectTransport(
         // Close blocking socket operations before joining their coroutines.
         // Cancellation alone cannot interrupt a blocking Socket read.
         closeActiveSocket()
-        serverPeerSockets.keys.toList().forEach { peer ->
-            serverPeerSockets.remove(peer)
-            runCatching { peer.close() }
-        }
+        WifiDirectSocketState.closeServerPeerSockets(serverPeerSockets)
         closeServerSocket()
         serverJob?.cancelAndJoin()
         clientJob?.cancelAndJoin()
@@ -353,6 +350,8 @@ class WifiDirectTransport(
         val previousClientJob = clientJob
         previousClientJob?.cancel()
         closeActiveSocket()
+        WifiDirectSocketState.closeServerPeerSockets(serverPeerSockets)
+        closeServerSocket()
         serverJob = scope.launch {
             previousClientJob?.join()
             closeServerSocket()
@@ -409,9 +408,11 @@ class WifiDirectTransport(
         if (clientJob?.isActive == true) return
         val previousServerJob = serverJob
         previousServerJob?.cancel()
+        // Stop accepting and close old group-owner peer readers before client role starts.
+        closeServerSocket()
+        WifiDirectSocketState.closeServerPeerSockets(serverPeerSockets)
         clientJob = scope.launch {
             previousServerJob?.join()
-            closeServerSocket()
             withContext(dispatcher) {
                 var retryDelayMs = CLIENT_RETRY_DELAY_MS
                 while (started.get() &&
@@ -487,10 +488,7 @@ class WifiDirectTransport(
     private suspend fun closeSocketJobs() {
         // Unblock accept/read calls before waiting for the corresponding jobs.
         closeActiveSocket()
-        serverPeerSockets.keys.toList().forEach { peer ->
-            serverPeerSockets.remove(peer)
-            runCatching { peer.close() }
-        }
+        WifiDirectSocketState.closeServerPeerSockets(serverPeerSockets)
         closeServerSocket()
         serverJob?.cancelAndJoin()
         clientJob?.cancelAndJoin()
