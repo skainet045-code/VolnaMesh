@@ -75,5 +75,6 @@ class RoomVoiceNotePacketStoreTest {
         override suspend fun getVoiceNotePackets(sessionKey: String): List<ChatMessageEntity> = emptyList()
         override suspend fun hasVoiceNoteAbortTombstone(sessionKey: String): Boolean = false
         override suspend fun deleteVoiceNotePackets(sessionKey: String): Int = 0
+        override suspend fun deleteOlderThan(olderThan: Long): Int = 0
     }
 }
