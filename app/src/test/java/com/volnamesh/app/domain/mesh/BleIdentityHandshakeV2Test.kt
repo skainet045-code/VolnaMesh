@@ -120,10 +120,12 @@ class BleIdentityHandshakeV2Test {
     @Test
     fun malformedHelloAndProofAreRejected() {
         val key = keyPair()
+        val peerKey = keyPair()
         val hello = hello(key, 8)
+        val peerHello = hello(peerKey, 9)
         val encodedHello = BleIdentityHandshakeV2.encodeHello(hello)
         val encodedProof = BleIdentityHandshakeV2.encodeProof(
-            proof(key, hello, hello.copy(nonce = ByteArray(32) { 9 }), BleHandshakeRole.INITIATOR)
+            proof(key, hello, peerHello, BleHandshakeRole.INITIATOR)
         )
         assertFalse(runCatching {
             BleIdentityHandshakeV2.decodeHello(encodedHello.copyOf(encodedHello.size - 1))
