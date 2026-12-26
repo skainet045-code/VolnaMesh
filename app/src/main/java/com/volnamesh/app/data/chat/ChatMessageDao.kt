@@ -20,6 +20,9 @@ interface ChatMessageDao {
     @Query("SELECT DISTINCT conversationId FROM chat_messages WHERE conversationId != '' AND conversationId NOT LIKE 'voice-note:%' ORDER BY conversationId")
     fun observeConversationIds(): Flow<List<String>>
 
+    @Query("SELECT DISTINCT conversationId FROM chat_messages WHERE channelId = :channelId AND payloadType = 7 ORDER BY conversationId")
+    fun observeVoiceNoteSessionKeys(channelId: Int): Flow<List<String>>
+
     @Query("SELECT * FROM chat_messages WHERE conversationId = :sessionKey AND payloadType = 7 ORDER BY timestampEpochMillis ASC")
     suspend fun getVoiceNotePackets(sessionKey: String): List<ChatMessageEntity>
 
