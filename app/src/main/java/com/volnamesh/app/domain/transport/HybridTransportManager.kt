@@ -167,6 +167,18 @@ class HybridTransportManager(
         val startedLocalTransports = mutableListOf<MeshTransport>()
 
         try {
+            // Attach ingress collectors before opening radios. Several transports can emit
+            // immediately after start(); subscribing afterwards silently loses first packets.
+            // Mark the coordinator active first so routeIncoming accepts those early frames.
+            started = true
+            transportList.forEach { transport ->
+                jobs += scope.launch(dispatcher) {
+                    transport.incomingPackets.collect { bytes ->
+                        routeIncoming(transport.id, bytes)
+                    }
+                }
+            }
+
             // BLE and Wi-Fi Direct are independent radios. A missing permission,
             // disabled adapter, or unsupported radio must not tear down the other path.
             listOf(bleTransport, wifiTransport).forEach { transport ->
@@ -179,17 +191,8 @@ class HybridTransportManager(
                     // The transport exposes FAILED/STOPPED state; keep the other radio alive.
                 }
             }
-            // The coordinator is ready even if no radio is currently available. This lets
-            // local recording/outbox work continue while the UI reports unavailable links.
-            started = true
-
-            transportList.forEach { transport ->
-                jobs += scope.launch(dispatcher) {
-                    transport.incomingPackets.collect { bytes ->
-                        routeIncoming(transport.id, bytes)
-                    }
-                }
-            }
+            // The coordinator remains active even if neither radio is available; outgoing
+            // durable work can wait while the UI reports unavailable links.
 
             jobs += scope.launch(dispatcher) {
                 combine(
