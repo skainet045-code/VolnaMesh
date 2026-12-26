@@ -356,13 +356,12 @@ class WifiDirectTransport(
         serverJob?.cancel()
         clientJob = scope.launch {
             withContext(dispatcher) {
-                var attempts = 0
+                var retryDelayMs = CLIENT_RETRY_DELAY_MS
                 while (started.get() &&
-                    kotlinx.coroutines.currentCoroutineContext().isActive &&
-                    attempts < MAX_CLIENT_CONNECT_ATTEMPTS
+                    kotlinx.coroutines.currentCoroutineContext().isActive
                 ) {
-                    attempts++
                     val socket = Socket()
+                    val connectionStartedAt = android.os.SystemClock.elapsedRealtime()
                     try {
                         socket.connect(
                             InetSocketAddress(hostAddress, SERVER_PORT),
@@ -373,16 +372,25 @@ class WifiDirectTransport(
                         activeSocket = socket
                         readSocketLoop(socket)
                         if (!started.get()) break
+                        val connectionDuration =
+                            android.os.SystemClock.elapsedRealtime() - connectionStartedAt
+                        retryDelayMs = if (connectionDuration >= STABLE_CONNECTION_RESET_MS) {
+                            CLIENT_RETRY_DELAY_MS
+                        } else {
+                            (retryDelayMs * 2).coerceAtMost(MAX_CLIENT_RETRY_DELAY_MS)
+                        }
                     } catch (cancelled: CancellationException) {
                         runCatching { socket.close() }
                         throw cancelled
                     } catch (_: IOException) {
                         runCatching { socket.close() }
-                        kotlinx.coroutines.delay(CLIENT_RETRY_DELAY_MS)
+                        retryDelayMs =
+                            (retryDelayMs * 2).coerceAtMost(MAX_CLIENT_RETRY_DELAY_MS)
                     }
-                }
-                if (started.get() && activeSocket == null) {
-                    mutableState.value = TransportStatus.DEGRADED
+                    if (started.get()) {
+                        mutableState.value = TransportStatus.DEGRADED
+                        kotlinx.coroutines.delay(retryDelayMs)
+                    }
                 }
             }
         }
@@ -449,8 +457,9 @@ class WifiDirectTransport(
         private const val CONNECT_ACTION_TIMEOUT_MS = 12_000L
         private const val SOCKET_CONNECT_TIMEOUT_MS = 3_000
         private const val SERVER_ACCEPT_POLL_MS = 1_000
-        private const val MAX_CLIENT_CONNECT_ATTEMPTS = 10
         private const val CLIENT_RETRY_DELAY_MS = 1_000L
+        private const val MAX_CLIENT_RETRY_DELAY_MS = 15_000L
+        private const val STABLE_CONNECTION_RESET_MS = 10_000L
         private val MAC_ADDRESS = Regex("(?i)[0-9a-f]{2}(:[0-9a-f]{2}){5}")
     }
 }
