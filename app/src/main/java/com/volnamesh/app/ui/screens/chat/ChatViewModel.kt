@@ -385,7 +385,12 @@ class ChatViewModel @Inject constructor(
                                 existingPayloads,
                                 System.currentTimeMillis()
                             )
-                            if (shouldDelete) dao.deleteVoiceNotePackets(sessionKey)
+                            if (shouldDelete) {
+                                // Keep an encrypted, durable tombstone so delayed audio packets
+                                // cannot recreate an aborted archive after process restart.
+                                dao.deleteVoiceNotePackets(sessionKey)
+                                dao.insert(packet.toVoiceNoteEntity(signal.sessionId, aborted = true))
+                            }
                             return
                         }
                         else -> signal.sessionId
@@ -394,6 +399,8 @@ class ChatViewModel @Inject constructor(
                 VOICE_FRAME_MAGIC -> VoiceFrameCodec.decode(plaintext).sessionId
                 else -> return
             }
+            val sessionKey = voiceNoteSessionKey(packet, sessionId)
+            if (dao.hasVoiceNoteAbortTombstone(sessionKey)) return
             dao.insert(packet.toVoiceNoteEntity(sessionId))
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -424,7 +431,10 @@ class ChatViewModel @Inject constructor(
         )
     }
 
-    private fun MeshPacket.toVoiceNoteEntity(sessionId: Long): ChatMessageEntity =
+    private fun MeshPacket.toVoiceNoteEntity(
+        sessionId: Long,
+        aborted: Boolean = false
+    ): ChatMessageEntity =
         ChatMessageEntity(
             packetId = packetId.toString(),
             channelId = channelId,
@@ -434,7 +444,7 @@ class ChatViewModel @Inject constructor(
             payloadType = payloadType.wireValue,
             timestampEpochMillis = timestampEpochMillis,
             encodedPacket = MeshPacketCodec.encode(this),
-            routeLabel = "voice-note"
+            routeLabel = if (aborted) "voice-note-aborted" else "voice-note"
         )
 
     private fun voiceNoteSessionKey(packet: MeshPacket, sessionId: Long): String =
