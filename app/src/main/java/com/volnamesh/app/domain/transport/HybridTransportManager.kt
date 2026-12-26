@@ -91,7 +91,7 @@ class HybridTransportManager(
     val effectivePowerProfile: StateFlow<EffectivePowerProfile> = mutableEffectivePowerProfile
     val incomingPackets: SharedFlow<MeshPacket> = mutableIncoming.asSharedFlow()
     private val mutableIncomingDeliveries = MutableSharedFlow<MeshPacketDelivery>(
-        replay = 0,
+        replay = INCOMING_PACKET_REPLAY_CAPACITY,
         extraBufferCapacity = INCOMING_PACKET_CAPACITY
     )
     val incomingDeliveries: SharedFlow<MeshPacketDelivery> = mutableIncomingDeliveries.asSharedFlow()
