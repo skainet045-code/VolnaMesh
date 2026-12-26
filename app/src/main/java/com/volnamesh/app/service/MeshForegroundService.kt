@@ -269,7 +269,21 @@ class MeshForegroundService : Service() {
                 val claimed = runCatching {
                     deadManBatteryMonitor.onBatteryChanged(percent, charging)
                 }.getOrDefault(false)
-                if (claimed) sendAutomaticBatteryBeacon(percent)
+                if (claimed) {
+                    var accepted = false
+                    try {
+                        accepted = sendAutomaticBatteryBeacon(percent)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        accepted = false
+                    } finally {
+                        runCatching {
+                            if (accepted) deadManBatteryMonitor.markBeaconAccepted()
+                            else deadManBatteryMonitor.releaseUnsentClaim()
+                        }
+                    }
+                }
             }
         }
         batteryGuardReceiver = receiver
@@ -282,10 +296,10 @@ class MeshForegroundService : Service() {
         }
     }
 
-    private suspend fun sendAutomaticBatteryBeacon(percent: Int) {
+    private suspend fun sendAutomaticBatteryBeacon(percent: Int): Boolean {
         if (!transportManager.awaitStarted(10_000L)) {
-            showPttMessage("АВТО-МАЯК 5%: Mesh-транспорт не запущен, отправка невозможна.")
-            return
+            showPttMessage("АВТО-МАЯК 5%: Mesh-транспорт не запущен, повторим при следующем событии батареи.")
+            return false
         }
         val location = lastRecentLocation()
         val callSign = localProfileStore.callSign()?.takeIf { it.isNotBlank() } ?: identityStore.getOrCreateNodeId()
@@ -365,12 +379,13 @@ class MeshForegroundService : Service() {
         showPttMessage(
             when {
                 emergencyPackets.isNotEmpty() && acceptedCount == emergencyPackets.size ->
-                    "АВТО-МАЯК 5% отправлен • $callSign"
+                    "АВТО-МАЯК 5% принят транспортом • $callSign"
                 acceptedCount > 0 ->
-                    "АВТО-МАЯК 5% отправлен частично ($acceptedCount из ${emergencyPackets.size} пакетов)."
-                else -> "АВТО-МАЯК 5% сформирован, но нет доступного Mesh-маршрута."
+                    "АВТО-МАЯК 5% частично принят транспортом ($acceptedCount из ${emergencyPackets.size}); повтор не создаётся."
+                else -> "АВТО-МАЯК 5% не принят транспортом. Попытка будет повторена."
             }
         )
+        return acceptedCount > 0
     }
 
     @SuppressLint("MissingPermission")
