@@ -47,3 +47,11 @@ Added `VoiceControlMessageCodec` for versioned capability requests, capability a
 Added `VoiceNegotiationLedger` with strict all-intended-peer acknowledgement checks. It rejects acknowledgements from unknown peers, wrong channels/sessions and expired negotiations. Incomplete or empty recipient rosters always select ADPCM.
 
 This is protocol and domain logic only at this stage. The ChatViewModel/transport CONTROL request-response flow, discovery of a complete intended-recipient roster, quality-report feedback loop and injection into the PTT recorder are not yet wired. Consequently production Opus remains disabled by default.
+
+## Private PTT capability exchange wired
+
+The chat screen now exposes a PTT start/stop control. For a selected private peer, the sender creates a short-lived session and sends a unicast `MeshPayloadType.CONTROL` capability request encrypted with the selected channel key and AES-GCM packet-header AAD. The receiver validates the channel/session/expiry, checks microphone permission and 48 kHz AudioRecord support, then sends a unicast encrypted capability ACK. The sender accepts an ACK only from the selected peer and only for the current channel/session before enabling Opus.
+
+The PTT recorder now reuses the negotiated session ID in its voice frames and addresses PTT packets to that same private peer. If the ACK is missing, expired, or indicates legacy support, PTT starts in ADPCM. Channel broadcast PTT remains ADPCM because a complete channel roster is not available. Hardware-triggered PTT also remains ADPCM unless it has an explicit completed negotiation.
+
+Quality reports are represented in the encrypted CONTROL codec but are not yet generated/consumed; receiver-side jitter/loss/FEC/PLC telemetry feedback and adaptive sender control based on that feedback remain outstanding. This does not yet prove end-to-end voice quality or successful operation on physical devices.
