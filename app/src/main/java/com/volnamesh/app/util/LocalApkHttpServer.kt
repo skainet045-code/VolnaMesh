@@ -23,7 +23,7 @@ class LocalApkHttpServer(private val context: Context) {
         val source = File(context.applicationInfo.sourceDir)
         check(source.isFile && source.length() > 0L) { "Не найден установленный APK" }
         val copy = File(context.cacheDir, "volnamesh-local-share.apk")
-        source.inputStream().use { input -> copy.outputStream().use(input::copyTo) }
+        source.inputStream().use { input -> copy.outputStream().use { output -> input.copyTo(output) } }
         check(copy.length() == source.length()) { "Не удалось подготовить APK" }
         val socket = ServerSocket(0, 4, InetAddress.getByName("0.0.0.0"))
         serverSocket = socket
