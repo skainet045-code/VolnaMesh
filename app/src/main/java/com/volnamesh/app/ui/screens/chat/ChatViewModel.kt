@@ -139,12 +139,22 @@ class ChatViewModel @Inject constructor(
                 }
                 val rows = dao.getPendingIncomingPackets(INCOMING_BATCH_SIZE)
                 rows.forEach { row ->
-                    val packet = runCatching { MeshPacketCodec.decode(row.encodedPacket) }.getOrNull()
-                    val ingress = runCatching { MeshTransportId.valueOf(row.ingress) }.getOrNull()
-                    val processed = if (packet != null && ingress != null) {
-                        processIncomingPacket(packet, ingress)
-                    } else true
-                    if (processed) dao.markIncomingPacketProcessed(row.packetId)
+                    try {
+                        val packet = runCatching { MeshPacketCodec.decode(row.encodedPacket) }.getOrNull()
+                        val ingress = runCatching { MeshTransportId.valueOf(row.ingress) }.getOrNull()
+                        val processed = if (packet != null && ingress != null) {
+                            processIncomingPacket(packet, ingress)
+                        } else true
+                        if (processed) dao.markIncomingPacketProcessed(row.packetId)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (exception: Exception) {
+                        val current = mutableState.value
+                        mutableState.value = current.copy(
+                            incomingPacketErrors = current.incomingPacketErrors + 1,
+                            error = exception.message ?: "Не удалось обработать входящий Mesh-пакет; он останется в очереди"
+                        )
+                    }
                 }
                 kotlinx.coroutines.delay(INCOMING_RETRY_INTERVAL_MILLIS)
             }
@@ -600,30 +610,39 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private suspend fun persistIncomingImage(packet: MeshPacket, routeLabel: String) {
-        try {
-            val key = channelKeys.keyFor(packet.channelId) ?: return
-            val bytes = encryption.open(packet, key)
-            require(bytes.size in 12..ImageCompressor.HARD_LIMIT_BYTES) {
-                "Изображение превышает допустимый размер"
+    private suspend fun persistIncomingImage(packet: MeshPacket, routeLabel: String): Boolean {
+        val key = channelKeys.keyFor(packet.channelId) ?: return false
+        val bytes = try {
+            encryption.open(packet, key).also { image ->
+                require(image.size in 12..ImageCompressor.HARD_LIMIT_BYTES) {
+                    "Изображение превышает допустимый размер"
+                }
+                require(
+                    image.copyOfRange(0, 4).contentEquals(byteArrayOf(0x52, 0x49, 0x46, 0x46)) &&
+                        image.copyOfRange(8, 12).contentEquals(byteArrayOf(0x57, 0x45, 0x42, 0x50))
+                ) { "Пакет не содержит WebP-изображение" }
+                val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(image, 0, image.size, options)
+                require(options.outWidth in 1..ImageCompressor.MAX_SIDE &&
+                    options.outHeight in 1..ImageCompressor.MAX_SIDE) { "Недопустимые размеры WebP" }
             }
-            require(
-                bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x52, 0x49, 0x46, 0x46)) &&
-                    bytes.copyOfRange(8, 12).contentEquals(byteArrayOf(0x57, 0x45, 0x42, 0x50))
-            ) { "Пакет не содержит WebP-изображение" }
-            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            require(options.outWidth in 1..ImageCompressor.MAX_SIDE &&
-                options.outHeight in 1..ImageCompressor.MAX_SIDE) { "Недопустимые размеры WebP" }
-            dao.insert(packet.toEntity(routeLabel))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             val current = mutableState.value
             mutableState.value = current.copy(
                 incomingPacketErrors = current.incomingPacketErrors + 1,
-                error = "Фото не прошло проверку и не было сохранено"
+                error = "Фото не прошло проверку и было отброшено"
             )
+            return true
+        }
+        return try {
+            dao.insert(packet.toEntity(routeLabel))
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
         }
     }
     fun translateMessage(message: ChatMessageUi) {
@@ -798,31 +817,43 @@ class ChatViewModel @Inject constructor(
             channelKeys.keyFor(packet.channelId) == null
         ) return false
 
-        when (packet.payloadType) {
+        return when (packet.payloadType) {
             MeshPayloadType.TEXT, MeshPayloadType.SOS_BEACON_TEXT -> persistIncoming(packet, routeLabel)
             MeshPayloadType.IMAGE_WEBP -> persistIncomingImage(packet, routeLabel)
-            MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
-            MeshPayloadType.CONTROL -> handleVoiceControl(packet)
-            else -> Unit
+            MeshPayloadType.VOICE_NOTE -> {
+                persistIncomingVoiceNote(packet)
+                true
+            }
+            MeshPayloadType.CONTROL -> {
+                handleVoiceControl(packet)
+                true
+            }
+            else -> true
         }
-        return true
     }
 
-    private suspend fun persistIncoming(packet: MeshPacket, routeLabel: String) {
+    private suspend fun persistIncoming(packet: MeshPacket, routeLabel: String): Boolean {
+        val key = channelKeys.keyFor(packet.channelId) ?: return false
         try {
-            val key = channelKeys.keyFor(packet.channelId) ?: return
             val clear = encryption.open(packet, key)
             ChatTextCodec.decode(clear)
-            dao.insert(packet.toEntity(routeLabel))
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Keep packet collection alive while exposing rejected input to the operator.
             val current = mutableState.value
             mutableState.value = current.copy(
                 incomingPacketErrors = current.incomingPacketErrors + 1,
-                error = "Входящее сообщение не прошло проверку и не было сохранено"
+                error = "Входящее сообщение не прошло проверку и было отброшено"
             )
+            return true
+        }
+        return try {
+            dao.insert(packet.toEntity(routeLabel))
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
         }
     }
 
