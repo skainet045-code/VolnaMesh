@@ -166,13 +166,18 @@ class PttAudioPlayer(
                 val speaker = speakerQueue.activeSpeaker
                 mutableActiveSpeaker.value = speaker
 
+                if (speaker != null) {
+                    // A request queued just before a PTT frame arrived must not start later.
+                    voiceNoteRequests.tryReceive().getOrNull()?.result?.complete(false)
+                }
+
                 if (speaker == null) {
                     val request = voiceNoteRequests.tryReceive().getOrNull()
                     if (request != null) {
                         var completed = true
                         try {
                             for (pcm in request.plan.frames) {
-                                if (!request.result.isActive || speakerQueue.activeSpeaker != null) {
+                                if (!running || !request.result.isActive || speakerQueue.activeSpeaker != null) {
                                     completed = false
                                     break
                                 }
@@ -190,7 +195,7 @@ class PttAudioPlayer(
                                     break
                                 }
                                 var offset = 0
-                                while (offset < pcm.size && request.result.isActive &&
+                                while (running && offset < pcm.size && request.result.isActive &&
                                     speakerQueue.activeSpeaker == null
                                 ) {
                                     val written = output.write(
