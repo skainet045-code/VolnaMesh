@@ -47,14 +47,22 @@ class PublicBrokerPool(
     val brokers: List<PublicMqttBroker>
         get() = endpoints
 
+    private val secureBrokerCount = brokers.size
+
     fun nextIndex(currentIndex: Int): Int {
         require(currentIndex in -1 until endpoints.size)
-        return (currentIndex + 1) % endpoints.size
+        if (currentIndex < 0 || currentIndex >= secureBrokerCount) return 0
+        return (currentIndex + 1) % secureBrokerCount
     }
 
+    /** Try every TLS endpoint before considering any explicitly enabled TCP fallback. */
     fun failoverOrder(startIndex: Int = 0): List<PublicMqttBroker> {
         require(startIndex in endpoints.indices)
-        return endpoints.indices.map { offset -> endpoints[(startIndex + offset) % endpoints.size] }
+        val secureStart = if (startIndex >= secureBrokerCount) 0 else startIndex
+        val secureOrder = (0 until secureBrokerCount).map { offset ->
+            endpoints[(secureStart + offset) % secureBrokerCount]
+        }
+        return secureOrder + endpoints.drop(secureBrokerCount)
     }
 
     companion object {
