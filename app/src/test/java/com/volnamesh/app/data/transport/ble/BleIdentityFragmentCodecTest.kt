@@ -38,7 +38,7 @@ class BleIdentityFragmentCodecTest {
     @Test
     fun corruptedPayloadFailsCrc() {
         val frames = BleIdentityFragmentCodec.fragment(ByteArray(90) { it.toByte() }, 23, 2)
-            .map(ByteArray::copyOf)
+            .map { it.copyOf() }
         frames.last()[frames.last().lastIndex] = (frames.last().last() + 1).toByte()
         val reassembler = BleIdentityFragmentReassembler()
         assertThrows(IllegalArgumentException::class.java) {
