@@ -121,18 +121,37 @@ class OfflineTranslatorManager @Inject constructor() {
         val source = languageCode(sourceTag)
         val target = languageCode(targetTag)
         val translator = translatorFor(source, target)
+        val modelTags = listOf(sourceTag.lowercase(), targetTag.lowercase())
+            .filter { it in SUPPORTED_LANGUAGES }
+            .distinct()
+        val downloading = mutableModelStates.value.toMutableMap()
+        modelTags.forEach { tag ->
+            downloading[tag] = LanguageModelState(tag, LanguageModelStatus.DOWNLOADING)
+        }
+        mutableModelStates.value = downloading
         // The Translator owns the complete source/target model requirement. This is
         // safer than checking only the source language in RemoteModelManager.
-        translator.downloadModelIfNeeded(
-            DownloadConditions.Builder().requireWifi().build()
-        ).await()
-        val currentModels = mutableModelStates.value.toMutableMap()
-        listOf(sourceTag.lowercase(), targetTag.lowercase()).forEach { tag ->
-            if (tag in SUPPORTED_LANGUAGES) {
-                currentModels[tag] = LanguageModelState(tag, LanguageModelStatus.READY)
+        try {
+            translator.downloadModelIfNeeded(
+                DownloadConditions.Builder().requireWifi().build()
+            ).await()
+        } catch (exception: Exception) {
+            val failed = mutableModelStates.value.toMutableMap()
+            modelTags.forEach { tag ->
+                failed[tag] = LanguageModelState(
+                    tag,
+                    LanguageModelStatus.FAILED,
+                    exception.message ?: "Не удалось загрузить языковую модель"
+                )
             }
+            mutableModelStates.value = failed
+            throw exception
         }
-        mutableModelStates.value = currentModels
+        val ready = mutableModelStates.value.toMutableMap()
+        modelTags.forEach { tag ->
+            ready[tag] = LanguageModelState(tag, LanguageModelStatus.READY)
+        }
+        mutableModelStates.value = ready
         return translator.translate(text.take(MAX_TEXT_CHARS)).await()
     }
 
