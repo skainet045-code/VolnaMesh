@@ -1005,16 +1005,22 @@ class BleMeshTransport(
             offset: Int,
             characteristic: BluetoothGattCharacteristic
         ) {
-            val value = if (running && characteristic.uuid == IDENTITY_CHARACTERISTIC_UUID &&
-                offset == 0
+            val fullValue = if (running &&
+                characteristic.uuid == IDENTITY_CHARACTERISTIC_UUID
             ) {
                 serverIdentityHellos[device.address]
             } else {
                 null
             }
-            val status = if (value != null) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+            val validOffset = fullValue != null && offset in 0..fullValue.size
+            val responseValue = if (validOffset) {
+                fullValue!!.copyOfRange(offset, fullValue.size)
+            } else {
+                null
+            }
+            val status = if (validOffset) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
             runCatching {
-                gattServer?.sendResponse(device, requestId, status, offset, value)
+                gattServer?.sendResponse(device, requestId, status, offset, responseValue)
             }
         }
 
