@@ -62,9 +62,10 @@ ScanFilter по UUID повышает адресность сканирован�
 - Этап 2 подготовлен в PR #2 (stage-2-mesh-protocol); его CI проходил unit tests, lint и APK builds.
 - **Этапы 3–4: программная реализация завершена** в ветке `stage-3-4-hybrid-transport-ptt`, основанной на этапе 2. Для текущего HEAD `668cef77` GitHub Actions успешно выполнил unit tests, lintDebug, assembleDebug, assembleRelease и upload APK artifact (run `51847704614`).
 - PR #3 остаётся draft и направлен на ветку этапа 2. Изменения не слиты в main.
-- **Этап 5A в работе** в draft PR #4 (`stage-5a-ptt-radar-ui`): тактическая OLED-тема, Compose PTT-экран, BLE-радар, сенсорный компас, зашифрованные SOS-координаты и тесты. CI проверяет unit tests, lint и debug/release APK.
-- Шаг Б этапов 5–6 ещё не начат: Room-чат, профиль, APK/QR sharing, финальная MainActivity и RuStore release.
-- Осталась обязательная проверка на реальных Android-устройствах: BLE Coded PHY/фон, Wi-Fi Direct interoperability, микрофон/динамик/AEC, GPS/магнитометр и поведение OEM battery policies. Hosted CI не может заменить эти испытания.
+- **Этап 5A (UI рации и радара)** реализован в draft PR #4 (`stage-5a-ptt-radar-ui`): тактическая OLED-тема, Compose PTT, BLE-радар с очисткой устаревших узлов, сенсорный компас, зашифрованные SOS-координаты.
+- **Этап 5B / 6 (интеграционный инкремент в работе)**: добавлены Room DAO/database для сохранения только зашифрованных MeshPacket, экран каналов/личных чатов, профиль и позывной, FileProvider для передачи APK, локальный HTTP-сервер и QR-код для общей Wi-Fi сети, четырёхвкладочная навигация и R8/ProGuard.
+- Голосовые заметки, полноценная UX-проверка личных диалогов/голосового обмена, оптимизация R8 на релизном APK и подписание RuStore ещё требуют проверки/завершения. Не отмечаем все шесть этапов как production-ready до CI и физического тестирования.
+- Осталась обязательная проверка на реальных Android-устройствах: BLE Coded PHY/фон, Wi-Fi Direct interoperability, микрофон/динамик/AEC, GPS/магнитометр, локальная раздача APK и поведение OEM battery policies. Hosted CI не может заменить эти испытания.
 
 ## Разрешения и фоновые ограничения
 
