@@ -122,6 +122,11 @@ class MeshForegroundService : Service() {
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CHECK_BATTERY) {
+            val stickyBatteryState = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batteryGuardReceiver?.onReceive(this, stickyBatteryState)
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP_BATTERY_LOCATION) {
             batteryLocationEnabled = false
             locationForegroundEnabled = groupLocationTracker.isActive()
@@ -727,6 +732,7 @@ class MeshForegroundService : Service() {
         private const val ACTION_STOP = "com.volnamesh.app.action.STOP_MESH_SERVICE"
         private const val ACTION_STOP_LOCATION = "com.volnamesh.app.action.STOP_LOCATION_SHARING"
         private const val ACTION_STOP_BATTERY_LOCATION = "com.volnamesh.app.action.STOP_BATTERY_LOCATION"
+        private const val ACTION_CHECK_BATTERY = "com.volnamesh.app.action.CHECK_BATTERY"
         private const val EXTRA_MICROPHONE = "include_microphone"
         private const val EXTRA_LOCATION = "include_location"
         private const val EXTRA_BATTERY_LOCATION = "include_battery_location"
@@ -752,6 +758,9 @@ class MeshForegroundService : Service() {
 
         fun createStopBatteryLocationIntent(context: Context): Intent =
             Intent(context, MeshForegroundService::class.java).setAction(ACTION_STOP_BATTERY_LOCATION)
+
+        fun createCheckBatteryIntent(context: Context): Intent =
+            Intent(context, MeshForegroundService::class.java).setAction(ACTION_CHECK_BATTERY)
 
         fun createStopIntent(context: Context): Intent =
             Intent(context, MeshForegroundService::class.java).setAction(ACTION_STOP)
