@@ -82,6 +82,11 @@ class RadarViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            groupLocationTracker.sharing.collect { enabled ->
+                mutableState.update { it.copy(sharingLocation = enabled) }
+            }
+        }
+        viewModelScope.launch {
             bleTransport.nearbyPeers.collect { peers ->
                 mutableState.update { it.copy(nearbyPeers = peers) }
             }
@@ -136,7 +141,7 @@ class RadarViewModel @Inject constructor(
     fun startGroupSharing(channelId: Int) {
         try {
             groupLocationTracker.start(channelId)
-            mutableState.update { it.copy(sharingLocation = true, errorMessage = null, infoMessage = "Геопозиция передаётся участникам канала.") }
+            mutableState.update { it.copy(sharingLocation = groupLocationTracker.isActive(), errorMessage = null, infoMessage = "Запрашиваем обновления геопозиции…") }
         } catch (exception: Exception) {
             mutableState.update { it.copy(sharingLocation = false, errorMessage = exception.message ?: "Не удалось включить групповой трекинг.") }
         }
