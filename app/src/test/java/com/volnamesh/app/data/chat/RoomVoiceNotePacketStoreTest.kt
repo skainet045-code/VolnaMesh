@@ -46,6 +46,56 @@ class RoomVoiceNotePacketStoreTest {
     }
 
     @Test
+    fun quarantinesMalformedRowWithoutBlockingLaterPendingPackets() = kotlinx.coroutines.runBlocking {
+        val dao = RecordingChatMessageDao()
+        val store = RoomVoiceNotePacketStore(dao)
+        val validPacket = MeshPacket(
+            packetId = UUID.fromString("123e4567-e89b-12d3-a456-426614174001"),
+            senderId = "0123456789abcdef",
+            channelId = 7,
+            payloadType = MeshPayloadType.VOICE_NOTE,
+            timestampEpochMillis = 1_700_000_000_001L,
+            nonce = ByteArray(MeshPacket.NONCE_BYTES),
+            encryptedPayload = byteArrayOf(4, 5, 6)
+        )
+        dao.addPendingRow(
+            ChatMessageEntity(
+                packetId = "123e4567-e89b-12d3-a456-426614174002",
+                channelId = 7,
+                senderId = validPacket.senderId,
+                recipientId = validPacket.recipientId,
+                conversationId = "voice-note:7:${validPacket.senderId}:43",
+                payloadType = MeshPayloadType.VOICE_NOTE.wireValue,
+                timestampEpochMillis = validPacket.timestampEpochMillis - 1,
+                encodedPacket = byteArrayOf(0, 1, 2),
+                routeLabel = "voice-note-pending"
+            )
+        )
+        dao.addPendingRow(
+            ChatMessageEntity(
+                packetId = validPacket.packetId.toString(),
+                channelId = validPacket.channelId,
+                senderId = validPacket.senderId,
+                recipientId = validPacket.recipientId,
+                conversationId = "voice-note:7:${validPacket.senderId}:43",
+                payloadType = MeshPayloadType.VOICE_NOTE.wireValue,
+                timestampEpochMillis = validPacket.timestampEpochMillis,
+                encodedPacket = MeshPacketCodec.encode(validPacket),
+                routeLabel = "voice-note-pending"
+            )
+        )
+
+        val pending = store.pendingPackets()
+
+        assertEquals(listOf(validPacket.packetId), pending.map { it.packetId })
+        assertEquals(
+            "voice-note-corrupt",
+            dao.row("123e4567-e89b-12d3-a456-426614174002")?.routeLabel
+        )
+        assertEquals("voice-note-pending", dao.row(validPacket.packetId.toString())?.routeLabel)
+    }
+
+    @Test
     fun rejectsNonVoicePacketWithoutWritingToRoom() {
         val dao = RecordingChatMessageDao()
         val store = RoomVoiceNotePacketStore(dao)
@@ -67,6 +117,12 @@ class RoomVoiceNotePacketStoreTest {
         var inserted: ChatMessageEntity? = null
         private val rows = mutableListOf<ChatMessageEntity>()
 
+        fun addPendingRow(row: ChatMessageEntity) {
+            rows += row
+        }
+
+        fun row(packetId: String): ChatMessageEntity? = rows.firstOrNull { it.packetId == packetId }
+
         override suspend fun insert(message: ChatMessageEntity): Long {
             inserted = message
             rows += message
@@ -83,13 +139,22 @@ class RoomVoiceNotePacketStoreTest {
         override suspend fun deleteOlderThan(olderThan: Long): Int = 0
 
         override suspend fun getPendingVoiceNotePackets(limit: Int): List<ChatMessageEntity> =
-            rows.filter { it.routeLabel == "voice-note-pending" }.take(limit)
+            rows.filter { it.routeLabel == "voice-note-pending" }
+                .sortedWith(compareBy<ChatMessageEntity> { it.timestampEpochMillis }.thenBy { it.id })
+                .take(limit)
 
         override suspend fun markVoiceNotePacketAccepted(packetId: String): Int {
             val index = rows.indexOfFirst { it.packetId == packetId && it.routeLabel == "voice-note-pending" }
             if (index < 0) return 0
             rows[index] = rows[index].copy(routeLabel = "voice-note")
             inserted = rows[index]
+            return 1
+        }
+
+        override suspend fun markVoiceNotePacketCorrupt(packetId: String): Int {
+            val index = rows.indexOfFirst { it.packetId == packetId && it.routeLabel == "voice-note-pending" }
+            if (index < 0) return 0
+            rows[index] = rows[index].copy(routeLabel = "voice-note-corrupt")
             return 1
         }
     }
