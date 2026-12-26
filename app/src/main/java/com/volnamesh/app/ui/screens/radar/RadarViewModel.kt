@@ -386,6 +386,10 @@ class RadarViewModel @Inject constructor(
         mutableState.update { it.copy(errorMessage = null, infoMessage = null) }
     }
 
+    fun clearWifiActionMessage() {
+        mutableState.update { it.copy(wifiActionMessage = null) }
+    }
+
     private suspend fun acceptIncomingSos(packet: MeshPacket) {
         if (packet.senderId == localNodeId ||
             packet.payloadType !in setOf(MeshPayloadType.SOS, MeshPayloadType.SOS_BEACON) ||
