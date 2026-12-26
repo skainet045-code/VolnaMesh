@@ -126,6 +126,7 @@ class BleMeshTransport(
     private val connectionReservationLock = Any()
     private val connectionAttempts = BleConnectionAttemptRegistry()
     private val serverPeers = ConcurrentHashMap.newKeySet<String>()
+    private val serverPeerMtus = ConcurrentHashMap<String, Int>()
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
     private val sosBeaconLastSeen = ConcurrentHashMap<String, Long>()
     private val serverIdentityHellos = ConcurrentHashMap<String, ByteArray>()
@@ -252,6 +253,7 @@ class BleMeshTransport(
             connectionAttempts.clear()
         }
         serverPeers.clear()
+        serverPeerMtus.clear()
         serverIdentityHellos.clear()
         serverHandshakeSessions.clear()
         serverHandshakeProofs.clear()
@@ -1205,6 +1207,12 @@ class BleMeshTransport(
     }
 
     private val gattServerCallback = object : BluetoothGattServerCallback() {
+        override fun onMtuChanged(device: BluetoothDevice, mtu: Int) {
+            if (running && device.address in serverPeers && mtu >= DEFAULT_ATT_MTU) {
+                serverPeerMtus[device.address] = mtu
+            }
+        }
+
         override fun onConnectionStateChange(
             device: BluetoothDevice,
             status: Int,
@@ -1212,6 +1220,7 @@ class BleMeshTransport(
         ) {
             if (!running) {
                 serverPeers.remove(device.address)
+                serverPeerMtus.remove(device.address)
                 serverIdentityHellos.remove(device.address)
                 serverHandshakeSessions.remove(device.address)
                 serverHandshakeProofs.remove(device.address)
@@ -1225,6 +1234,7 @@ class BleMeshTransport(
             }
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 serverPeers.add(device.address)
+                serverPeerMtus.putIfAbsent(device.address, DEFAULT_ATT_MTU)
                 runCatching { createServerIdentityHello() }
                     .onSuccess { serverIdentityHellos[device.address] = it }
                     .onFailure {
@@ -1259,8 +1269,9 @@ class BleMeshTransport(
                 null
             }
             val validOffset = fullValue != null && offset in 0..fullValue.size
+            val maxReadBytes = ((serverPeerMtus[device.address] ?: DEFAULT_ATT_MTU) - 1).coerceAtLeast(1)
             val responseValue = if (validOffset) {
-                fullValue!!.copyOfRange(offset, fullValue.size)
+                fullValue!!.copyOfRange(offset, minOf(fullValue.size, offset + maxReadBytes))
             } else {
                 null
             }
