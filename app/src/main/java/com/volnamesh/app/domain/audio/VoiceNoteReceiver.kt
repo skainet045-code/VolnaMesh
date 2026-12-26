@@ -31,6 +31,7 @@ class VoiceNoteReceiver(
                 SIGNAL_MAGIC -> {
                     val signal = VoiceNoteSignalCodec.decode(plaintext)
                     val key = VoiceNoteSessionKey(senderId, channelId, signal.sessionId)
+                    if (signal !is VoiceNoteSignal.Aborted && completed.containsKey(key)) return null
                     if (signal is VoiceNoteSignal.Aborted) {
                         completed.remove(key)
                         assembler.acceptSignal(senderId, channelId, signal, nowMillis)
@@ -41,14 +42,13 @@ class VoiceNoteReceiver(
                         )
                     }
                 }
-                FRAME_MAGIC -> completeOnce(
-                    assembler.acceptFrame(
-                        senderId,
-                        channelId,
-                        VoiceFrameCodec.decode(plaintext),
-                        nowMillis
+                FRAME_MAGIC -> {
+                    val frame = VoiceFrameCodec.decode(plaintext)
+                    val key = VoiceNoteSessionKey(senderId, channelId, frame.sessionId)
+                    if (completed.containsKey(key)) null else completeOnce(
+                        assembler.acceptFrame(senderId, channelId, frame, nowMillis)
                     )
-                )
+                }
                 else -> null
             }
         } catch (_: IllegalArgumentException) {
