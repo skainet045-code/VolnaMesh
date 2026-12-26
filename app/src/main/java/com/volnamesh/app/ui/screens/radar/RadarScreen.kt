@@ -28,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.data.transport.ble.BleDiscoveredPeer
@@ -201,7 +202,11 @@ fun RadarScreen(
                         onClick = radarViewModel::refreshLocation,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("ОБНОВИТЬ КООРДИНАТЫ УСТРОЙСТВА")
+                        Text(
+                            "Обновить координаты",
+                            maxLines = 2,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
@@ -214,7 +219,7 @@ fun RadarScreen(
                 ) {
                     Text("ТРЕВОЖНЫЙ МАЯК", style = MaterialTheme.typography.labelMedium)
                     Text(
-                        text = "SOS координаты подписываются ключом устройства и шифруются AES-GCM. Для конфиденциальности нужен разблокированный закрытый канал (02–99). BLE-маяк не подписан и не считается подтверждением SOS.",
+                        text = "Отправит ваши GPS-координаты всем участникам закрытого канала и по локальному Mesh-эфиру",
                         color = VolnaColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
