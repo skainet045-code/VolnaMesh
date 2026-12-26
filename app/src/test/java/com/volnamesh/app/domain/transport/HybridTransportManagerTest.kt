@@ -140,6 +140,34 @@ class HybridTransportManagerTest {
     }
 
     @Test
+    fun incomingPacketIsReplayedWhenChatSubscriberStartsLate() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(),
+            internetValidated = MutableStateFlow(false),
+            batteryStatus = MutableStateFlow(BatteryStatus(90, false)),
+            bridgeEnabledByDefault = false
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        waitUntil { ble.state.value == TransportStatus.CONNECTED && wifi.state.value == TransportStatus.CONNECTED }
+
+        val incoming = packet()
+        ble.emit(incoming)
+        waitUntil { wifi.sentPackets.size == 1 }
+
+        // No incomingDeliveries collector existed when the transport received the packet.
+        val delivery = withTimeout(2_000) { manager.incomingDeliveries.first() }
+        assertEquals(incoming.packetId, delivery.packet.packetId)
+        assertEquals(MeshTransportId.BLE, delivery.ingress)
+
+        manager.stop()
+    }
+
+    @Test
     fun lowBatteryStopsInternetBridgeButKeepsLocalRelayAvailable() = runBlocking {
         val ble = FakeTransport(MeshTransportId.BLE)
         val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
