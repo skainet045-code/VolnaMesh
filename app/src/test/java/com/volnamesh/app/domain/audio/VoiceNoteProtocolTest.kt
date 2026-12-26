@@ -48,6 +48,18 @@ class VoiceNoteProtocolTest {
         assertEquals(1, duplicate.frames.size)
     }
 
+    @Test fun rejectsFramesWithSampleRateDifferentFromSessionMetadata() {
+        val assembler = VoiceNoteAssembler()
+        assembler.acceptSignal("peer", 1, VoiceNoteSignal.Started(8, 8_000, 1), 1)
+        val result = assembler.acceptFrame(
+            "peer", 1,
+            VoiceFrame(8, 0, 16_000, 1_600, byteArrayOf(1, 2, 3)),
+            2
+        )!!
+        assertTrue(result.frames.isEmpty())
+        assertFalse(result.isComplete)
+    }
+
     @Test fun enforcesSessionLimitAndExpiresIncompleteSessions() {
         val assembler = VoiceNoteAssembler(maxSessions = 1, expiryMillis = 50)
         assertNotNull(assembler.acceptSignal("a", 1, VoiceNoteSignal.Started(1, 8_000, 1), 10))
