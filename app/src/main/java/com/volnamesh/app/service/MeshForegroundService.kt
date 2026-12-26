@@ -108,6 +108,7 @@ class MeshForegroundService : Service() {
     private var audioWakeLock: PowerManager.WakeLock? = null
     @Volatile private var microphoneForegroundEnabled = false
     @Volatile private var locationForegroundEnabled = false
+    @Volatile private var batteryLocationEnabled = false
     @Volatile private var hardwarePttActive = false
 
     override fun onCreate() {
@@ -121,9 +122,15 @@ class MeshForegroundService : Service() {
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP_BATTERY_LOCATION) {
+            batteryLocationEnabled = false
+            locationForegroundEnabled = groupLocationTracker.isActive()
+            updateLocationForegroundType()
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP_LOCATION) {
             groupLocationTracker.stop()
-            locationForegroundEnabled = false
+            locationForegroundEnabled = batteryLocationEnabled
             if (serviceRunning) {
                 val types = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
@@ -146,6 +153,7 @@ class MeshForegroundService : Service() {
                 hardwarePttController.releaseActivePress()
                 groupLocationTracker.stop()
                 locationForegroundEnabled = false
+                batteryLocationEnabled = false
                 notificationJob?.cancel()
                 voiceNoteOutboxRetryJob?.cancel()
                 voiceNoteOutboxRetryJob = null
@@ -168,11 +176,12 @@ class MeshForegroundService : Service() {
 
         val requestedMicrophone = intent?.getBooleanExtra(EXTRA_MICROPHONE, false) == true
         val requestedLocation = intent?.getBooleanExtra(EXTRA_LOCATION, false) == true
+        val requestedBatteryLocation = intent?.getBooleanExtra(EXTRA_BATTERY_LOCATION, false) == true
         if (requestedMicrophone && !hasPermission(Manifest.permission.RECORD_AUDIO)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (requestedLocation &&
+        if ((requestedLocation || requestedBatteryLocation) &&
             !hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) &&
             !hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
         ) {
@@ -183,7 +192,8 @@ class MeshForegroundService : Service() {
         // microphone type until the service is explicitly stopped. AudioRecord is still opened
         // only for a PTT press and is closed on release.
         microphoneForegroundEnabled = microphoneForegroundEnabled || requestedMicrophone
-        locationForegroundEnabled = locationForegroundEnabled || requestedLocation
+        batteryLocationEnabled = batteryLocationEnabled || requestedBatteryLocation
+        locationForegroundEnabled = locationForegroundEnabled || requestedLocation || requestedBatteryLocation
         microphoneForegroundActive = microphoneForegroundEnabled
 
         val foregroundTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -234,6 +244,21 @@ class MeshForegroundService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun updateLocationForegroundType() {
+        if (!serviceRunning) return
+        val types = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                (if (microphoneForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
+                (if (locationForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
+        } else 0
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            buildNotification(bleTransport.peerCount.value, transportManager.networkMode.value),
+            types
+        )
     }
 
     private fun registerBatteryGuardReceiver() {
@@ -712,8 +737,10 @@ class MeshForegroundService : Service() {
         private const val ACTION_START = "com.volnamesh.app.action.START_MESH_SERVICE"
         private const val ACTION_STOP = "com.volnamesh.app.action.STOP_MESH_SERVICE"
         private const val ACTION_STOP_LOCATION = "com.volnamesh.app.action.STOP_LOCATION_SHARING"
+        private const val ACTION_STOP_BATTERY_LOCATION = "com.volnamesh.app.action.STOP_BATTERY_LOCATION"
         private const val EXTRA_MICROPHONE = "include_microphone"
         private const val EXTRA_LOCATION = "include_location"
+        private const val EXTRA_BATTERY_LOCATION = "include_battery_location"
         private const val MAX_HARDWARE_PTT_DURATION_MILLIS = 120_000L
         private const val AUDIO_WAKE_LOCK_TIMEOUT_MILLIS = 5 * 60 * 1_000L
         private const val AUDIO_WAKE_LOCK_RENEW_INTERVAL_MILLIS = 2 * 60 * 1_000L
@@ -722,15 +749,20 @@ class MeshForegroundService : Service() {
         fun createStartIntent(
             context: Context,
             includeMicrophone: Boolean = false,
-            includeLocation: Boolean = false
+            includeLocation: Boolean = false,
+            includeBatteryLocation: Boolean = false
         ): Intent =
             Intent(context, MeshForegroundService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_MICROPHONE, includeMicrophone)
                 .putExtra(EXTRA_LOCATION, includeLocation)
+                .putExtra(EXTRA_BATTERY_LOCATION, includeBatteryLocation)
 
         fun createStopLocationIntent(context: Context): Intent =
             Intent(context, MeshForegroundService::class.java).setAction(ACTION_STOP_LOCATION)
+
+        fun createStopBatteryLocationIntent(context: Context): Intent =
+            Intent(context, MeshForegroundService::class.java).setAction(ACTION_STOP_BATTERY_LOCATION)
 
         fun createStopIntent(context: Context): Intent =
             Intent(context, MeshForegroundService::class.java).setAction(ACTION_STOP)
