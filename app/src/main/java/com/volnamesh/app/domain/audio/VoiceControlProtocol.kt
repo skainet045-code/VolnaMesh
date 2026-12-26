@@ -62,7 +62,7 @@ data class VoiceControlMessage(
 object VoiceControlMessageCodec {
     private const val MAGIC = 0x5643544c // VCTL
     private const val VERSION = 1
-    const val ENCODED_BYTES = 36
+    const val ENCODED_BYTES = 35
 
     fun encode(message: VoiceControlMessage): ByteArray {
         val flags = (if (message.supportsAdpcm) 1 else 0) or
