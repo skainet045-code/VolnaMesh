@@ -33,6 +33,9 @@ import com.volnamesh.app.data.audio.HardwarePttController
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.chat.VoiceNotePacketStore
+import com.volnamesh.app.data.chat.ChatMessageDao
+import com.volnamesh.app.data.chat.IncomingPacketEntity
+import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.domain.audio.PttKeyAction
 import com.volnamesh.app.domain.transport.HybridTransportManager
@@ -63,6 +66,7 @@ class MeshForegroundService : Service() {
     @Inject lateinit var pttAudioPlayer: PttAudioPlayer
     @Inject lateinit var pttAudioRecorder: PttAudioRecorder
     @Inject lateinit var voiceNotePacketStore: VoiceNotePacketStore
+    @Inject lateinit var chatMessageDao: ChatMessageDao
     @Inject lateinit var hardwarePttController: HardwarePttController
     @Inject lateinit var pttChannelStore: PttChannelStore
     @Inject lateinit var audioRouteManager: AudioRouteManager
@@ -70,6 +74,7 @@ class MeshForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var managerStartJob: Job? = null
     private var voiceNoteOutboxRetryJob: Job? = null
+    private var incomingInboxJob: Job? = null
     private var notificationJob: Job? = null
     private var hardwarePttJob: Job? = null
     private var wakeLockObserverJob: Job? = null
@@ -99,6 +104,8 @@ class MeshForegroundService : Service() {
                 notificationJob?.cancel()
                 voiceNoteOutboxRetryJob?.cancel()
                 voiceNoteOutboxRetryJob = null
+                incomingInboxJob?.cancel()
+                incomingInboxJob = null
                 runCatching { pttAudioRecorder.stop(downgradeForegroundService = false) }
                 runCatching { pttAudioPlayer.stop() }
                 runCatching { transportManager.stop() }
@@ -146,6 +153,7 @@ class MeshForegroundService : Service() {
             managerStartJob = serviceScope.launch {
                 try {
                     transportManager.start()
+                    startIncomingInboxPersistence()
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (exception: Exception) {
@@ -171,6 +179,34 @@ class MeshForegroundService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun startIncomingInboxPersistence() {
+        if (incomingInboxJob?.isActive == true) return
+        incomingInboxJob = serviceScope.launch(Dispatchers.IO) {
+            transportManager.incomingDeliveries.collect { delivery ->
+                val packet = delivery.packet
+                val row = IncomingPacketEntity(
+                    packetId = packet.packetId.toString(),
+                    ingress = delivery.ingress.name,
+                    receivedAtEpochMillis = System.currentTimeMillis(),
+                    encodedPacket = MeshPacketCodec.encode(packet)
+                )
+                var persisted = false
+                var retryDelayMillis = 1_000L
+                while (!persisted) {
+                    try {
+                        chatMessageDao.insertIncomingPacket(row)
+                        persisted = true
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        kotlinx.coroutines.delay(retryDelayMillis)
+                        retryDelayMillis = (retryDelayMillis * 2L).coerceAtMost(30_000L)
+                    }
+                }
+            }
+        }
     }
 
     private fun startVoiceNoteOutboxRetry() {
@@ -235,6 +271,7 @@ class MeshForegroundService : Service() {
         wakeLockRenewalJob?.cancel()
         wakeLockObserverJob?.cancel()
         notificationJob?.cancel()
+        incomingInboxJob?.cancel()
         runCatching { mediaSession?.isActive = false }
         runCatching { mediaSession?.release() }
         mediaSession = null
