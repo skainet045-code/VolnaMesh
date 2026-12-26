@@ -116,7 +116,7 @@ class RadarViewModel @Inject constructor(
             bleTransport.nearbyPeers.collect { peers -> mutableState.update { it.copy(nearbyPeers = peers) } }
         }
         viewModelScope.launch {
-            while (true) { mutableState.update { it.copy(bluetoothEnabled = bleTransport.isBluetoothEnabled) }; delay(2_000L) }
+            while (true) { mutableState.update { it.copy(bluetoothEnabled = bleTransport.isBluetoothEnabled, wifiConnectedCount = wifiDirectTransport.connectedPeerCount) }; delay(2_000L) }
         }
         viewModelScope.launch {
             bleTransport.state.collect { status -> mutableState.update { it.copy(bleTransportStatus = status, bleLongRange = bleTransport.currentRadioMode == BleRadioMode.TURBO && bleTransport.hardwareCapabilities?.codedPhySupported == true) } }
