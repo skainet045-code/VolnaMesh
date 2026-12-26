@@ -67,6 +67,30 @@ class MeshRouterTest {
         )
     }
 
+
+    @Test
+    fun localPacketWithoutAvailableRouteDoesNotConsumeReplayId() = runBlocking {
+        val router = MeshRouter()
+        val original = packet()
+
+        assertNull(
+            router.accept(
+                original,
+                ingress = null,
+                availableTransports = emptySet(),
+                bridgeEnabled = true
+            )
+        )
+        val retryWhenRouteAppears = router.accept(
+            original,
+            ingress = null,
+            availableTransports = transports,
+            bridgeEnabled = true
+        )
+        assertNotNull(retryWhenRouteAppears)
+        assertTrue(retryWhenRouteAppears!!.targetTransports.isNotEmpty())
+    }
+
     @Test
     fun explicitLocalRetryCanReusePacketButIncomingDuplicatesRemainBlocked() = runBlocking {
         val router = MeshRouter()
