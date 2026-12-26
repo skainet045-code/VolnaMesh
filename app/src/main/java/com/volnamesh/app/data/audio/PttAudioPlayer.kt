@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.util.concurrent.ConcurrentHashMap
+import java.util.LinkedHashMap
 
 /**
  * Decrypts and plays incoming PTT frames. SpeakerQueue prevents overlapping speakers;
@@ -64,8 +64,9 @@ class PttAudioPlayer(
         maxSpeakers = MAX_SPEAKERS
     )
     private val frameDeduplicator = VoiceFrameDeduplicator(MAX_SEEN_FRAME_IDENTITIES)
-    // Opus decoder state is scoped to a sender/session pair.
-    private val opusDecoders = ConcurrentHashMap<VoiceStreamKey, OpusVoiceCodec.Decoder>()
+    // Bound decoder state: peers can disappear without a clean session-end packet.
+    // Access is synchronized because receive/stop may race during service shutdown.
+    private val opusDecoders = LinkedHashMap<VoiceStreamKey, OpusVoiceCodec.Decoder>(16, 0.75f, true)
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
     private val lastFrameAt = ConcurrentHashMap<String, Long>()
     private val voiceNoteRequests = Channel<VoiceNotePlaybackRequest>(capacity = 1)
@@ -156,7 +157,18 @@ class PttAudioPlayer(
                     runCatching { VoiceCodec.decode(frame.encodedAudio) }.getOrNull()
                 VoiceCodecId.OPUS -> {
                     val key = VoiceStreamKey(senderId, frame.sessionId)
-                    val decoder = opusDecoders.getOrPut(key) { OpusVoiceCodec.createDecoder() }
+                    val decoder = synchronized(opusDecoders) {
+                        opusDecoders[key] ?: OpusVoiceCodec.createDecoder().also {
+                            opusDecoders[key] = it
+                            while (opusDecoders.size > MAX_OPUS_DECODERS) {
+                                val oldest = opusDecoders.entries.iterator()
+                                if (oldest.hasNext()) {
+                                    oldest.next()
+                                    oldest.remove()
+                                }
+                            }
+                        }
+                    }
                     runCatching { decoder.decode(frame.encodedAudio) }.getOrNull()
                 }
             } ?: return null
@@ -201,7 +213,7 @@ class PttAudioPlayer(
         playbackJob = null
         speakerQueue.clear()
         frameDeduplicator.clear()
-        opusDecoders.clear()
+        synchronized(opusDecoders) { opusDecoders.clear() }
         firstFrameAt.clear()
         lastFrameAt.clear()
         mutableActiveSpeaker.value = null
@@ -416,6 +428,7 @@ class PttAudioPlayer(
         private const val MAX_FRAMES_PER_SPEAKER = 12
         private const val MAX_SPEAKERS = 4
         private const val MAX_SEEN_FRAME_IDENTITIES = 2_048
+        private const val MAX_OPUS_DECODERS = 32
         private const val MAX_COMPLETED_NOTES_REPLAY = 4
     }
 }
