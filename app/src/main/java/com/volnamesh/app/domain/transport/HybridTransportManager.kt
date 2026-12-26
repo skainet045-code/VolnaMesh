@@ -78,8 +78,10 @@ class HybridTransportManager(
             batteryStatus.value.systemLow
         )
     )
+    // Keep a bounded in-process inbox for temporary UI subscriber gaps.
+    // Process-death durability still requires the Room inbox.
     private val mutableIncoming = MutableSharedFlow<MeshPacket>(
-        replay = 0,
+        replay = INCOMING_PACKET_REPLAY_CAPACITY,
         extraBufferCapacity = INCOMING_PACKET_CAPACITY
     )
 
@@ -393,6 +395,7 @@ class HybridTransportManager(
 
     companion object {
         private const val INCOMING_PACKET_CAPACITY = 64
+        private const val INCOMING_PACKET_REPLAY_CAPACITY = 64
         private const val INTERNET_DISCONNECT_DEBOUNCE_MILLIS = 5_000L
         private const val MAX_ENCODED_PACKET_BYTES = 300 * 1024
         private const val DEFAULT_CHANNEL_ID = 1
