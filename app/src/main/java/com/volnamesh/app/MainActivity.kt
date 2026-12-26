@@ -102,7 +102,8 @@ class MainActivity : ComponentActivity() {
                             profileViewModel = profileViewModel,
                             onOpenBatterySettings = ::openBatterySettings,
                             pttViewModel = pttViewModel,
-                            onOpenAutostartSettings = ::openAutostartSettings
+                            onOpenAutostartSettings = ::openAutostartSettings,
+                            batteryOptimizationGuidance = batteryOptimizationHelper.userGuidance
                         )
                     }
                 }
