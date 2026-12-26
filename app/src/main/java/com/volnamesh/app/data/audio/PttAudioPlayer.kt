@@ -15,10 +15,13 @@ import com.volnamesh.app.domain.audio.VoiceFrameCodec
 import com.volnamesh.app.domain.audio.VoiceFrameDeduplicator
 import com.volnamesh.app.domain.audio.VoiceNoteAssemblySnapshot
 import com.volnamesh.app.domain.audio.VoiceNoteReceiver
+import com.volnamesh.app.domain.audio.VoiceNotePlaybackPlanner
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +60,7 @@ class PttAudioPlayer(
     )
     private val frameDeduplicator = VoiceFrameDeduplicator(MAX_SEEN_FRAME_IDENTITIES)
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
+    private val voiceNoteRequests = Channel<VoiceNotePlaybackRequest>(capacity = 1)
 
     private val mutableCompletedVoiceNotes = MutableSharedFlow<VoiceNoteAssemblySnapshot>(
         replay = MAX_COMPLETED_NOTES_REPLAY,
@@ -120,9 +124,28 @@ class PttAudioPlayer(
         playbackJob = scope.launch(dispatcher) { playbackLoop() }
     }
 
+    /**
+     * Plays a fully restored note through the same AudioTrack owner as live PTT.
+     * Live PTT always has priority: a newly queued speaker interrupts archive playback
+     * at the next audio-frame boundary.
+     */
+    suspend fun playVoiceNote(snapshot: VoiceNoteAssemblySnapshot): Boolean {
+        val plan = VoiceNotePlaybackPlanner.create(snapshot) ?: return false
+        if (!running || speakerQueue.activeSpeaker != null) return false
+        val result = CompletableDeferred<Boolean>()
+        if (voiceNoteRequests.trySend(VoiceNotePlaybackRequest(plan, result)).isFailure) return false
+        return try {
+            result.await()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            result.cancel()
+            throw cancelled
+        }
+    }
+
     suspend fun stop() {
         if (!running) return
         running = false
+        voiceNoteRequests.tryReceive().getOrNull()?.result?.complete(false)
         receiveJob?.cancelAndJoin()
         playbackJob?.cancelAndJoin()
         receiveJob = null
@@ -144,6 +167,50 @@ class PttAudioPlayer(
                 mutableActiveSpeaker.value = speaker
 
                 if (speaker == null) {
+                    val request = voiceNoteRequests.tryReceive().getOrNull()
+                    if (request != null) {
+                        var completed = true
+                        try {
+                            for (pcm in request.plan.frames) {
+                                if (!request.result.isActive || speakerQueue.activeSpeaker != null) {
+                                    completed = false
+                                    break
+                                }
+                                if (track == null || trackRate != request.plan.sampleRateHz) {
+                                    runCatching { track?.pause() }
+                                    runCatching { track?.flush() }
+                                    runCatching { track?.release() }
+                                    track = createTrack(request.plan.sampleRateHz)
+                                    trackRate = request.plan.sampleRateHz
+                                    track?.play()
+                                }
+                                val output = track
+                                if (output == null) {
+                                    completed = false
+                                    break
+                                }
+                                var offset = 0
+                                while (offset < pcm.size && request.result.isActive &&
+                                    speakerQueue.activeSpeaker == null
+                                ) {
+                                    val written = output.write(
+                                        pcm, offset, pcm.size - offset, WRITE_BLOCKING
+                                    )
+                                    if (written <= 0) break
+                                    offset += written
+                                }
+                                if (offset < pcm.size) {
+                                    completed = false
+                                    break
+                                }
+                                mutableIsPlaying.value = true
+                            }
+                        } finally {
+                            request.result.complete(completed && request.result.isActive)
+                            mutableIsPlaying.value = false
+                        }
+                        continue
+                    }
                     mutableIsPlaying.value = false
                     delay(10)
                     continue
@@ -248,6 +315,11 @@ class PttAudioPlayer(
                 ?: return@runCatching null
         }.getOrNull()
     }
+
+    private data class VoiceNotePlaybackRequest(
+        val plan: com.volnamesh.app.domain.audio.VoiceNotePlaybackPlan,
+        val result: CompletableDeferred<Boolean>
+    )
 
     private data class PlayableFrame(
         val sessionId: Long,
