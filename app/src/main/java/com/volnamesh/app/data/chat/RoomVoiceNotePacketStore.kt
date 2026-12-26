@@ -38,9 +38,22 @@ class RoomVoiceNotePacketStore(
 
     override suspend fun pendingPackets(limit: Int): List<MeshPacket> {
         require(limit in 1..MAX_PENDING_BATCH)
-        return dao.getPendingVoiceNotePackets(limit).map { row ->
-            MeshPacketCodec.decode(row.encodedPacket)
+        val packets = mutableListOf<MeshPacket>()
+        dao.getPendingVoiceNotePackets(limit).forEach { row ->
+            val packet = try {
+                MeshPacketCodec.decode(row.encodedPacket).also { decoded ->
+                    require(decoded.packetId.toString() == row.packetId)
+                    require(decoded.payloadType == MeshPayloadType.VOICE_NOTE)
+                }
+            } catch (_: Exception) {
+                // Isolate malformed storage records so one damaged row cannot block
+                // every later voice note. Keep the encrypted bytes for diagnostics.
+                dao.markVoiceNotePacketCorrupt(row.packetId)
+                null
+            }
+            if (packet != null) packets += packet
         }
+        return packets
     }
 
     override suspend fun markTransportAccepted(packetId: UUID) {
