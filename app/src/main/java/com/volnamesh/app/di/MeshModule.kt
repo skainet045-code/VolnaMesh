@@ -111,11 +111,7 @@ object MeshModule {
 
     @Provides
     @Singleton
-    fun provideInternetMqttTransport(
-        identityStore: NodeIdentityStore
-    ): InternetMqttTransport = InternetMqttTransport(
-        clientId = identityStore.getOrCreateNodeId().take(23)
-    )
+    fun provideInternetMqttTransport(): InternetMqttTransport = InternetMqttTransport()
 
     @Provides
     @Singleton

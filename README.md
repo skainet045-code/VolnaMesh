@@ -54,26 +54,34 @@ ScanFilter по UUID повышает адресность сканирован�
 5. **Рация и полезные функции** — Compose PTT UI, каналы 1–99/закрытые каналы, radar, SOS-компас, офлайн-передача APK.
 6. **Mesh-чат и релиз** — Room, личные/общие диалоги, голосовые сообщения, R8/ProGuard и подготовка RuStore release.
 
-Этапы выполняются последовательно. Следующий этап начинается только после отдельной команды пользователя.
+Функциональные блоки этапов 1–6 собраны в единую интеграционную линию версии 1.0.0. Интеграционный PR проходит общую CI-проверку; аппаратная валидация остаётся отдельным обязательным релизным gate.
 
-## Текущий статус
+## Статус версии 1.0.0
 
-- Этапы 1–2 подготовлены отдельными draft PR; не считать слитыми в main без отдельной проверки.
-- **Этапы 3–4:** программная реализация находится в ветке stage-3-4-hybrid-transport-ptt. Hosted CI для соответствующего HEAD ранее проходил unit tests, lintDebug, assembleDebug, assembleRelease и upload APK artifact.
-- **Этап 5A/5B:** UI рации/радара, Room-чат, голосовые заметки, профиль и офлайн-передача APK реализованы в draft PR #4: https://github.com/skainet045-code/VolnaMesh/pull/4.
-- **Пакет пользовательских функций и RuStore release:** отдельная ветка stage-6-user-pack и draft PR #7: https://github.com/skainet045-code/VolnaMesh/pull/7. В неё добавлены hardware PTT, platform MediaSession для медиакнопок гарнитуры, AudioRouteManager, PARTIAL_WAKE_LOCK на активном аудио, три профиля питания, OEM battery helper, signing configuration, RuStore listing и CI для APK/AAB.
-- PR #7 остаётся draft и не слит. main не затрагивался.
-- CI нужно сверять именно с последним HEAD PR #7; ранее прошедшие тесты policy-классов не подтверждают всю финальную интеграцию. Перед публикацией нужны unit tests, lint, Debug APK, Release APK/AAB и проверка подписи.
-- **Физические испытания обязательны:** volume-key PTT, Bluetooth Classic/LE Audio и проводные гарнитуры, кнопки media-session, воспроизведение при выключенном экране, фактический аудиомаршрут, battery auto-survival, Xiaomi/Redmi/POCO, Samsung, HONOR/Huawei. Hosted CI эти свойства проверить не может.
-- RuStore release copy находится в docs/rustore-listing.md. Локальная/CI подпись включается только при наличии собственного release keystore и секретов. Keystore и пароли не хранятся в git.
+Ветка `release/v1.0.0-integration` объединяет функциональные блоки всех шести этапов в одну release-candidate линию:
+
+1. **Основа Android:** Kotlin/JDK 17, SDK 35, Hilt, MVVM, onboarding, разрешения и foreground service.
+2. **Mesh-протокол:** бинарный MeshPacket, CRC32 fragmentation, TTL relay, packet-ID deduplication и AES-GCM.
+3. **Гибридный транспорт:** BLE/GATT с capability-gated Long Range, Wi-Fi Direct и необязательный MQTT over TLS с тремя публичными брокерами.
+4. **PTT:** IMA ADPCM, AudioRecord/AudioTrack, аппаратные NS/AEC при наличии, Roger Beep, очередь говорящих и аудиомаршрутизация.
+5. **Рация и полезные функции:** четыре Compose-раздела Radio/Radar/Chats/Profile, SOS-компас, офлайн-передача APK, каналы и голосовые заметки.
+6. **Чат и релизная подготовка:** Room persistence/replay protection, Hardware PTT, профили питания, OEM battery helper, ProGuard/R8, RuStore listing и CI APK/AAB.
+
+Это интеграционная ветка и PR к `main`, а не уже опубликованный релиз. Не следует считать PR слитым до review и явного merge.
+
+- CI для исходных интеграционных веток проходил отдельно; общий итоговый PR обязан пройти unit tests, lintDebug, assembleDebug, assembleRelease и bundleRelease на одном HEAD.
+- Физические проверки обязательны: два телефона BLE↔MQTT, Coded PHY, гарнитуры и volume-key PTT, экран выключен, Android 8–15 и OEM-прошивки.
+- Публичные MQTT брокеры — best-effort без SLA/ACL; они могут быть недоступны в отдельных сетях. Payload MeshPacket шифруется AES-GCM до публикации.
+- Для публикации нужны собственный release keystore, секреты подписи и проверка APK/AAB в RuStore Console. CI без секретов создаёт непубликационные unsigned release artifacts.
+- RuStore listing находится в `docs/rustore-listing.md`.
 
 ## Разрешения и фоновые ограничения
 
 Разрешения запрашиваются отдельно перед включением соответствующей функции. Android 13+ использует NEARBY_WIFI_DEVICES для Wi-Fi Direct; на Android 8–12 применяется разрешение местоположения для discovery. Bluetooth runtime permissions применяются начиная с Android 12. SOS-компас отдельно использует точное местоположение. Микрофон запрашивается отдельно при запуске PTT. Battery optimization и OEM autostart настраиваются самим владельцем устройства через системные экраны.
 
-## Что пока не входит в транспортный инкремент
+## Ограничения версии 1.0.0
 
-Bluetooth Classic RFCOMM не реализован в текущей интеграционной ветке. Публичные MQTT-брокеры не дают гарантированной доставки, broker-side privacy или ACL. Persistent history/dedup в Room, чат, профиль, APK transfer/QR и release engineering остаются в следующем блоке (шаг Б).
+Bluetooth Classic RFCOMM не входит в текущую реализацию. Coded PHY/Extended Advertising доступны только на совместимых чипсетах и прошивках; TX power и радиодальность не гарантируются. Публичные MQTT-брокеры не дают SLA, broker-side privacy или ACL, а QoS 1 не является подтверждением обработки сообщения конечным приложением. Успешная hosted CI-сборка не заменяет проверку радиоканала, микрофона, динамиков, гарнитур, фоновых ограничений и OEM battery policies.
 
 ## Аппаратная тангента и аудиовыход
 

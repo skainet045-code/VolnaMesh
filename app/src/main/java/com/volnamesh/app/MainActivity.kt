@@ -14,17 +14,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -32,6 +38,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.core.power.BatteryOptimizationHelper
+import com.volnamesh.app.domain.transport.HybridTransportManager
+import com.volnamesh.app.domain.transport.NetworkMode
 import com.volnamesh.app.presentation.onboarding.OnboardingPermissionPolicy
 import com.volnamesh.app.presentation.onboarding.OnboardingViewModel
 import com.volnamesh.app.presentation.onboarding.PermissionFeature
@@ -55,6 +63,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var meshUiActive = false
 
     @Inject lateinit var batteryOptimizationHelper: BatteryOptimizationHelper
+    @Inject lateinit var transportManager: HybridTransportManager
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -72,6 +81,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val onboarding by onboardingViewModel.uiState.collectAsStateWithLifecycle()
+            val networkMode by transportManager.networkMode.collectAsStateWithLifecycle()
+            val bridgeEnabled by transportManager.bridgeEnabledByUser.collectAsStateWithLifecycle()
             var showOnboarding by remember { mutableStateOf(true) }
             VolnaTheme {
                 Surface(
@@ -97,16 +108,37 @@ class MainActivity : ComponentActivity() {
                             ) { Text("Открыть ВолнаMesh") }
                         }
                     } else {
-                        VolnaMainHost(
-                            radioViewModel = radioViewModel,
-                            radarViewModel = radarViewModel,
-                            chatViewModel = chatViewModel,
-                            profileViewModel = profileViewModel,
-                            onOpenBatterySettings = ::openBatterySettings,
-                            pttViewModel = pttViewModel,
-                            onOpenAutostartSettings = ::openAutostartSettings,
-                            batteryOptimizationGuidance = batteryOptimizationHelper.userGuidance
-                        )
+                        Column(Modifier.fillMaxSize()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    if (networkMode == NetworkMode.ONLINE_HYBRID) "🟢 Онлайн + Mesh"
+                                    else "🟠 Автономный эфир",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text("Интернет-шлюз", style = MaterialTheme.typography.labelSmall)
+                                Switch(
+                                    checked = bridgeEnabled,
+                                    onCheckedChange = transportManager::setBridgeEnabled
+                                )
+                            }
+                            Box(Modifier.weight(1f)) {
+                                VolnaMainHost(
+                                radioViewModel = radioViewModel,
+                                radarViewModel = radarViewModel,
+                                chatViewModel = chatViewModel,
+                                profileViewModel = profileViewModel,
+                                onOpenBatterySettings = ::openBatterySettings,
+                                pttViewModel = pttViewModel,
+                                onOpenAutostartSettings = ::openAutostartSettings,
+                                batteryOptimizationGuidance = batteryOptimizationHelper.userGuidance
+                            )
+                            }
+                        }
                     }
                 }
             }
