@@ -31,7 +31,6 @@ import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.PacketFragmenter
-import com.volnamesh.app.domain.mesh.PacketReassembler
 import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
@@ -109,7 +108,7 @@ class BleMeshTransport(
     private val capabilities: BleCapabilities? = adapter?.let(BleCapabilities::fromAdapter)
     val hardwareCapabilities: BleCapabilities? get() = capabilities
     val currentScanMode: BleScanMode get() = scanMode
-    private val reassembler = PacketReassembler(maxPendingTransfers = MAX_PENDING_TRANSFERS)
+    private val reassembler = BlePeerPacketReassembly()
     private val connectedGattPeers = ConcurrentHashMap<String, GattPeer>()
     private val connectingAddresses = ConcurrentHashMap.newKeySet<String>()
     private val connectionAttempts = BleConnectionAttemptRegistry()
@@ -206,6 +205,7 @@ class BleMeshTransport(
         connectingAddresses.clear()
         connectionAttempts.clear()
         serverPeers.clear()
+        reassembler.clear()
         discoveredAddresses.clear()
         mutablePeerCount.value = 0
         mutableNearbyPeers.value = emptyList()
@@ -825,6 +825,7 @@ class BleMeshTransport(
         ) {
             if (!running) {
                 serverPeers.remove(device.address)
+                reassembler.removePeer(device.address)
                 updatePeerCount()
                 return
             }
@@ -832,6 +833,7 @@ class BleMeshTransport(
                 serverPeers.add(device.address)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 serverPeers.remove(device.address)
+                reassembler.removePeer(device.address)
             }
             updatePeerCount()
         }
@@ -854,7 +856,7 @@ class BleMeshTransport(
             } else {
                 val packet = runCatching {
                     val fragment = BlePacketFragmentCodec.decode(value)
-                    reassembler.accept(fragment)
+                    reassembler.accept(device.address, fragment)
                 }.getOrElse {
                     responseStatus = BluetoothGatt.GATT_FAILURE
                     null
