@@ -47,6 +47,25 @@ class MeshRouterTest {
     }
 
     @Test
+    fun forgedPacketWithReusedUuidCannotPoisonLegitimatePacket() {
+        val router = MeshRouter()
+        val legitimate = packet()
+        val forged = legitimate.copy(encryptedPayload = byteArrayOf(9, 8, 7))
+
+        // The relay cannot decrypt every channel, but a different ciphertext must
+        // not reserve the legitimate packet's UUID in the deduplication cache.
+        assertNotNull(
+            router.accept(forged, MeshTransportId.BLE, transports, bridgeEnabled = true)
+        )
+        assertNotNull(
+            router.accept(legitimate, MeshTransportId.WIFI_DIRECT, transports, bridgeEnabled = true)
+        )
+        assertNull(
+            router.accept(legitimate, MeshTransportId.INTERNET_MQTT, transports, bridgeEnabled = true)
+        )
+    }
+
+    @Test
     fun ttlOneIsDeliveredLocallyButNotForwarded() {
         val decision = MeshRouter().accept(
             packet(ttl = 1),
