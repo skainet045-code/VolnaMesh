@@ -26,6 +26,9 @@ interface ChatMessageDao {
     @Query("SELECT * FROM chat_messages WHERE conversationId = :sessionKey AND payloadType = 7 ORDER BY timestampEpochMillis ASC")
     suspend fun getVoiceNotePackets(sessionKey: String): List<ChatMessageEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM chat_messages WHERE conversationId = :sessionKey AND payloadType = 7 AND routeLabel = 'voice-note-aborted')")
+    suspend fun hasVoiceNoteAbortTombstone(sessionKey: String): Boolean
+
     @Query("DELETE FROM chat_messages WHERE conversationId = :sessionKey AND payloadType = 7")
     suspend fun deleteVoiceNotePackets(sessionKey: String): Int
 
