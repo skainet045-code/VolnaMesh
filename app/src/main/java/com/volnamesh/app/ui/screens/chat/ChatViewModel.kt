@@ -192,7 +192,7 @@ class ChatViewModel @Inject constructor(
     private suspend fun persistIncoming(packet: MeshPacket) {
         try {
             val key = channelKeys.keyFor(packet.channelId) ?: return
-            val text = ChatTextCodec.decode(encryption.open(packet, key))
+            ChatTextCodec.decode(encryption.open(packet, key))
             dao.insert(packet.toEntity())
         } catch (cancelled: CancellationException) {
             throw cancelled
