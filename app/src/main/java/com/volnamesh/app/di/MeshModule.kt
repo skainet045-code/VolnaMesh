@@ -14,6 +14,7 @@ import com.volnamesh.app.data.audio.RogerBeep
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.data.transport.mqtt.InternetMqttTransport
 import com.volnamesh.app.data.transport.wifi.WifiDirectTransport
+import com.volnamesh.app.domain.audio.VoiceNoteReceiver
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.ui.screens.radar.CompassSensorManager
@@ -65,6 +66,10 @@ object MeshModule {
     fun provideChannelKeyProvider(
         provider: InMemoryChannelKeyProvider
     ): ChannelKeyProvider = provider
+
+    @Provides
+    @Singleton
+    fun provideVoiceNoteReceiver(): VoiceNoteReceiver = VoiceNoteReceiver()
 
     @Provides
     @Singleton
@@ -147,12 +152,14 @@ object MeshModule {
         identityStore: NodeIdentityStore,
         channelKeys: ChannelKeyProvider,
         packetEncryption: MeshPacketEncryption,
-        transportManager: HybridTransportManager
+        transportManager: HybridTransportManager,
+        voiceNoteReceiver: VoiceNoteReceiver
     ): PttAudioPlayer = PttAudioPlayer(
         context = context,
         localNodeId = identityStore.getOrCreateNodeId(),
         channelKeys = channelKeys,
         packetEncryption = packetEncryption,
-        transportManager = transportManager
+        transportManager = transportManager,
+        voiceNoteReceiver = voiceNoteReceiver
     )
 }
