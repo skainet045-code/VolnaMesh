@@ -51,8 +51,8 @@ internal object BleIdentityFragmentCodec {
     fun decode(bytes: ByteArray): Fragment {
         require(bytes.size > HEADER_BYTES)
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-        require(buffer.get().toInt() and 0xff == MAGIC_0)
-        require(buffer.get().toInt() and 0xff == MAGIC_1)
+        require((buffer.get().toInt() and 0xff) == MAGIC_0)
+        require((buffer.get().toInt() and 0xff) == MAGIC_1)
         val transferId = buffer.get().toInt() and 0xff
         val index = buffer.get().toInt() and 0xff
         val count = buffer.get().toInt() and 0xff
