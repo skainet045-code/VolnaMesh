@@ -222,10 +222,11 @@ class HybridTransportManager(
                 combine(
                     bleTransport.state,
                     wifiTransport.state,
-                    mutableInternetAvailable
-                ) { bleState, wifiState, internetAvailable ->
+                    mqttTransport.state,
+                    mutableEffectiveBridge
+                ) { bleState, wifiState, mqttState, bridgeEnabled ->
                     HybridTransportPolicy.resolveNetworkMode(
-                        mqttConnected = internetAvailable,
+                        mqttConnected = bridgeEnabled && mqttState == TransportStatus.CONNECTED,
                         localMeshConnected = bleState == TransportStatus.CONNECTED ||
                             wifiState == TransportStatus.CONNECTED
                     )
