@@ -83,7 +83,7 @@ MeshForegroundService запускает local Mesh manager и показыва�
 ## UI, локальная история и офлайн-распространение (этапы 5A–6)
 
 - Тактическая OLED-тема находится в `ui/theme`; четыре раздела приложения подключены через `VolnaMainHost`: Рация, Радар, Чаты и Профиль.
-- ChatViewModel отправляет/принимает TEXT через HybridTransportManager и MeshPacketEncryption. Room сохраняет бинарный MeshPacket с AES-GCM ciphertext; открытый текст в БД не записывается.
+- ChatViewModel отправляет/принимает TEXT через HybridTransportManager и MeshPacketEncryption. Room сохраняет бинарный MeshPacket с AES-GCM ciphertext; открытый текст в БД не записывается. Схема Room v2 добавляет `packet_replay` через миграцию v1→v2, которая сохраняет существующую таблицу чата; destructive migration для этой базы отключена.
 - Личные сообщения адресуются recipient node ID; открытые сообщения канала используют BROADCAST. Отображение реального transport-hop/RSSI для каждого chat packet пока не поддерживается API HybridTransportManager, поэтому UI не выдаёт предположительную метку маршрута за факт.
 - Voice note capture подключён к PttAudioRecorder/VOICE_NOTE; PttAudioPlayer воспроизводит входящие voice frames в фоне. Отдельная история/предпрослушивание/визуализация voice note в чате ещё требует доработки.
 - LocalProfileStore хранит позывной с AES-GCM/Android Keystore; NodeIdentityStore предоставляет постоянный случайный 8-byte node ID.
