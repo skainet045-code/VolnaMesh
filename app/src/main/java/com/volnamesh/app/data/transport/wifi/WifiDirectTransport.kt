@@ -248,7 +248,13 @@ class WifiDirectTransport(
         withContext(Dispatchers.Main.immediate) {
             manager.discoverPeers(activeChannel, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
-                    if (started.get()) mutableState.value = TransportStatus.CONNECTED
+                    if (started.get()) {
+                        mutableState.value = if (activeSocket?.isConnected == true && activeSocket?.isClosed == false) {
+                            TransportStatus.CONNECTED
+                        } else {
+                            TransportStatus.DEGRADED
+                        }
+                    }
                 }
 
                 override fun onFailure(reason: Int) {
@@ -267,7 +273,7 @@ class WifiDirectTransport(
                         WifiP2pManager.WIFI_P2P_STATE_DISABLED
                     )
                     mutableState.value = if (
-                        state == WifiP2pManager.WIFI_P2P_STATE_ENABLED && started.get()
+                        false
                     ) TransportStatus.CONNECTED else TransportStatus.DEGRADED
                 }
 
@@ -302,10 +308,10 @@ class WifiDirectTransport(
             manager.requestConnectionInfo(activeChannel) { info: WifiP2pInfo? ->
                 if (info == null || !info.groupFormed) {
                     scope.launch { closeSocketJobs() }
-                    if (started.get()) mutableState.value = TransportStatus.CONNECTED
+                    if (started.get()) mutableState.value = TransportStatus.DEGRADED
                     return@requestConnectionInfo
                 }
-                mutableState.value = TransportStatus.CONNECTED
+                mutableState.value = TransportStatus.DEGRADED
                 if (info.isGroupOwner) {
                     startGroupOwnerServer()
                 } else {
@@ -343,7 +349,9 @@ class WifiDirectTransport(
                             }
                             closeActiveSocket()
                             activeSocket = socket
+                            mutableState.value = TransportStatus.CONNECTED
                             readSocketLoop(socket)
+                            if (started.get()) mutableState.value = TransportStatus.DEGRADED
                         } catch (_: SocketTimeoutException) {
                             // Poll cancellation and service lifecycle.
                         } catch (_: SocketException) {
@@ -379,8 +387,10 @@ class WifiDirectTransport(
                         socket.tcpNoDelay = true
                         closeActiveSocket()
                         activeSocket = socket
+                        mutableState.value = TransportStatus.CONNECTED
                         readSocketLoop(socket)
                         if (!started.get()) break
+                        mutableState.value = TransportStatus.DEGRADED
                         val connectionDuration =
                             android.os.SystemClock.elapsedRealtime() - connectionStartedAt
                         retryDelayMs = if (connectionDuration >= STABLE_CONNECTION_RESET_MS) {
