@@ -16,9 +16,9 @@ data class SignedSosEnvelope(
 ) {
     init {
         require(senderNodeId.matches(Regex("[a-f0-9]{16}")))
-        require(encodedPublicKey.isNotEmpty() && encodedPublicKey.size <= MAX_PUBLIC_KEY_BYTES)
+        require(encodedPublicKey.isNotEmpty())
         require(encodedLocationPayload.size == SosLocationPayloadCodec.ENCODED_BYTES)
-        require(signature.isNotEmpty() && signature.size <= MAX_SIGNATURE_BYTES)
+        require(signature.isNotEmpty())
     }
 }
 
@@ -49,6 +49,8 @@ object SignedSosEnvelopeCodec {
     }
 
     fun encode(envelope: SignedSosEnvelope): ByteArray {
+        require(envelope.encodedPublicKey.size <= MAX_PUBLIC_KEY_BYTES)
+        require(envelope.signature.size <= MAX_SIGNATURE_BYTES)
         val output = ByteArrayOutputStream()
         DataOutputStream(output).use { data ->
             data.writeInt(MAGIC)
