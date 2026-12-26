@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -126,6 +127,9 @@ class HybridTransportManager(
         }
     ) = lifecycleMutex.withLock {
         if (started) return@withLock
+        // Read the persisted opt-out before any transport can start; otherwise a
+        // cold launch could briefly enable MQTT using the in-memory default.
+        settingsStore?.bridgeEnabled?.first()?.let { mutableRequestedBridge.value = it }
         require(channelTopics.isNotEmpty() && channelTopics.keys.all { it in 1..99 }) {
             "Channel topic map must contain valid Mesh channel IDs"
         }
