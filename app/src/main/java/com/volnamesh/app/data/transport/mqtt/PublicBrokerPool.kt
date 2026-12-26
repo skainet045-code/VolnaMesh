@@ -72,9 +72,9 @@ class PublicBrokerPool(
             PublicMqttBroker("broker.emqx.io")
         )
         private val INSECURE_TCP_FALLBACK = listOf(
-            PublicMqttBroker("broker.hivemq.com", TCP_PORT, "tcp"),
-            PublicMqttBroker("test.mosquitto.org", TCP_PORT, "tcp"),
-            PublicMqttBroker("broker.emqx.io", TCP_PORT, "tcp")
+            PublicMqttBroker("broker.hivemq.com", PublicMqttBroker.TCP_PORT, "tcp"),
+            PublicMqttBroker("test.mosquitto.org", PublicMqttBroker.TCP_PORT, "tcp"),
+            PublicMqttBroker("broker.emqx.io", PublicMqttBroker.TCP_PORT, "tcp")
         )
     }
 }
