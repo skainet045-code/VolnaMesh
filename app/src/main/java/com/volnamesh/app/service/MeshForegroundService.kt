@@ -9,6 +9,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.location.Location
+import android.location.LocationManager
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.session.MediaSession
@@ -25,6 +28,11 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.MainActivity
 import com.volnamesh.app.R
+import com.volnamesh.app.core.crypto.ChannelKeyProvider
+import com.volnamesh.app.core.crypto.MeshPacketEncryption
+import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.core.identity.LocalProfileStore
+import com.volnamesh.app.data.power.DeadManBatteryMonitor
 import com.volnamesh.app.core.audio.AudioRouteManager
 import com.volnamesh.app.core.audio.PttChannelStore
 import com.volnamesh.app.core.power.MeshSystemMonitor
@@ -36,6 +44,12 @@ import com.volnamesh.app.data.location.GroupLocationTracker
 import com.volnamesh.app.data.chat.VoiceNotePacketStore
 import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.chat.IncomingPacketEntity
+import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.domain.mesh.MeshPayloadType
+import com.volnamesh.app.domain.mesh.SosLocationPayload
+import com.volnamesh.app.domain.mesh.SosLocationPayloadCodec
+import com.volnamesh.app.domain.mesh.SignedSosEnvelope
+import com.volnamesh.app.domain.mesh.SignedSosEnvelopeCodec
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
@@ -53,6 +67,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import java.nio.charset.StandardCharsets
+import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -70,6 +86,11 @@ class MeshForegroundService : Service() {
     @Inject lateinit var voiceNotePacketStore: VoiceNotePacketStore
     @Inject lateinit var chatMessageDao: ChatMessageDao
     @Inject lateinit var groupLocationTracker: GroupLocationTracker
+    @Inject lateinit var deadManBatteryMonitor: DeadManBatteryMonitor
+    @Inject lateinit var channelKeys: ChannelKeyProvider
+    @Inject lateinit var packetEncryption: MeshPacketEncryption
+    @Inject lateinit var identityStore: NodeIdentityStore
+    @Inject lateinit var localProfileStore: LocalProfileStore
     @Inject lateinit var hardwarePttController: HardwarePttController
     @Inject lateinit var pttChannelStore: PttChannelStore
     @Inject lateinit var audioRouteManager: AudioRouteManager
@@ -83,6 +104,7 @@ class MeshForegroundService : Service() {
     private var wakeLockObserverJob: Job? = null
     private var wakeLockRenewalJob: Job? = null
     private var hardwarePttTimeoutJob: Job? = null
+    private var batteryGuardReceiver: BatteryGuardReceiver? = null
     private var mediaSession: MediaSession? = null
     private var audioWakeLock: PowerManager.WakeLock? = null
     @Volatile private var microphoneForegroundEnabled = false
@@ -95,6 +117,7 @@ class MeshForegroundService : Service() {
         createMediaSession()
         observeHardwarePttEvents()
         observeAudioWakeLock()
+        registerBatteryGuardReceiver()
     }
 
     @SuppressLint("MissingPermission")
@@ -214,6 +237,108 @@ class MeshForegroundService : Service() {
         return START_STICKY
     }
 
+    private fun registerBatteryGuardReceiver() {
+        if (batteryGuardReceiver != null) return
+        val receiver = BatteryGuardReceiver { percent, charging ->
+            serviceScope.launch(Dispatchers.IO) {
+                val claimed = runCatching {
+                    deadManBatteryMonitor.onBatteryChanged(percent, charging)
+                }.getOrDefault(false)
+                if (claimed) sendAutomaticBatteryBeacon(percent)
+            }
+        }
+        batteryGuardReceiver = receiver
+        val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(receiver, filter)
+        }
+    }
+
+    private suspend fun sendAutomaticBatteryBeacon(percent: Int) {
+        if (!transportManager.awaitStarted(1_000L)) {
+            showPttMessage("АВТО-МАЯК 5%: Mesh-транспорт не запущен, отправка невозможна.")
+            return
+        }
+        val location = lastRecentLocation()
+        val callSign = localProfileStore.callSign()?.takeIf { it.isNotBlank() } ?: identityStore.getOrCreateNodeId()
+        val coordinateText = location?.let {
+            val lat = String.format(java.util.Locale.US, "%.6f", it.latitude)
+            val lon = String.format(java.util.Locale.US, "%.6f", it.longitude)
+            "$lat, $lon • https://maps.google.com/?q=$lat,$lon"
+        } ?: "координаты недоступны (нет свежего GPS-fix)"
+        val alertText = "⚠️ АВТО-МАЯК РАЗРЯДА: У $callSign осталось $percent% батареи! Последние координаты: $coordinateText"
+        val activeChannels = (listOf(1) + (2..99)).filter { channelKeys.keyFor(it) != null }
+        var accepted = false
+        for (channelId in activeChannels) {
+            val key = channelKeys.keyFor(channelId) ?: continue
+            if (channelId > 1 && location != null) {
+                val payload = SosLocationPayloadCodec.encode(
+                    SosLocationPayload(
+                        latitude = location.latitude,
+                        longitude = location.longitude,
+                        accuracyMeters = location.accuracy.takeIf { it.isFinite() }?.coerceIn(0f, 50_000f) ?: 0f,
+                        createdAtEpochMillis = location.time.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                )
+                val packetId = UUID.randomUUID()
+                val senderId = identityStore.getOrCreateNodeId()
+                val signature = identityStore.signWithDeviceKey(
+                    SignedSosEnvelopeCodec.signingBytes(senderId, packetId, channelId, payload)
+                )
+                val envelope = SignedSosEnvelopeCodec.encode(
+                    SignedSosEnvelope(
+                        senderNodeId = senderId,
+                        packetId = packetId,
+                        channelId = channelId,
+                        encodedPublicKey = identityStore.getSigningPublicKeyEncoded(),
+                        encodedLocationPayload = payload,
+                        signature = signature
+                    )
+                )
+                val sosPacket = packetEncryption.seal(
+                    plaintext = envelope,
+                    key = key,
+                    senderId = senderId,
+                    channelId = channelId,
+                    payloadType = MeshPayloadType.SOS_BEACON,
+                    packetId = packetId
+                )
+                accepted = runCatching { transportManager.send(sosPacket) }.getOrDefault(false) || accepted
+            }
+            val textPacket = packetEncryption.seal(
+                plaintext = alertText.toByteArray(StandardCharsets.UTF_8),
+                key = key,
+                senderId = identityStore.getOrCreateNodeId(),
+                channelId = channelId,
+                payloadType = MeshPayloadType.TEXT
+            )
+            accepted = runCatching { transportManager.send(textPacket) }.getOrDefault(false) || accepted
+        }
+        showPttMessage(
+            if (accepted) "АВТО-МАЯК 5% отправлен • $callSign"
+            else "АВТО-МАЯК 5% сформирован, но нет доступного Mesh-маршрута."
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun lastRecentLocation(): Location? {
+        if (!hasPermission(Manifest.permission.ACCESS_FINE_LOCATION) &&
+            !hasPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
+        ) return null
+        val manager = getSystemService(LocationManager::class.java) ?: return null
+        val now = System.currentTimeMillis()
+        return manager.getProviders(true).asSequence()
+            .mapNotNull { provider ->
+                runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+            }
+            .filter { it.latitude.isFinite() && it.longitude.isFinite() }
+            .filter { it.time > 0L && now - it.time in 0L..MAX_BATTERY_BEACON_LOCATION_AGE_MILLIS }
+            .maxByOrNull { it.time }
+    }
+
     private fun startIncomingInboxPersistence() {
         if (incomingInboxJob?.isActive == true) return
         incomingInboxJob = serviceScope.launch(Dispatchers.IO) {
@@ -301,6 +426,8 @@ class MeshForegroundService : Service() {
 
     override fun onDestroy() {
         runCatching { groupLocationTracker.stop() }
+        batteryGuardReceiver?.let { receiver -> runCatching { unregisterReceiver(receiver) } }
+        batteryGuardReceiver = null
         serviceRunning = false
         microphoneForegroundActive = false
         hardwarePttTimeoutJob?.cancel()
@@ -570,6 +697,7 @@ class MeshForegroundService : Service() {
         private const val MAX_HARDWARE_PTT_DURATION_MILLIS = 120_000L
         private const val AUDIO_WAKE_LOCK_TIMEOUT_MILLIS = 5 * 60 * 1_000L
         private const val AUDIO_WAKE_LOCK_RENEW_INTERVAL_MILLIS = 2 * 60 * 1_000L
+        private const val MAX_BATTERY_BEACON_LOCATION_AGE_MILLIS = 15 * 60 * 1_000L
 
         fun createStartIntent(
             context: Context,
