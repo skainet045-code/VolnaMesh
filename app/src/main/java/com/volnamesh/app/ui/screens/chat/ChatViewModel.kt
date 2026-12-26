@@ -783,12 +783,12 @@ class ChatViewModel @Inject constructor(
         ) return true
 
         // Keep encrypted packets queued until the user supplies the channel key.
-        if (packet.payloadType in setOf(MeshPayloadType.TEXT, MeshPayloadType.IMAGE_WEBP, MeshPayloadType.VOICE_NOTE, MeshPayloadType.CONTROL) &&
+        if (packet.payloadType in setOf(MeshPayloadType.TEXT, MeshPayloadType.SOS_BEACON_TEXT, MeshPayloadType.IMAGE_WEBP, MeshPayloadType.VOICE_NOTE, MeshPayloadType.CONTROL) &&
             channelKeys.keyFor(packet.channelId) == null
         ) return false
 
         when (packet.payloadType) {
-            MeshPayloadType.TEXT -> persistIncoming(packet, routeLabel)
+            MeshPayloadType.TEXT, MeshPayloadType.SOS_BEACON_TEXT -> persistIncoming(packet, routeLabel)
             MeshPayloadType.IMAGE_WEBP -> persistIncomingImage(packet, routeLabel)
             MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
             MeshPayloadType.CONTROL -> handleVoiceControl(packet)
@@ -922,7 +922,7 @@ class ChatViewModel @Inject constructor(
         ChatMessageUi(
             packetId = row.packetId,
             senderId = row.senderId,
-            text = if (packet.payloadType == MeshPayloadType.TEXT) ChatTextCodec.decode(clear) else "",
+            text = if (packet.payloadType in setOf(MeshPayloadType.TEXT, MeshPayloadType.SOS_BEACON_TEXT)) ChatTextCodec.decode(clear) else "",
             timestampEpochMillis = row.timestampEpochMillis,
             outgoing = row.senderId == localNodeId,
             routeLabel = row.routeLabel,
