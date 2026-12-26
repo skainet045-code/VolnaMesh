@@ -11,7 +11,7 @@ object ApkSharer {
     fun prepareInstallableApk(context: Context): Uri {
         val source = File(context.applicationInfo.sourceDir)
         check(source.isFile && source.length() > 0L) { "Не найден установленный APK" }
-        val destination = File(context.cacheDir, "volnamesh-share.apk")
+        val shareDirectory = File(context.cacheDir, "apk_share").apply {\n            if (!exists()) mkdirs()\n            check(isDirectory) { "Не удалось создать каталог для передачи APK" }\n        }\n        val destination = File(shareDirectory, "VolnaMesh.apk")\n        if (destination.exists()) check(destination.delete()) { "Не удалось заменить предыдущий APK" }
         FileInputStream(source).use { input ->
             FileOutputStream(destination).use { output -> input.copyTo(output) }
         }
