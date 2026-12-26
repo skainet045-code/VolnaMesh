@@ -1,7 +1,7 @@
 package com.volnamesh.app.core.power
 
 object BatteryPowerPolicy {
-    const val LOW_BATTERY_THRESHOLD_PERCENT = 15
+    const val LOW_BATTERY_THRESHOLD_PERCENT = 20
 
     fun isBridgeAllowed(
         userEnabled: Boolean,
