@@ -528,7 +528,7 @@ class BleMeshTransport(
             IDENTITY_PROOF_MAGIC -> {
                 val session = serverHandshakeSessions[address]
                     ?: return BluetoothGatt.GATT_FAILURE
-                if (!session.acceptPeerProof(value, now) || !session.isAuthenticated) {
+                if (!session.acceptPeerProof(completeValue, now) || !session.isAuthenticated) {
                     serverHandshakeSessions.remove(address)
                     serverHandshakeProofs.remove(address)
                     serverHandshakeStartedAt.remove(address)
