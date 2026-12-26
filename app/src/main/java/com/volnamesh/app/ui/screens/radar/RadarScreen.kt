@@ -528,7 +528,7 @@ private fun WifiPeerRow(peer: WifiDirectPeer, onConnect: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(peer.name.ifBlank { "Устройство Wi-Fi Direct" }, style = MaterialTheme.typography.titleSmall, color = VolnaColors.TextPrimary)
                 Text("Wi-Fi P2P • Прямой контакт", style = MaterialTheme.typography.labelSmall, color = VolnaColors.CyberCyan)
-                Text("RSSI и точная дистанция Android не предоставляет • 1 переход", style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary)
+                Text("RSSI и точная дистанция Android не предоставляет • Прямой контакт • 0 прыжков", style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary)
             }
             Button(onClick = onConnect, enabled = peer.status != android.net.wifi.p2p.WifiP2pDevice.CONNECTED) { Text(if (peer.status == android.net.wifi.p2p.WifiP2pDevice.CONNECTED) "Связано" else "Соединить") }
         }
