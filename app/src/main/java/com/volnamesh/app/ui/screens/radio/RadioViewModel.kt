@@ -87,7 +87,7 @@ class RadioViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(
         RadioUiState(
             channelId = pttChannelStore.channelId.value,
-            longRangeEnabled = bleTransport.configuredRadioMode == BleRadioMode.TURBO,
+            longRangeEnabled = bleTransport.currentRadioMode == BleRadioMode.TURBO,
             codedPhySupported = bleTransport.hardwareCapabilities?.codedPhySupported == true,
             extendedAdvertisingSupported =
                 bleTransport.hardwareCapabilities?.extendedAdvertisingSupported == true,
@@ -157,7 +157,8 @@ class RadioViewModel @Inject constructor(
                     it.copy(
                         selectedPowerProfile = selected,
                         effectivePowerProfile = effective.effective,
-                        powerProfileAutomatic = effective.automatic
+                        powerProfileAutomatic = effective.automatic,
+                        longRangeEnabled = bleTransport.currentRadioMode == BleRadioMode.TURBO
                     )
                 }
             }
@@ -261,11 +262,12 @@ class RadioViewModel @Inject constructor(
     }
 
     fun setLongRangeEnabled(enabled: Boolean) {
+        if (transportManager.effectivePowerProfile.value.effective != PowerProfile.BALANCED) return
         viewModelScope.launch {
             runCatching {
                 bleTransport.setRadioMode(if (enabled) BleRadioMode.TURBO else BleRadioMode.ECO)
             }.onSuccess {
-                mutableState.update { it.copy(longRangeEnabled = enabled, errorMessage = null) }
+                mutableState.update { it.copy(longRangeEnabled = bleTransport.currentRadioMode == BleRadioMode.TURBO, errorMessage = null) }
             }.onFailure { error ->
                 mutableState.update { it.copy(errorMessage = error.message ?: "Не удалось изменить BLE-режим.") }
             }
