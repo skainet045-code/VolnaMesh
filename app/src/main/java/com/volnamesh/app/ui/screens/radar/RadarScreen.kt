@@ -400,6 +400,8 @@ private fun PeerRow(peer: BleDiscoveredPeer) {
             style = MaterialTheme.typography.labelMedium
         )
     }
+}
+
 @Composable
 private fun GroupMapView(
     localLocation: Location?,
@@ -480,5 +482,3 @@ private fun GroupMemberRow(member: GroupLocationMember, ownLocation: Location?) 
 private fun secondsAgo(timestampEpochMillis: Long): Long =
     ((System.currentTimeMillis() - timestampEpochMillis).coerceAtLeast(0L)) / 1_000L
 
-
-}
