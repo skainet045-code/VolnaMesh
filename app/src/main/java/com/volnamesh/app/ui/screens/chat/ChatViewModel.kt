@@ -125,8 +125,8 @@ class ChatViewModel @Inject constructor(
     private val voiceNoteArchiveRestorer = VoiceNoteArchiveRestorer()
     private val voiceNoteArchiveAbortPolicy = VoiceNoteArchiveAbortPolicy(voiceNoteArchiveRestorer)
     private val sendMutex = Mutex()
-    private val replyLanguageByChannel = mutableMapOf<Int, String>()
-    private val replyLanguageByPeer = mutableMapOf<String, String>()
+    private val replyLanguageByChannel = mutableMapOf<Int, Pair<Long, String>>()
+    private val replyLanguageByPeer = mutableMapOf<String, Pair<Long, String>>()
     private val inspectedReplyLanguageMessageIds = mutableSetOf<String>()
 
     init {
@@ -667,7 +667,7 @@ class ChatViewModel @Inject constructor(
                 val language = withContext(Dispatchers.IO) {
                     translator.detectLanguage(message.text)
                 }
-                if (language != null) rememberReplyLanguage(message.senderId, channelId, language)
+                if (language != null) rememberReplyLanguage(message.senderId, channelId, message.timestampEpochMillis, language)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -676,10 +676,43 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private fun rememberReplyLanguage(senderId: String, channelId: Int, languageTag: String) {
+    private fun rememberReplyLanguage(
+        senderId: String,
+        channelId: Int,
+        timestampEpochMillis: Long,
+        languageTag: String
+    ) {
         if (languageTag.isBlank() || languageTag == "und") return
-        replyLanguageByChannel[channelId] = languageTag
-        if (senderId != localNodeId) replyLanguageByPeer[senderId] = languageTag
+        val channelPrevious = replyLanguageByChannel[channelId]
+        if (channelPrevious == null || timestampEpochMillis >= channelPrevious.first) {
+            replyLanguageByChannel[channelId] = timestampEpochMillis to languageTag
+        }
+        if (senderId != localNodeId) {
+            val peerPrevious = replyLanguageByPeer[senderId]
+            if (peerPrevious == null || timestampEpochMillis >= peerPrevious.first) {
+                replyLanguageByPeer[senderId] = timestampEpochMillis to languageTag
+            }
+        }
+    }
+
+    private suspend fun resolveReplyLanguage(state: ChatUiState): String? {
+        val cached = if (state.tab == ChatTab.PRIVATE) {
+            state.selectedPeerId?.let(replyLanguageByPeer::get)?.second
+        } else {
+            replyLanguageByChannel[state.channelId]?.second
+        }
+        if (cached != null) return cached
+        val latestIncoming = state.messages.lastOrNull { !it.outgoing && it.text.isNotBlank() } ?: return null
+        val detected = withContext(Dispatchers.IO) { translator.detectLanguage(latestIncoming.text) }
+        if (detected != null) {
+            rememberReplyLanguage(
+                latestIncoming.senderId,
+                state.channelId,
+                latestIncoming.timestampEpochMillis,
+                detected
+            )
+        }
+        return detected
     }
 
     fun translateMessage(message: ChatMessageUi) {
@@ -701,7 +734,7 @@ class ChatViewModel @Inject constructor(
                         translationNotNeededMessageIds = mutableState.value.translationNotNeededMessageIds + message.packetId
                     )
                 } else {
-                    rememberReplyLanguage(message.senderId, mutableState.value.channelId, sourceLanguage)
+                    rememberReplyLanguage(message.senderId, mutableState.value.channelId, message.timestampEpochMillis, sourceLanguage)
                     val translated = withContext(Dispatchers.IO) {
                         translator.translateDetectedToRussian(message.text, sourceLanguage)
                     }
@@ -746,11 +779,8 @@ class ChatViewModel @Inject constructor(
                     val key = channelKeys.keyFor(state.channelId)
                         ?: error("Канал закрыт: сначала введи пароль")
                     val outgoingText = if (state.translateOutgoingToPeerLanguage) {
-                        val targetLanguage = if (state.tab == ChatTab.PRIVATE) {
-                            state.selectedPeerId?.let(replyLanguageByPeer::get)
-                        } else {
-                            replyLanguageByChannel[state.channelId]
-                        } ?: error("Пока нет определённого языка собеседника. Дождись входящего сообщения на нужном языке.")
+                        val targetLanguage = resolveReplyLanguage(state)
+                            ?: error("Пока нет определённого языка собеседника. Дождись входящего сообщения на нужном языке.")
                         withContext(Dispatchers.IO) {
                             translator.translate(message, targetLanguage)
                         } ?: message
