@@ -6,6 +6,7 @@ import com.volnamesh.app.core.crypto.InMemoryChannelKeyProvider
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.crypto.MeshPayloadCipher
 import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.core.settings.MqttIdentityStore
 import com.volnamesh.app.core.identity.LocalProfileStore
 import com.volnamesh.app.core.power.MeshSystemMonitor
 import com.volnamesh.app.core.power.PowerProfileStore
@@ -34,6 +35,12 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object MeshModule {
+    @Provides
+    @Singleton
+    fun provideMqttIdentityStore(
+        @ApplicationContext context: Context
+    ): MqttIdentityStore = MqttIdentityStore(context)
+
     @Provides
     @Singleton
     fun provideNodeIdentityStore(
@@ -111,7 +118,13 @@ object MeshModule {
 
     @Provides
     @Singleton
-    fun provideInternetMqttTransport(): InternetMqttTransport = InternetMqttTransport()
+    fun provideInternetMqttTransport(
+        identityStore: MqttIdentityStore,
+        nodeIdentityStore: NodeIdentityStore
+    ): InternetMqttTransport = InternetMqttTransport(
+        identityStore = identityStore,
+        localNodeId = nodeIdentityStore.getOrCreateNodeId()
+    )
 
     @Provides
     @Singleton
@@ -127,7 +140,8 @@ object MeshModule {
         mqtt: InternetMqttTransport,
         router: MeshRouter,
         monitor: MeshSystemMonitor,
-        powerProfileStore: PowerProfileStore
+        powerProfileStore: PowerProfileStore,
+        settingsStore: MqttIdentityStore
     ): HybridTransportManager = HybridTransportManager(
         transports = listOf(ble, wifi, mqtt),
         router = router,
@@ -135,7 +149,8 @@ object MeshModule {
         batteryStatus = monitor.batteryStatus,
         screenInteractive = monitor.screenInteractive,
         bridgeEnabledByDefault = true,
-        selectedPowerProfile = powerProfileStore.selected
+        selectedPowerProfile = powerProfileStore.selected,
+        settingsStore = settingsStore
     )
 
     @Provides
