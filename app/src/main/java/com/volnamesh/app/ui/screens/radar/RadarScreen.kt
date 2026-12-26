@@ -168,6 +168,11 @@ fun RadarScreen(
                             members = radar.groupMembers,
                             modifier = Modifier.fillMaxWidth().height(300.dp)
                         )
+                        Text(
+                            "Картографические данные © OpenStreetMap contributors. Просмотренные тайлы кэшируются устройством; для полностью офлайн-работы нужный район необходимо заранее открыть при наличии сети.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VolnaColors.TextSecondary
+                        )
                     } else {
                         RadarSweepCanvas(
                             peers = radar.nearbyPeers.map {
