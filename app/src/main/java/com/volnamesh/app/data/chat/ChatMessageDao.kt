@@ -63,7 +63,7 @@ interface ChatMessageDao {
     @Query("UPDATE incoming_packets SET processed = 1 WHERE packetId = :packetId AND processed = 0")
     suspend fun markIncomingPacketProcessed(packetId: String): Int
 
-    @Query("DELETE FROM incoming_packets WHERE receivedAtEpochMillis < :olderThan")
+    @Query("DELETE FROM incoming_packets WHERE processed = 1 AND receivedAtEpochMillis < :olderThan")
     suspend fun deleteOldIncomingPackets(olderThan: Long): Int
 
     @Query("DELETE FROM chat_messages WHERE timestampEpochMillis < :olderThan")
