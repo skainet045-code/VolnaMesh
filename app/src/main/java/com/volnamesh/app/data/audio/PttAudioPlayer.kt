@@ -48,7 +48,7 @@ class PttAudioPlayer(
         maxFramesPerSpeaker = MAX_FRAMES_PER_SPEAKER,
         maxSpeakers = MAX_SPEAKERS
     )
-    private val seenSequences = ConcurrentHashMap<String, MutableSet<Long>>()
+    private val seenSequences = ConcurrentHashMap<String, MutableSet<FrameIdentity>>()
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
 
     private val mutableActiveSpeaker = MutableStateFlow<String?>(null)
@@ -78,10 +78,10 @@ class PttAudioPlayer(
                 val seen = seenSequences.getOrPut(packet.senderId) {
                     ConcurrentHashMap.newKeySet()
                 }
-                if (!seen.add(decoded.sequenceNumber)) return@collect
+                if (!seen.add(FrameIdentity(decoded.sessionId, decoded.sequenceNumber))) return@collect
                 if (seen.size > MAX_SEEN_SEQUENCE_IDS) {
                     seen.clear()
-                    seen.add(decoded.sequenceNumber)
+                    seen.add(FrameIdentity(decoded.sessionId, decoded.sequenceNumber))
                 }
 
                 val pcm = runCatching { VoiceCodec.decode(decoded.encodedAudio) }.getOrNull()
@@ -89,7 +89,7 @@ class PttAudioPlayer(
                 if (pcm.size != decoded.sampleCount) return@collect
                 val accepted = speakerQueue.offer(
                     packet.senderId,
-                    PlayableFrame(decoded.sequenceNumber, decoded.sampleRateHz, pcm)
+                    PlayableFrame(decoded.sessionId, decoded.sequenceNumber, decoded.sampleRateHz, pcm)
                 )
                 if (accepted) firstFrameAt[packet.senderId] = SystemClock.elapsedRealtime()
             }
@@ -226,7 +226,10 @@ class PttAudioPlayer(
         }.getOrNull()
     }
 
+    private data class FrameIdentity(val sessionId: Long, val sequenceNumber: Long)
+
     private data class PlayableFrame(
+        val sessionId: Long,
         val sequenceNumber: Long,
         val sampleRateHz: Int,
         val pcm: ShortArray
