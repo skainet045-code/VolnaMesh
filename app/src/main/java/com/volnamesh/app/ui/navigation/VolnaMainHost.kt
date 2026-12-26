@@ -67,6 +67,7 @@ fun VolnaMainHost(
                 MainDestination.PROFILE -> ProfileScreen(
                     profileViewModel,
                     onOpenBatterySettings,
+                    radioViewModel::refreshProfile,
                     Modifier.weight(1f)
                 )
             }
