@@ -150,12 +150,16 @@ class PttAudioRecorder(
                 "AudioRecord initialization failed"
             }
 
-            // This is only invoked after the UI has explicitly requested microphone capture.
+            // Start the microphone FGS from a visible user action when needed. If the
+            // service already owns the microphone FGS type, do not re-start it from a
+            // screen-off headset callback (Android 12+/14+ background-start restrictions).
             try {
-                ContextCompat.startForegroundService(
-                    appContext,
-                    MeshForegroundService.createStartIntent(appContext, includeMicrophone = true)
-                )
+                if (!MeshForegroundService.isMicrophoneForegroundEnabled) {
+                    ContextCompat.startForegroundService(
+                        appContext,
+                        MeshForegroundService.createStartIntent(appContext, includeMicrophone = true)
+                    )
+                }
                 recorder.startRecording()
                 check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                     "AudioRecord did not enter recording state"
