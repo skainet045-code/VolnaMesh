@@ -167,14 +167,14 @@ class BleMeshTransport(
         advertiser = bleAdvertiser
         scanner = bleScanner
 
-        val server = bluetoothManager.openGattServer(appContext, gattServerCallback)
-        checkNotNull(server) { "Unable to open the BLE GATT server" }
-        gattServer = server
-
-        val service = createGattService()
-        check(server.addService(service)) { "Unable to register the VolnaMesh GATT service" }
-
         try {
+            val server = bluetoothManager.openGattServer(appContext, gattServerCallback)
+            checkNotNull(server) { "Unable to open the BLE GATT server" }
+            gattServer = server
+
+            val service = createGattService()
+            check(server.addService(service)) { "Unable to register the VolnaMesh GATT service" }
+
             running = true
             startPeerExpiryLoop()
             startAdvertising()
@@ -242,6 +242,7 @@ class BleMeshTransport(
 
                     if (!accepted) {
                         peer.pendingWrite = null
+                        invalidatePeer(address = peer.gatt.device.address, peer = peer)
                         return@withLock false
                     }
 
@@ -249,7 +250,12 @@ class BleMeshTransport(
                         completion.await()
                     } ?: false
                     peer.pendingWrite = null
-                    if (!writeSucceeded) return@withLock false
+                    if (!writeSucceeded) {
+                        // A timed-out GATT write may still produce a late callback. Retire
+                        // this connection so that callback cannot complete a later write.
+                        invalidatePeer(address = peer.gatt.device.address, peer = peer)
+                        return@withLock false
+                    }
                 }
                 true
             }
@@ -821,6 +827,16 @@ class BleMeshTransport(
                 }
             }
         }
+    }
+
+    private fun invalidatePeer(address: String, peer: GattPeer) {
+        if (!connectedGattPeers.remove(address, peer)) return
+        peer.pendingWrite?.complete(false)
+        peer.pendingWrite = null
+        runCatching { peer.gatt.disconnect() }
+        runCatching { peer.gatt.close() }
+        connectingAddresses.remove(address)
+        updatePeerCount()
     }
 
     private fun updatePeerCount() {
