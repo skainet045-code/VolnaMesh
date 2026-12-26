@@ -371,6 +371,10 @@ class WifiDirectTransport(
                             break
                         } catch (_: IOException) {
                             if (!started.get()) break
+                            mutableState.value = TransportStatus.DEGRADED
+                            // Avoid a tight accept/error loop if the listener encounters
+                            // a transient I/O failure that is not a socket-close event.
+                            kotlinx.coroutines.delay(SERVER_ERROR_RETRY_DELAY_MS)
                         }
                     }
                 } finally {
@@ -489,6 +493,7 @@ class WifiDirectTransport(
         private const val CONNECT_ACTION_TIMEOUT_MS = 12_000L
         private const val SOCKET_CONNECT_TIMEOUT_MS = 3_000
         private const val SERVER_ACCEPT_POLL_MS = 1_000
+        private const val SERVER_ERROR_RETRY_DELAY_MS = 1_000L
         private const val CLIENT_RETRY_DELAY_MS = 1_000L
         private const val MAX_CLIENT_RETRY_DELAY_MS = 15_000L
         private const val STABLE_CONNECTION_RESET_MS = 10_000L
