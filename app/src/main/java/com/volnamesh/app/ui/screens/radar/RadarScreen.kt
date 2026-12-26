@@ -114,7 +114,7 @@ fun RadarScreen(
     LaunchedEffect(radar.groupMapMode) {
         if (radar.groupMapMode) radarViewModel.refreshLocation()
     }
-    LaunchedEffect(radar.incomingSos?.senderNodeId) {
+    LaunchedEffect(radar.incomingSos?.senderNodeId, radar.incomingSos?.receivedAtEpochMillis) {
         if (radar.incomingSos != null) radarViewModel.refreshLocation()
     }
     LaunchedEffect(radar.incomingSos?.senderNodeId) {
