@@ -682,10 +682,10 @@ class BleMeshTransport(
     private fun createGattCallback(address: String) = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (!running) {
-                connectingAddresses.remove(address)
                 val peer = connectedGattPeers[address]
                 if (peer?.gatt === gatt) {
                     connectedGattPeers.remove(address, peer)
+                    connectingAddresses.remove(address)
                     peer.pendingWrite?.complete(false)
                 }
                 runCatching { gatt.close() }
@@ -715,12 +715,12 @@ class BleMeshTransport(
                 }
                 updatePeerCount()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                connectingAddresses.remove(address)
                 val peer = connectedGattPeers[address]
-                // A delayed callback from an old GATT instance must not evict a newer link
-                // that has already reconnected using the same Bluetooth address.
+                // Only the callback belonging to the currently registered GATT may
+                // clear this address's connecting marker or remove its active peer.
                 if (peer?.gatt === gatt) {
                     connectedGattPeers.remove(address, peer)
+                    connectingAddresses.remove(address)
                     peer.pendingWrite?.complete(false)
                 }
                 runCatching { gatt.close() }
