@@ -103,3 +103,12 @@ The v1 legacy ID is the same 8-byte prefix, preserving the current derivation an
 - Room migration preserves existing history and replay protection.
 - Authenticated GATT identity is based on a challenge signed by the corresponding private key, never on advertisement data.
 - Unit tests, lint, debug/release builds, and multi-device interoperability checks pass before release.
+
+
+## Implementation progress (2026-12-26)
+
+- Added `MeshPacketV2` and `MeshPacketV2Codec` as an isolated experimental codec.
+- V2 carries a 128-bit sender ID and an explicit recipient-kind byte; unicast carries a 128-bit recipient ID, while broadcast carries no recipient ID bytes.
+- Added a fixed golden wire vector and tests for broadcast/unicast, malformed identity, invalid recipient kind, wrong version, truncation, trailing bytes, and strict v1/v2 separation.
+- The production `MeshPacket`, v1 codec, transport routing, encryption AAD, Room schema, and BLE advertisements remain unchanged. The application does not send or receive v2 packets yet.
+- Next gates before any runtime rollout: version-bound AES-GCM AAD, packet encryption integration, Room migration, SOS VMS2, BLE capability negotiation and authenticated identity exchange, then multi-device compatibility tests.
