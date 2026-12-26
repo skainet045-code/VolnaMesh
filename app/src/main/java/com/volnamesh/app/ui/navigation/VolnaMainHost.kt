@@ -17,6 +17,8 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
@@ -36,6 +38,8 @@ import com.volnamesh.app.ui.screens.radar.RadarScreen
 import com.volnamesh.app.ui.screens.radar.RadarViewModel
 import com.volnamesh.app.ui.screens.radio.RadioScreen
 import com.volnamesh.app.ui.screens.radio.RadioViewModel
+import com.volnamesh.app.ui.screens.radio.PttViewModel
+import com.volnamesh.app.core.power.PowerProfile
 import com.volnamesh.app.ui.screens.settings.ProfileScreen
 import com.volnamesh.app.ui.screens.settings.ProfileViewModel
 import com.volnamesh.app.ui.theme.VolnaTheme
@@ -49,9 +53,13 @@ fun VolnaMainHost(
     chatViewModel: ChatViewModel,
     profileViewModel: ProfileViewModel,
     onOpenBatterySettings: () -> Unit,
+    pttViewModel: PttViewModel,
+    onOpenAutostartSettings: () -> Unit,
+    batteryOptimizationGuidance: String,
     modifier: Modifier = Modifier
 ) {
     val radio by radioViewModel.uiState.collectAsStateWithLifecycle()
+    val volumePttEnabled by pttViewModel.volumePttEnabled.collectAsStateWithLifecycle()
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var destination by remember { mutableStateOf(MainDestination.RADIO) }
     VolnaTheme {
@@ -67,16 +75,44 @@ fun VolnaMainHost(
                 actualPhy = radio.actualPhy,
                 onLongRangeChange = radioViewModel::setLongRangeEnabled
             )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PowerProfileButton("ТУРБО", PowerProfile.TURBO, radio.selectedPowerProfile, Modifier.weight(1f)) {
+                    radioViewModel.setPowerProfile(PowerProfile.TURBO)
+                }
+                PowerProfileButton("БАЛАНС", PowerProfile.BALANCED, radio.selectedPowerProfile, Modifier.weight(1f)) {
+                    radioViewModel.setPowerProfile(PowerProfile.BALANCED)
+                }
+                PowerProfileButton("ВЫЖИВАНИЕ", PowerProfile.SURVIVAL, radio.selectedPowerProfile, Modifier.weight(1f)) {
+                    radioViewModel.setPowerProfile(PowerProfile.SURVIVAL)
+                }
+            }
+            if (radio.powerProfileAutomatic) {
+                Text(
+                    "ВЫЖИВАНИЕ АВТОМАТИЧЕСКИ • заряд ниже 20% или системное предупреждение",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             when (destination) {
                 MainDestination.RADIO -> Box(Modifier.weight(1f).clipToBounds()) { RadioScreen(radioViewModel, Modifier.fillMaxSize()) }
                 MainDestination.RADAR -> Box(Modifier.weight(1f).clipToBounds()) { RadarScreen(radarViewModel, radioViewModel, Modifier.fillMaxSize()) }
                 MainDestination.CHATS -> Box(Modifier.weight(1f).clipToBounds()) { ChatScreen(chatViewModel, Modifier.fillMaxSize()) }
                 MainDestination.PROFILE -> Box(Modifier.weight(1f).clipToBounds()) {
                     ProfileScreen(
-                        profileViewModel,
-                        onOpenBatterySettings,
-                        radioViewModel::refreshProfile,
-                        Modifier.fillMaxSize()
+                        viewModel = profileViewModel,
+                        onOpenBatterySettings = onOpenBatterySettings,
+                        onProfileSaved = radioViewModel::refreshProfile,
+                        selectedPowerProfile = radio.selectedPowerProfile,
+                        effectivePowerProfile = radio.effectivePowerProfile,
+                        powerProfileAutomatic = radio.powerProfileAutomatic,
+                        onPowerProfileChange = radioViewModel::setPowerProfile,
+                        volumePttEnabled = volumePttEnabled,
+                        onVolumePttEnabledChange = pttViewModel::setVolumePttEnabled,
+                        audioRouteLabel = radio.audioRouteLabel,
+                        onToggleAudioRoute = radioViewModel::toggleAudioRoute,
+                        onOpenAutostartSettings = onOpenAutostartSettings,
+                        batteryOptimizationGuidance = batteryOptimizationGuidance,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
@@ -108,5 +144,29 @@ fun VolnaMainHost(
                 )
             }
         }
+    }
+}
+
+
+@Composable
+private fun PowerProfileButton(
+    label: String,
+    profile: PowerProfile,
+    selected: PowerProfile,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (selected == profile) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surface,
+            contentColor = if (selected == profile) MaterialTheme.colorScheme.onPrimaryContainer
+                else MaterialTheme.colorScheme.onSurface
+        )
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall)
     }
 }
