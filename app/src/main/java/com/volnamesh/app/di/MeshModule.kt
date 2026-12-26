@@ -98,7 +98,8 @@ object MeshModule {
         identityStore: NodeIdentityStore
     ): BleMeshTransport = BleMeshTransport(
         context = context,
-        nodeId = identityStore.getOrCreateNodeId()
+        nodeId = identityStore.getOrCreateNodeId(),
+        identityStore = identityStore
     )
 
     @Provides
