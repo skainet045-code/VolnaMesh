@@ -12,6 +12,7 @@ import com.volnamesh.app.domain.audio.QueuedSpeakerFrame
 import com.volnamesh.app.domain.audio.SpeakerQueue
 import com.volnamesh.app.domain.audio.VoiceCodec
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.audio.VoiceFrameDeduplicator
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,7 +29,6 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Decrypts and plays incoming PTT frames. SpeakerQueue prevents overlapping speakers;
@@ -48,7 +48,7 @@ class PttAudioPlayer(
         maxFramesPerSpeaker = MAX_FRAMES_PER_SPEAKER,
         maxSpeakers = MAX_SPEAKERS
     )
-    private val seenSequences = ConcurrentHashMap<String, MutableSet<FrameIdentity>>()
+    private val frameDeduplicator = VoiceFrameDeduplicator(MAX_SEEN_FRAME_IDENTITIES)
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
 
     private val mutableActiveSpeaker = MutableStateFlow<String?>(null)
@@ -75,14 +75,7 @@ class PttAudioPlayer(
                 val decoded = runCatching {
                     VoiceFrameCodec.decode(packetEncryption.open(packet, key))
                 }.getOrNull() ?: return@collect
-                val seen = seenSequences.getOrPut(packet.senderId) {
-                    ConcurrentHashMap.newKeySet()
-                }
-                if (!seen.add(FrameIdentity(decoded.sessionId, decoded.sequenceNumber))) return@collect
-                if (seen.size > MAX_SEEN_SEQUENCE_IDS) {
-                    seen.clear()
-                    seen.add(FrameIdentity(decoded.sessionId, decoded.sequenceNumber))
-                }
+                if (!frameDeduplicator.accept(packet.senderId, decoded.sessionId, decoded.sequenceNumber)) return@collect
 
                 val pcm = runCatching { VoiceCodec.decode(decoded.encodedAudio) }.getOrNull()
                     ?: return@collect
@@ -105,7 +98,7 @@ class PttAudioPlayer(
         receiveJob = null
         playbackJob = null
         speakerQueue.clear()
-        seenSequences.clear()
+        frameDeduplicator.clear()
         firstFrameAt.clear()
         mutableActiveSpeaker.value = null
         mutableIsPlaying.value = false
@@ -226,8 +219,6 @@ class PttAudioPlayer(
         }.getOrNull()
     }
 
-    private data class FrameIdentity(val sessionId: Long, val sequenceNumber: Long)
-
     private data class PlayableFrame(
         val sessionId: Long,
         val sequenceNumber: Long,
@@ -241,6 +232,6 @@ class PttAudioPlayer(
         private const val SPEAKER_IDLE_TIMEOUT_MS = 350L
         private const val MAX_FRAMES_PER_SPEAKER = 12
         private const val MAX_SPEAKERS = 4
-        private const val MAX_SEEN_SEQUENCE_IDS = 256
+        private const val MAX_SEEN_FRAME_IDENTITIES = 2_048
     }
 }
