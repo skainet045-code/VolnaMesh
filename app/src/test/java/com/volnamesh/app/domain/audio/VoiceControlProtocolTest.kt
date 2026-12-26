@@ -57,7 +57,10 @@ class VoiceControlProtocolTest {
             supportsOpus48Khz = true,
             lossPercent = 8,
             jitterMillis = 35,
-            roundTripMillis = 120
+            roundTripMillis = 120,
+            fecRecoveries = 4,
+            plcFrames = 2,
+            decodeErrors = 1
         )
         assertEquals(report, VoiceControlMessageCodec.decode(VoiceControlMessageCodec.encode(report)))
     }
