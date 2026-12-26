@@ -42,6 +42,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.log10
 import kotlin.math.sqrt
+import javax.crypto.SecretKey
 
 /**
  * Captures mono PCM16 through VOICE_COMMUNICATION and sends IMA ADPCM Mesh frames.
@@ -394,7 +395,7 @@ class PttAudioRecorder(
 
     private suspend fun sendVoiceNoteSignal(
         signal: VoiceNoteSignal,
-        key: ByteArray,
+        key: SecretKey,
         channelId: Int
     ): Boolean {
         val packet = packetEncryption.seal(
