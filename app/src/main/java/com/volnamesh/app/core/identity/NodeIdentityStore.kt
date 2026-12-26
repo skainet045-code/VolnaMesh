@@ -114,7 +114,6 @@ class NodeIdentityStore(
                 )
                     .setAlgorithmParameterSpec(ECGenParameterSpec(EC_CURVE))
                     .setDigests(KeyProperties.DIGEST_SHA256)
-                    .setRandomizedEncryptionRequired(true)
                     .build()
             )
             generateKeyPair()
