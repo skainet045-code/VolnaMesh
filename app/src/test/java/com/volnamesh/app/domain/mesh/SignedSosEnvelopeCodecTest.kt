@@ -150,6 +150,17 @@ class SignedSosEnvelopeCodecTest {
     }
 
     @Test
+    fun nonP256SigningCurveIsRejectedEvenWithValidSignature() {
+        val nonP256Key = KeyPairGenerator.getInstance("EC").run {
+            initialize(ECGenParameterSpec("secp384r1"))
+            generateKeyPair()
+        }
+        val encoded = signedEnvelope(nonP256Key)
+
+        assertThrows(IllegalArgumentException::class.java) { verify(encoded) }
+    }
+
+    @Test
     fun malformedLengthAndUnsupportedVersionAreRejected() {
         val encoded = signedEnvelope(keyPair())
         assertThrows(IllegalArgumentException::class.java) {
