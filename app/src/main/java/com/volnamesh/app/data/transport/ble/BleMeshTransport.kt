@@ -133,6 +133,7 @@ class BleMeshTransport(
     private val serverHandshakeProofs = ConcurrentHashMap<String, ByteArray>()
     private val serverAuthenticatedPeers = ConcurrentHashMap.newKeySet<String>()
     private val serverHandshakeStartedAt = ConcurrentHashMap<String, Long>()
+    private val serverIdentityReassemblers = ConcurrentHashMap<String, BleIdentityFragmentReassembler>()
     private val identityNonceRandom = SecureRandom()
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var peerExpiryJob: Job? = null
@@ -175,6 +176,8 @@ class BleMeshTransport(
         @Volatile var handshakeStage: ClientHandshakeStage = ClientHandshakeStage.NOT_STARTED
         @Volatile var authenticated: Boolean = false
         @Volatile var handshakeTimeoutJob: Job? = null
+        @Volatile var identityWriteFragments: List<ByteArray> = emptyList()
+        @Volatile var identityWriteFragmentIndex: Int = 0
         @Volatile var pendingWrite: CompletableDeferred<Boolean>? = null
         val writeMutex = Mutex()
     }
@@ -253,6 +256,8 @@ class BleMeshTransport(
         serverHandshakeProofs.clear()
         serverAuthenticatedPeers.clear()
         serverHandshakeStartedAt.clear()
+        serverIdentityReassemblers.values.forEach(BleIdentityFragmentReassembler::clear)
+        serverIdentityReassemblers.clear()
         discoveredAddresses.clear()
         sosBeaconLastSeen.clear()
         mutableSosBeaconAddresses.value = emptySet()
@@ -459,17 +464,40 @@ class BleMeshTransport(
     }
 
     private fun writeIdentityControl(address: String, peer: GattPeer, value: ByteArray) {
+        val fragments = runCatching {
+            BleIdentityFragmentCodec.fragment(value, peer.mtu, identityNonceRandom.nextInt(256))
+        }.getOrNull() ?: return invalidatePeer(address, peer)
+        peer.identityWriteFragments = fragments
+        peer.identityWriteFragmentIndex = 0
+        writeNextIdentityFragment(address, peer)
+    }
+
+    private fun writeNextIdentityFragment(address: String, peer: GattPeer) {
         val characteristic = peer.identityCharacteristic ?: return invalidatePeer(address, peer)
+        val fragment = peer.identityWriteFragments.getOrNull(peer.identityWriteFragmentIndex)
+            ?: return invalidatePeer(address, peer)
         characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        characteristic.value = value
+        characteristic.value = fragment
         if (!runCatching { peer.gatt.writeCharacteristic(characteristic) }.getOrDefault(false)) {
             invalidatePeer(address, peer)
         }
     }
 
     private fun processServerIdentityWrite(address: String, value: ByteArray): Int {
-        if (value.size < 5) return BluetoothGatt.GATT_FAILURE
-        val magic = java.nio.ByteBuffer.wrap(value, 0, 4).int
+        if (value.size < 2) return BluetoothGatt.GATT_FAILURE
+        val isFragment = (value[0].toInt() and 0xff) == 0x56 &&
+            (value[1].toInt() and 0xff) == 0x49
+        val completeValue = if (isFragment) {
+            try {
+                serverIdentityReassemblers.getOrPut(address) { BleIdentityFragmentReassembler() }
+                    .accept(value) ?: return BluetoothGatt.GATT_SUCCESS
+            } catch (_: IllegalArgumentException) {
+                serverIdentityReassemblers.remove(address)?.clear()
+                return BluetoothGatt.GATT_FAILURE
+            }
+        } else value
+        if (completeValue.size < 5) return BluetoothGatt.GATT_FAILURE
+        val magic = java.nio.ByteBuffer.wrap(completeValue, 0, 4).int
         val now = SystemClock.elapsedRealtime()
         return when (magic) {
             IDENTITY_HELLO_MAGIC -> {
@@ -489,7 +517,7 @@ class BleMeshTransport(
                         startedAtEpochMillis = now
                     )
                 }.getOrNull() ?: return BluetoothGatt.GATT_FAILURE
-                if (!session.acceptPeerHello(value, now)) return BluetoothGatt.GATT_FAILURE
+                if (!session.acceptPeerHello(completeValue, now)) return BluetoothGatt.GATT_FAILURE
                 val proof = session.createLocalProof(identityStore::signWithDeviceKey, now)
                     ?: return BluetoothGatt.GATT_FAILURE
                 serverHandshakeSessions[address] = session
@@ -508,6 +536,7 @@ class BleMeshTransport(
                 }
                 serverAuthenticatedPeers.add(address)
                 serverHandshakeStartedAt.remove(address)
+                serverIdentityReassemblers.remove(address)?.clear()
                 updatePeerCount()
                 BluetoothGatt.GATT_SUCCESS
             }
@@ -1087,6 +1116,13 @@ class BleMeshTransport(
                 ?.takeIf { it.gatt === gatt && it.attemptId == attemptId } ?: return
             if (characteristic.uuid == IDENTITY_CHARACTERISTIC_UUID) {
                 if (status != BluetoothGatt.GATT_SUCCESS) return invalidatePeer(address, peer)
+                peer.identityWriteFragmentIndex += 1
+                if (peer.identityWriteFragmentIndex < peer.identityWriteFragments.size) {
+                    writeNextIdentityFragment(address, peer)
+                    return
+                }
+                peer.identityWriteFragments = emptyList()
+                peer.identityWriteFragmentIndex = 0
                 when (peer.handshakeStage) {
                     ClientHandshakeStage.CLIENT_HELLO_PENDING -> {
                         peer.handshakeStage = ClientHandshakeStage.WAITING_FOR_SERVER_PROOF
@@ -1165,6 +1201,7 @@ class BleMeshTransport(
                 serverHandshakeProofs.remove(device.address)
                 serverAuthenticatedPeers.remove(device.address)
                 serverHandshakeStartedAt.remove(device.address)
+                serverIdentityReassemblers.remove(device.address)?.clear()
                 reassembler.removePeer(device.address)
                 updatePeerCount()
                 return
