@@ -22,7 +22,7 @@ class VoiceFrameDeduplicator(private val maxEntries: Int = DEFAULT_MAX_ENTRIES) 
         require(sessionId >= 0)
         require(sequenceNumber >= 0)
         val identity = FrameIdentity(senderId, sessionId, sequenceNumber)
-        if (entries.containsKey(identity)) return false
+        if (entries[identity] != null) return false // get() refreshes access order in this access-ordered map
         entries[identity] = Unit
         return true
     }
