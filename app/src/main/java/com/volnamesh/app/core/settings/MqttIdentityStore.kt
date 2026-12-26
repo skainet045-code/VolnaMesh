@@ -29,6 +29,17 @@ class MqttIdentityStore(context: Context) {
         .map { preferences -> preferences[BRIDGE_ENABLED] ?: true }
         .distinctUntilChanged()
 
+    suspend fun getOrCreateSenderId(keystoreDerivedSenderId: String): String = identityMutex.withLock {
+        val validated = MqttIdentityFactory.validateSenderId(keystoreDerivedSenderId)
+        var result: String? = null
+        dataStore.edit { preferences ->
+            val saved = preferences[SENDER_ID]
+            result = saved?.takeIf { it == validated && runCatching { MqttIdentityFactory.validateSenderId(it) }.isSuccess }
+                ?: validated.also { preferences[SENDER_ID] = it }
+        }
+        requireNotNull(result)
+    }
+
     suspend fun getOrCreateClientId(): String = identityMutex.withLock {
         var result: String? = null
         dataStore.edit { preferences ->
@@ -47,6 +58,7 @@ class MqttIdentityStore(context: Context) {
         value.matches(Regex("volna_[0-9a-f]{17}"))
 
     private companion object {
+        val SENDER_ID = stringPreferencesKey("sender_id")
         val MQTT_CLIENT_ID = stringPreferencesKey("mqtt_client_id")
         val BRIDGE_ENABLED = booleanPreferencesKey("bridge_enabled")
     }
