@@ -96,3 +96,12 @@ Bluetooth Classic RFCOMM пока не реализован в интеграц�
 ## Текущий статус проверки
 
 Изменения этапа 5A/5B находятся в draft PR #4, основанном на ветке этапов 3–4. CI проверяет unit tests, lint, debug/release APK. Реальная проверка Bluetooth, Wi-Fi, микрофона, GPS, локального APK HTTP-сервера и OEM background policies требует физических устройств.
+
+### BLE identity and discovery trust boundary
+
+- BLE service data currently carries an 8-byte node ID and SOS flag without a cryptographic signature. A scan result is therefore an **unverified advertisement claim**, not proof of device identity or ownership of that node ID.
+- A nearby device can copy another node's advertised ID or set the SOS flag. The current radar may collapse two physical advertisers that claim the same node ID; it must not be treated as an authenticated peer list.
+- GATT connection success proves that a BLE link was established, not that the remote device cryptographically owns the advertised node ID.
+- Do not use an advertised node ID alone as authorization for private messaging, trusted SOS handling, or key distribution. A future authenticated peer handshake must bind a fresh challenge, node ID, and public-key identity, and verify a signature before marking a peer as trusted.
+- Current SOS beacon expiry is best-effort freshness only. It prevents stale markers from lingering; it does not authenticate the SOS sender or validate the truth of an SOS claim.
+
