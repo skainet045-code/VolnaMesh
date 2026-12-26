@@ -51,6 +51,15 @@ interface ChatMessageDao {
         insert(tombstone)
     }
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIncomingPacket(packet: IncomingPacketEntity): Long
+
+    @Query("SELECT * FROM incoming_packets ORDER BY receivedAtEpochMillis ASC, packetId ASC LIMIT :limit")
+    suspend fun getPendingIncomingPackets(limit: Int): List<IncomingPacketEntity>
+
+    @Query("DELETE FROM incoming_packets WHERE packetId = :packetId")
+    suspend fun deleteIncomingPacket(packetId: String): Int
+
     @Query("DELETE FROM chat_messages WHERE timestampEpochMillis < :olderThan")
     suspend fun deleteOlderThan(olderThan: Long): Int
 }
