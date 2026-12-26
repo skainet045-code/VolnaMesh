@@ -357,7 +357,28 @@ class ChatViewModel @Inject constructor(
                 VOICE_NOTE_SIGNAL_MAGIC -> {
                     when (val signal = VoiceNoteSignalCodec.decode(plaintext)) {
                         is VoiceNoteSignal.Aborted -> {
-                            dao.deleteVoiceNotePackets(voiceNoteSessionKey(packet, signal.sessionId))
+                            val sessionKey = voiceNoteSessionKey(packet, signal.sessionId)
+                            val existingRows = dao.getVoiceNotePackets(sessionKey)
+                            val existingPayloads = existingRows.mapNotNull { row ->
+                                runCatching {
+                                    val archivedPacket = MeshPacketCodec.decode(row.encodedPacket)
+                                    require(
+                                        archivedPacket.channelId == packet.channelId &&
+                                            archivedPacket.senderId == packet.senderId
+                                    )
+                                    encryption.open(archivedPacket, key)
+                                }.getOrNull()
+                            }
+                            val alreadyComplete = voiceNoteArchiveRestorer.restore(
+                                packet.senderId,
+                                packet.channelId,
+                                existingPayloads,
+                                System.currentTimeMillis()
+                            )?.isComplete == true
+
+                            // A delayed ABORTED packet may arrive after FINISHED and all frames.
+                            // Preserve a complete archive; only discard an incomplete session.
+                            if (!alreadyComplete) dao.deleteVoiceNotePackets(sessionKey)
                             return
                         }
                         else -> signal.sessionId
