@@ -25,7 +25,8 @@ data class ProfileUiState(
     val error: String? = null,
     val sharing: Boolean = false,
     val saved: Boolean = false,
-    val bridgeEnabled: Boolean = true
+    val bridgeEnabled: Boolean = true,
+    val hotspotRequired: Boolean = false
 )
 
 @HiltViewModel
