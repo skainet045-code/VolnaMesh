@@ -417,7 +417,7 @@ class MeshForegroundService : Service() {
 
     private fun playIncomingSosAlert(senderId: String) {
         val tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 85) }.getOrNull()
-        tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 900)
+        tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 900)
         runCatching {
             val effect = VibrationEffect.createWaveform(
                 longArrayOf(0L, 300L, 150L, 450L),
