@@ -100,8 +100,8 @@ class HybridTransportManager(
             combine(selectedPowerProfile, batteryStatus) { selected, battery ->
                 PowerProfilePolicy.resolve(selected, battery.percent, battery.systemLow)
             }.distinctUntilChanged().collect { state ->
-                mutableEffectivePowerProfile.value = state
                 transportList.forEach { transport -> transport.updatePowerProfile(state.effective) }
+                mutableEffectivePowerProfile.value = state
             }
         }
     }
