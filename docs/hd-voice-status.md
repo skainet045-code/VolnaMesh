@@ -55,3 +55,15 @@ The chat screen now exposes a PTT start/stop control. For a selected private pee
 The PTT recorder now reuses the negotiated session ID in its voice frames and addresses PTT packets to that same private peer. If the ACK is missing, expired, or indicates legacy support, PTT starts in ADPCM. Channel broadcast PTT remains ADPCM because a complete channel roster is not available. Hardware-triggered PTT also remains ADPCM unless it has an explicit completed negotiation.
 
 Quality reports are represented in the encrypted CONTROL codec but are not yet generated/consumed; receiver-side jitter/loss/FEC/PLC telemetry feedback and adaptive sender control based on that feedback remain outstanding. This does not yet prove end-to-end voice quality or successful operation on physical devices.
+
+
+## Receiver quality feedback (implementation in progress)
+
+- Opus receiver maintains bounded per-sender/session telemetry windows.
+- Sequence gaps from the jitter buffer contribute to an observed loss estimate; arrival-spacing variation contributes to smoothed jitter. This is not an end-to-end RTT measurement.
+- FEC recoveries, successful PLC concealments, and decode errors are counted separately.
+- Reports are sent as encrypted `MeshPayloadType.CONTROL` QUALITY_REPORT packets to the originating sender, with channel/session/expiry checks.
+- The active private PTT sender applies remote loss/jitter reports to its adaptive Opus bitrate profile (32/24/16 kbps). Stale or unrelated peer/session reports are ignored.
+- Receiver reports are emitted after a bounded window of 25 received Opus frames; no periodic RTT probe has been implemented.
+- Broadcast PTT remains ADPCM; this feedback path applies only to negotiated private Opus sessions.
+- Unit tests have been added for telemetry and remote adaptation. GitHub Actions validation is pending; physical two-device and poor-network tests remain required.
