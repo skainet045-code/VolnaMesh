@@ -6,16 +6,16 @@ import org.junit.Test
 
 class MqttIdentityTest {
     @Test
-    fun clientIdUsesVolnaPrefixAndFullRandomUuid() {
+    fun clientIdUsesVolnaPrefixAndMqtt311CompatibleRandomSuffix() {
         val clientId = MqttIdentityFactory.newClientId()
 
         assertTrue(
-            "Expected volna_<full UUID>, got $clientId",
+            "Expected 23-character anonymous MQTT ID, got $clientId",
             clientId.matches(
-                Regex("volna_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                Regex("volna_[0-9a-f]{17}")
             )
         )
-        assertEquals(42, clientId.length)
+        assertEquals(23, clientId.length)
     }
 
     @Test
