@@ -1238,6 +1238,8 @@ class BleMeshTransport(
                 serverHandshakeProofs.remove(device.address)
                 serverAuthenticatedPeers.remove(device.address)
                 serverHandshakeStartedAt.remove(device.address)
+                serverIdentityReassemblers.remove(device.address)?.clear()
+                serverIdentityFragmentStartedAt.remove(device.address)
                 reassembler.removePeer(device.address)
             }
             updatePeerCount()
