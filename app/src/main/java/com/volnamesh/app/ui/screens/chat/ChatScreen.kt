@@ -154,11 +154,15 @@ fun ChatScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(state.messages, key = { it.packetId }) { message ->
+                val isBatteryBeacon = message.text.startsWith("⚠️ АВТО-МАЯК РАЗРЯДА:")
                 Column(
                     modifier = Modifier.fillMaxWidth(0.88f)
                         .background(
-                            if (message.outgoing) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.surfaceVariant,
+                            when {
+                                isBatteryBeacon -> Color(0xFF7A1825)
+                                message.outgoing -> MaterialTheme.colorScheme.primaryContainer
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            },
                             RoundedCornerShape(14.dp)
                         ).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -180,7 +184,10 @@ fun ChatScreen(
                         } ?: Text("Не удалось декодировать фото")
                         Text("WEBP • ${message.imageBytes.size / 1024} КБ", style = MaterialTheme.typography.labelSmall)
                     } else {
-                        Text(message.text)
+                        Text(
+                            message.text,
+                            color = if (isBatteryBeacon) Color.White else MaterialTheme.colorScheme.onSurface
+                        )
                         state.translatedMessages[message.packetId]?.let { translated ->
                             Text(
                                 translated,
