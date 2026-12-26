@@ -19,6 +19,7 @@ import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.core.power.PowerProfile
 import com.volnamesh.app.domain.transport.HybridTransportManager
+import com.volnamesh.app.domain.transport.MeshTransportId
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -92,13 +93,19 @@ class ChatViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            transport.incomingPackets.collect { packet ->
+            transport.incomingDeliveries.collect { delivery ->
+                val packet = delivery.packet
+                val routeLabel = when (delivery.ingress) {
+                    MeshTransportId.BLE -> "Получено через BLE"
+                    MeshTransportId.WIFI_DIRECT -> "Получено через Wi-Fi Direct"
+                    MeshTransportId.INTERNET_MQTT -> "Получено через Интернет-мост"
+                }
                 if (packet.recipientId !in listOf(MeshPacket.BROADCAST_RECIPIENT, localNodeId) ||
                     packet.senderId == localNodeId
                 ) return@collect
 
                 when (packet.payloadType) {
-                    MeshPayloadType.TEXT -> persistIncoming(packet)
+                    MeshPayloadType.TEXT -> persistIncoming(packet, routeLabel)
                     MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
                     else -> Unit
                 }
@@ -273,7 +280,7 @@ class ChatViewModel @Inject constructor(
                     )
                     val accepted = withContext(Dispatchers.IO) { transport.send(packet) }
                     if (!accepted) error("Пакет не отправлен: нет активного транспорта")
-                    dao.insert(packet.toEntity())
+                    dao.insert(packet.toEntity(routeLabel))
                     mutableState.value = mutableState.value.copy(draft = "")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -345,7 +352,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private suspend fun persistIncoming(packet: MeshPacket) {
+    private suspend fun persistIncoming(packet: MeshPacket, routeLabel: String) {
         try {
             val key = channelKeys.keyFor(packet.channelId) ?: return
             val clear = encryption.open(packet, key)
@@ -427,7 +434,7 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    private fun MeshPacket.toEntity(): ChatMessageEntity {
+    private fun MeshPacket.toEntity(routeLabel: String): ChatMessageEntity {
         val conversation = if (recipientId == MeshPacket.BROADCAST_RECIPIENT) {
             ""
         } else conversationId(senderId, recipientId)
@@ -440,7 +447,7 @@ class ChatViewModel @Inject constructor(
             payloadType = payloadType.wireValue,
             timestampEpochMillis = timestampEpochMillis,
             encodedPacket = MeshPacketCodec.encode(this),
-            routeLabel = "маршрут не подтверждён"
+            routeLabel = routeLabel
         )
     }
 
