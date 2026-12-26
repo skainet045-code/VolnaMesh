@@ -665,7 +665,7 @@ class ChatViewModel @Inject constructor(
                     )
                 } else {
                     val translated = withContext(Dispatchers.IO) {
-                        translator.translateToRussian(message.text)
+                        translator.translateDetectedToRussian(message.text, sourceLanguage)
                     }
                     if (!translated.isNullOrBlank()) {
                         mutableState.value = mutableState.value.copy(
