@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 data class IncomingSos(
     val senderNodeId: String,
@@ -59,7 +60,8 @@ data class RadarUiState(
     val infoMessage: String? = null,
     val groupMembers: List<GroupLocationMember> = emptyList(),
     val sharingLocation: Boolean = false,
-    val groupMapMode: Boolean = false
+    val groupMapMode: Boolean = false,
+    val groupChannelId: Int = 1
 ) {
     val hasSosTarget: Boolean get() = incomingSos != null
 }
@@ -107,11 +109,28 @@ class RadarViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
+            while (true) {
+                delay(15_000L)
+                val now = System.currentTimeMillis()
+                mutableState.update { current ->
+                    current.copy(groupMembers = current.groupMembers.filter {
+                        now - it.timestampEpochMillis <= GROUP_LOCATION_MAX_AGE_MILLIS
+                    })
+                }
+            }
+        }
+        viewModelScope.launch {
             transportManager.incomingPackets.collect { packet ->
                 acceptIncomingSos(packet)
                 acceptGroupLocation(packet)
             }
         }
+    }
+
+    fun setGroupChannel(channelId: Int) {
+        if (channelId !in 1..99) return
+        mutableState.update { it.copy(groupChannelId = channelId, groupMembers = emptyList()) }
+        if (mutableState.value.sharingLocation) startGroupSharing(channelId)
     }
 
     fun startGroupSharing(channelId: Int) {
@@ -133,7 +152,9 @@ class RadarViewModel @Inject constructor(
     }
 
     private suspend fun acceptGroupLocation(packet: MeshPacket) {
-        if (packet.payloadType != MeshPayloadType.GROUP_LOCATION || packet.senderId == localNodeId) return
+        if (packet.payloadType != MeshPayloadType.GROUP_LOCATION || packet.senderId == localNodeId ||
+            packet.channelId != mutableState.value.groupChannelId
+        ) return
         val key = channelKeys.keyFor(packet.channelId) ?: return
         val payload = runCatching {
             GroupLocationPayloadCodec.decode(packetEncryption.open(packet, key))
