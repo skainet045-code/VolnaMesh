@@ -47,7 +47,7 @@ MeshTransport унифицирует состояние, входящие бин
 - MeshPacket сохраняет wire values payload types 1–5 и расширяется PTT_AUDIO=6, VOICE_NOTE=7.
 - MeshPacketCodec ограничивает размеры, валидирует поля и отклоняет trailing bytes.
 - MeshRouter дедуплицирует UUID между BLE/Wi-Fi/MQTT, исключает ingress transport и выполняет TTL relay только при TTL > 1.
-- PacketDeduplicator — bounded in-memory LRU. Устойчивый replay cache после рестарта и история перенесутся в Room на этапе 6.
+- PacketDeduplicator — bounded in-memory LRU. Room на этапе 5B сохраняет зашифрованные chat packets, но не заменяет persistent replay cache для всех транспортных пакетов.
 - Payload шифруется AES-256-GCM, 12-byte nonce, 128-bit tag. Routing/header metadata аутентифицируется через AAD, TTL не входит в AAD, потому что меняется при relay.
 - Закрытый канал использует PBKDF2-HMAC-SHA256 (310 000 итераций) для AES-256 key и HMAC-SHA256 для opaque topic ID. Слабая парольная фраза допускает offline guessing; рекомендации по качеству пароля отобразит этап 5.
 - Node ID — случайные 8 bytes, постоянные локально; частные значения профиля хранятся AES-GCM с ключом Android Keystore.
@@ -80,6 +80,19 @@ MeshForegroundService запускает local Mesh manager и показыва�
 
 Перед эксплуатацией требуется аппаратная проверка минимум на двух Android-устройствах: BLE discovery/PHY, Wi-Fi Direct group formation и передача, PTT latency, качество аудио, NS/AEC, Bluetooth-аудиомаршрут и OEM фоновые ограничения. Успешная hosted-сборка не доказывает реальную радиодальность или качество звука.
 
-## Что остаётся на этапах 5–6
+## UI, локальная история и офлайн-распространение (этапы 5A–6)
 
-Compose экран рации, каналы и UI паролей, Radar/RSSI, SOS-компас, офлайн-передача APK, Room persistence/replay protection, история Mesh-чата, голосовые заметки UI, release signing и RuStore pipeline. Bluetooth Classic RFCOMM пока не реализован в этой транспортной ветке.
+- Тактическая OLED-тема находится в `ui/theme`; четыре раздела приложения подключены через `VolnaMainHost`: Рация, Радар, Чаты и Профиль.
+- ChatViewModel отправляет/принимает TEXT через HybridTransportManager и MeshPacketEncryption. Room сохраняет бинарный MeshPacket с AES-GCM ciphertext; открытый текст в БД не записывается.
+- Личные сообщения адресуются recipient node ID; открытые сообщения канала используют BROADCAST. Отображение реального transport-hop/RSSI для каждого chat packet пока не поддерживается API HybridTransportManager, поэтому UI не выдаёт предположительную метку маршрута за факт.
+- Voice note capture подключён к PttAudioRecorder/VOICE_NOTE; PttAudioPlayer воспроизводит входящие voice frames в фоне. Отдельная история/предпрослушивание/визуализация voice note в чате ещё требует доработки.
+- LocalProfileStore хранит позывной с AES-GCM/Android Keystore; NodeIdentityStore предоставляет постоянный случайный 8-byte node ID.
+- ApkSharer передаёт установленный APK через FileProvider/Android Sharesheet. LocalApkHttpServer отдаёт APK по HTTP только в общей локальной Wi-Fi сети; QR код содержит адрес устройства и порт. Это не защищённая передача по интернету и не работает через мобильную сеть/изоляцию клиентов Wi-Fi.
+- R8 включён для release; правила сохранения Room, Mesh-протокола и Paho добавлены. Release APK ещё должен пройти minified build и проверку runtime после shrinker.
+- RuStore signing, публикационные метаданные и release pipeline ещё не настроены; signing key нельзя хранить в репозитории.
+
+Bluetooth Classic RFCOMM пока не реализован в интеграционной транспортной ветке.
+
+## Текущий статус проверки
+
+Изменения этапа 5A/5B находятся в draft PR #4, основанном на ветке этапов 3–4. CI проверяет unit tests, lint, debug/release APK. Реальная проверка Bluetooth, Wi-Fi, микрофона, GPS, локального APK HTTP-сервера и OEM background policies требует физических устройств.
