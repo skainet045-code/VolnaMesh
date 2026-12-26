@@ -35,6 +35,7 @@ import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -119,6 +120,7 @@ class BleMeshTransport(
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var peerExpiryJob: Job? = null
     private var scanRecoveryJob: Job? = null
+    private var scanRecoveryGeneration = 0L
     private val scanRecoveryLock = Any()
 
     @Volatile
@@ -202,8 +204,11 @@ class BleMeshTransport(
         }
         peerExpiryJob?.cancelAndJoin()
         peerExpiryJob = null
-        scanRecoveryJob?.cancelAndJoin()
-        synchronized(scanRecoveryLock) { scanRecoveryJob = null }
+        val recoveryToCancel = synchronized(scanRecoveryLock) {
+            scanRecoveryGeneration += 1
+            scanRecoveryJob.also { scanRecoveryJob = null }
+        }
+        recoveryToCancel?.cancelAndJoin()
         stopRadioResources()
         connectedGattPeers.values.toList().forEach { peer ->
             runCatching { peer.gatt.disconnect() }
@@ -404,16 +409,20 @@ class BleMeshTransport(
         mutableState.value = TransportStatus.DEGRADED
         synchronized(scanRecoveryLock) {
             if (!running || scanRecoveryJob?.isActive == true) return
-            scanRecoveryJob = peerExpiryScope.launch {
+            val generation = ++scanRecoveryGeneration
+            lateinit var recoveryJob: Job
+            recoveryJob = peerExpiryScope.launch(start = CoroutineStart.LAZY) {
                 var retryDelayMs = SCAN_RETRY_INITIAL_DELAY_MS
                 try {
-                    while (running && isActive) {
+                    while (running && isActive && isCurrentScanRecovery(generation)) {
                         delay(retryDelayMs)
-                        if (!running || !isActive) break
+                        if (!running || !isActive || !isCurrentScanRecovery(generation)) break
                         try {
                             runCatching { scanner?.stopScan(scanCallback) }
-                            startLegacyScanning()
-                            if (running) updateTransportStatusFromPeers()
+                            startScanning()
+                            if (running && isCurrentScanRecovery(generation)) {
+                                updateTransportStatusFromPeers()
+                            }
                             break
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -423,13 +432,29 @@ class BleMeshTransport(
                         }
                     }
                 } finally {
-                    synchronized(scanRecoveryLock) { scanRecoveryJob = null }
+                    synchronized(scanRecoveryLock) {
+                        if (scanRecoveryGeneration == generation && scanRecoveryJob === recoveryJob) {
+                            scanRecoveryJob = null
+                        }
+                    }
                 }
             }
+            scanRecoveryJob = recoveryJob
+            recoveryJob.start()
         }
     }
 
+    private fun isCurrentScanRecovery(generation: Long): Boolean =
+        synchronized(scanRecoveryLock) {
+            scanRecoveryGeneration == generation
+        }
+
     private fun restartScanning() {
+        synchronized(scanRecoveryLock) {
+            scanRecoveryGeneration += 1
+            scanRecoveryJob?.cancel()
+            scanRecoveryJob = null
+        }
         runCatching { scanner?.stopScan(scanCallback) }
         if (running) {
             runCatching { startScanning() }
