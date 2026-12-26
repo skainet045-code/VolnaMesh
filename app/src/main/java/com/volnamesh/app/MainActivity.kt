@@ -11,13 +11,25 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
+import com.volnamesh.app.domain.transport.HybridTransportManager
+import com.volnamesh.app.domain.transport.NetworkMode
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.presentation.onboarding.OnboardingPermissionPolicy
 import com.volnamesh.app.presentation.onboarding.OnboardingViewModel
@@ -29,7 +41,10 @@ import dagger.hilt.android.AndroidEntryPoint
 import android.content.pm.PackageManager
 
 @AndroidEntryPoint
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject lateinit var transportManager: HybridTransportManager
 
     private lateinit var onboardingViewModel: OnboardingViewModel
 
@@ -46,19 +61,41 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by onboardingViewModel.uiState.collectAsStateWithLifecycle()
+            val networkMode by transportManager.networkMode.collectAsStateWithLifecycle()
+            val bridgeEnabled by transportManager.bridgeEnabledByUser.collectAsStateWithLifecycle()
 
             VolnaMeshTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    PermissionOnboardingScreen(
-                        state = state,
-                        onRequestPermission = ::requestPermission,
-                        onOpenBatterySettings = ::openBatterySettings,
-                        onOpenAppSettings = ::openAppSettings,
-                        onStartBackgroundService = ::startBackgroundService
-                    )
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        PermissionOnboardingScreen(
+                            state = state,
+                            onRequestPermission = ::requestPermission,
+                            onOpenBatterySettings = ::openBatterySettings,
+                            onOpenAppSettings = ::openAppSettings,
+                            onStartBackgroundService = ::startBackgroundService
+                        )
+                        Column(
+                            modifier = Modifier.align(Alignment.TopEnd).padding(top = 18.dp, end = 18.dp),
+                            horizontalAlignment = Alignment.End
+                        ) {
+                            Text(
+                                if (networkMode == NetworkMode.ONLINE_HYBRID) "🟢 Онлайн + Mesh"
+                                else "🟠 Автономный эфир",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Интернет-шлюз", style = MaterialTheme.typography.labelSmall)
+                                Switch(
+                                    checked = bridgeEnabled,
+                                    onCheckedChange = transportManager::setBridgeEnabled
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
