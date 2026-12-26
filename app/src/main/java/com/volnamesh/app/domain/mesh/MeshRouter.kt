@@ -23,11 +23,15 @@ class MeshRouter(
         packet: MeshPacket,
         ingress: MeshTransportId?,
         availableTransports: Set<MeshTransportId>,
-        bridgeEnabled: Boolean
+        bridgeEnabled: Boolean,
+        retryPreviouslyAcceptedLocalPacket: Boolean = false
     ): MeshRoutingDecision? {
-        // Persist the observation before local delivery or forwarding. A storage error
-        // propagates to the coordinator, which fails closed rather than bypassing replay checks.
-        if (!replayStore.markIfNew(packet)) return null
+        // Only a locally originated retry may bypass replay protection. Incoming packets
+        // always pass through the durable replay store, including packets with the same ID.
+        // The retry flag is safe only for an already-persisted local outbox entry.
+        if (!(ingress == null && retryPreviouslyAcceptedLocalPacket) &&
+            !replayStore.markIfNew(packet)
+        ) return null
 
         val forwarded = packet.forwarded()
         val targets = if (forwarded == null) {
