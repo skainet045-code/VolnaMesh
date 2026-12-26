@@ -102,6 +102,23 @@ class MeshRouterTest {
         )
     }
 
+
+    @Test
+    fun pushToTalkAudioNeverUsesHighLatencyPublicMqttBridge() = runBlocking {
+        val audioPacket = packet().copy(payloadType = MeshPayloadType.PTT_AUDIO)
+        val decision = MeshRouter().accept(
+            audioPacket,
+            ingress = null,
+            availableTransports = transports,
+            bridgeEnabled = true
+        )
+
+        assertNotNull(decision)
+        assertTrue(decision!!.targetTransports.contains(MeshTransportId.BLE))
+        assertTrue(decision.targetTransports.contains(MeshTransportId.WIFI_DIRECT))
+        assertFalse(decision.targetTransports.contains(MeshTransportId.INTERNET_MQTT))
+    }
+
     @Test
     fun ttlOneIsDeliveredLocallyButNotForwarded() = runBlocking {
         val decision = MeshRouter().accept(
