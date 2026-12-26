@@ -25,7 +25,6 @@ import androidx.compose.runtime.getValue
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -58,13 +57,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.NonCancellable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -266,29 +262,18 @@ fun ChatScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(CircleShape)
-                    .background(if (state.recordingVoiceNote) Color(0xFF5A1720) else MaterialTheme.colorScheme.primaryContainer)
-                    .pointerInput(viewModel, state.recordingPtt) {
-                        detectTapGestures(onPress = {
-                            var started = false
-                            try {
-                                if (!state.recordingPtt) {
-                                    started = viewModel.startVoiceNote()
-                                    if (started) tryAwaitRelease()
-                                }
-                            } finally {
-                                if (started) {
-                                    withContext(NonCancellable) { viewModel.stopVoiceNote() }
-                                }
-                            }
-                        })
-                    },
-                contentAlignment = androidx.compose.ui.Alignment.Center
+            Button(
+                onClick = viewModel::onVoiceNoteButtonClick,
+                enabled = !state.startingVoiceNote && !state.recordingPtt,
+                modifier = Modifier.size(56.dp)
             ) {
-                Text(if (state.recordingVoiceNote) "■" else "🎙", color = if (state.recordingVoiceNote) Color(0xFFFF5252) else MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(
+                    when {
+                        state.startingVoiceNote -> "…"
+                        state.recordingVoiceNote -> "■"
+                        else -> "🎙"
+                    }
+                )
             }
             Box {
                 OutlinedButton(
@@ -349,7 +334,7 @@ fun ChatScreen(
                         .background(Color(0xFFFF3B4E), CircleShape)
                 )
                 Text(
-                    "ЗАПИСЬ • ${voiceElapsedSeconds / 60}:${(voiceElapsedSeconds % 60).toString().padStart(2, '0')} • ОТПУСТИ ДЛЯ ОТПРАВКИ",
+                    "ЗАПИСЬ • ${voiceElapsedSeconds / 60}:${(voiceElapsedSeconds % 60).toString().padStart(2, '0')} • НАЖМИ ЕЩЁ РАЗ ДЛЯ ОТПРАВКИ",
                     color = Color(0xFFFF5252),
                     style = MaterialTheme.typography.labelMedium
                 )
