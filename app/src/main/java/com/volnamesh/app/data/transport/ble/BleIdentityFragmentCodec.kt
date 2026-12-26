@@ -111,6 +111,9 @@ internal class BleIdentityFragmentReassembler(
         transfer.parts[fragment.index] = fragment.payload.copyOf()
         if (transfer.parts.any { it == null }) return null
 
+        // Retire the completed assembly before validating its final size/CRC. If
+        // validation fails, a retransmission using this transfer ID can start cleanly.
+        transfers.remove(fragment.transferId)
         val assembled = ByteArray(transfer.totalBytes)
         var offset = 0
         transfer.parts.forEach { part ->
@@ -122,7 +125,6 @@ internal class BleIdentityFragmentReassembler(
         require(offset == assembled.size) { "Identity transfer size mismatch" }
         val crc = CRC32().apply { update(assembled) }.value
         require(crc == transfer.crc32) { "Identity transfer CRC mismatch" }
-        transfers.remove(fragment.transferId)
         return assembled
     }
 
