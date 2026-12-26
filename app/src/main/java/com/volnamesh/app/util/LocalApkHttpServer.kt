@@ -20,7 +20,12 @@ class LocalApkHttpServer(private val context: Context) {
 
     @Synchronized
     fun start(): String {
-        if (running.get()) return currentUrl()
+        if (running.get()) {
+            return runCatching { currentUrl() }.getOrElse { error ->
+                stop()
+                throw error
+            }
+        }
         val source = File(context.applicationInfo.sourceDir)
         check(source.isFile && source.length() > 0L) { "Не найден установленный APK" }
         val copy = File(context.cacheDir, "volnamesh-local-share.apk")
