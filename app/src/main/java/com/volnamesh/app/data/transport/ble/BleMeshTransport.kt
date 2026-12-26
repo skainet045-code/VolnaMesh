@@ -40,6 +40,7 @@ import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.NodeIdentityFingerprint
 import com.volnamesh.app.domain.mesh.PacketFragmenter
 import com.volnamesh.app.domain.transport.MeshTransport
+import com.volnamesh.app.domain.transport.MeshTransportDiagnostics
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
 import kotlinx.coroutines.CancellationException
@@ -81,7 +82,7 @@ class BleMeshTransport(
     private val nodeId: String,
     private val identityStore: NodeIdentityStore,
     initialRadioMode: BleRadioMode = BleRadioMode.TURBO
-) : MeshTransport {
+) : MeshTransport, MeshTransportDiagnostics {
     private val appContext = context.applicationContext
     private val bluetoothManager =
         appContext.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
@@ -96,6 +97,8 @@ class BleMeshTransport(
     override val id: MeshTransportId = MeshTransportId.BLE
 
     private val mutableState = MutableStateFlow(TransportStatus.STOPPED)
+    private val mutableDiagnosticMessage = MutableStateFlow<String?>(null)
+    override val diagnosticMessage: StateFlow<String?> = mutableDiagnosticMessage.asStateFlow()
     override val state: StateFlow<TransportStatus> = mutableState
 
     private val mutableIncoming = MutableSharedFlow<ByteArray>(
@@ -199,6 +202,7 @@ class BleMeshTransport(
 
     override suspend fun start() {
         if (running) return
+        mutableDiagnosticMessage.value = null
         mutableState.value = TransportStatus.CONNECTING
         try {
             checkPermissions()
@@ -239,6 +243,7 @@ class BleMeshTransport(
             peerExpiryJob?.cancel()
             peerExpiryJob = null
             stopRadioResources()
+            mutableDiagnosticMessage.value = exception.message?.take(240) ?: exception.javaClass.simpleName
             mutableState.value = TransportStatus.FAILED
             throw exception
         }
