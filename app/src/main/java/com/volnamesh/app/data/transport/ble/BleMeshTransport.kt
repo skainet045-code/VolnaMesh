@@ -57,7 +57,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * BLE discovery + GATT packet transport. Screen-off scanning is balanced/best-effort;
@@ -113,8 +112,7 @@ class BleMeshTransport(
     private val reassembler = PacketReassembler(maxPendingTransfers = MAX_PENDING_TRANSFERS)
     private val connectedGattPeers = ConcurrentHashMap<String, GattPeer>()
     private val connectingAddresses = ConcurrentHashMap.newKeySet<String>()
-    private val connectionAttemptSequence = AtomicLong(0L)
-    private val connectionAttempts = ConcurrentHashMap<String, Long>()
+    private val connectionAttempts = BleConnectionAttemptRegistry()
     private val serverPeers = ConcurrentHashMap.newKeySet<String>()
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -647,8 +645,7 @@ class BleMeshTransport(
             !connectingAddresses.add(device.address)
         ) return
 
-        val attemptId = connectionAttemptSequence.incrementAndGet()
-        connectionAttempts[device.address] = attemptId
+        val attemptId = connectionAttempts.begin(device.address)
         try {
             val gatt = device.connectGatt(
                 appContext,
@@ -657,14 +654,14 @@ class BleMeshTransport(
                 BluetoothDevice.TRANSPORT_LE
             )
             if (gatt == null) {
-                if (connectionAttempts.remove(device.address, attemptId)) {
+                if (connectionAttempts.finish(device.address, attemptId)) {
                     connectingAddresses.remove(device.address)
                 }
                 return
             }
             // A callback can run before connectGatt() returns. A synchronous
             // disconnect invalidates the attempt before this handle is registered.
-            if (!running || connectionAttempts[device.address] != attemptId) {
+            if (!running || !connectionAttempts.isCurrent(device.address, attemptId)) {
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
                 return
@@ -702,7 +699,7 @@ class BleMeshTransport(
     private fun createGattCallback(address: String, attemptId: Long) = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             // Callbacks from a retired attempt must never mutate the current peer.
-            if (connectionAttempts[address] != attemptId) {
+            if (!connectionAttempts.isCurrent(address, attemptId)) {
                 runCatching { gatt.close() }
                 return
             }
@@ -712,7 +709,7 @@ class BleMeshTransport(
                     connectedGattPeers.remove(address, peer)
                     peer.pendingWrite?.complete(false)
                 }
-                connectionAttempts.remove(address, attemptId)
+                connectionAttempts.finish(address, attemptId)
                 connectingAddresses.remove(address)
                 runCatching { gatt.close() }
                 updatePeerCount()
@@ -886,7 +883,7 @@ class BleMeshTransport(
 
     private fun invalidatePeer(address: String, peer: GattPeer) {
         if (!connectedGattPeers.remove(address, peer)) return
-        connectionAttempts.remove(address, peer.attemptId)
+        connectionAttempts.finish(address, peer.attemptId)
         peer.pendingWrite?.complete(false)
         peer.pendingWrite = null
         runCatching { peer.gatt.disconnect() }
