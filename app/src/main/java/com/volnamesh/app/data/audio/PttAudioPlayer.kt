@@ -16,6 +16,8 @@ import com.volnamesh.app.domain.audio.VoiceCodecId
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
 import com.volnamesh.app.domain.audio.VoiceFrameV3Codec
 import com.volnamesh.app.domain.audio.VoiceJitterBuffer
+import com.volnamesh.app.domain.audio.VoiceQualityTelemetry
+import com.volnamesh.app.domain.audio.VoiceQualitySnapshot
 import com.volnamesh.app.domain.audio.VoiceFrameDeduplicator
 import com.volnamesh.app.domain.audio.VoiceNoteAssemblySnapshot
 import com.volnamesh.app.domain.audio.VoiceNoteReceiver
@@ -72,6 +74,12 @@ class PttAudioPlayer(
     private val voiceJitterBuffers = LinkedHashMap<VoiceStreamKey, VoiceJitterBuffer<PlayableFrame>>(16, 0.75f, true)
     private val streamCodecs = LinkedHashMap<VoiceStreamKey, VoiceCodecId>(16, 0.75f, true)
     private val pendingFecRecovery = LinkedHashMap<VoiceStreamKey, Long>(16, 0.75f, true)
+    private val qualityTelemetry = LinkedHashMap<VoiceStreamKey, VoiceQualityTelemetry>(16, 0.75f, true)
+    private val mutableQualityReports = MutableSharedFlow<VoiceQualitySnapshot>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
+    )
+    val qualityReports: SharedFlow<VoiceQualitySnapshot> = mutableQualityReports.asSharedFlow()
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
     private val lastFrameAt = ConcurrentHashMap<String, Long>()
     private val voiceNoteRequests = Channel<VoiceNotePlaybackRequest>(capacity = 1)
@@ -122,7 +130,7 @@ class PttAudioPlayer(
                     return@collect
                 }
 
-                val playable = decodePttFrame(packet.senderId, plaintext) ?: return@collect
+                val playable = decodePttFrame(packet.senderId, packet.channelId, plaintext) ?: return@collect
                 if (!frameDeduplicator.accept(
                         packet.senderId,
                         playable.sessionId,
@@ -131,6 +139,9 @@ class PttAudioPlayer(
                 ) return@collect
 
                 val streamKey = VoiceStreamKey(packet.senderId, playable.sessionId)
+                val telemetry = getOrCreateQualityTelemetry(streamKey, packet.channelId)
+                telemetry.onPacketArrival(SystemClock.elapsedRealtime())
+                emitQualityReportIfReady(streamKey, telemetry)
                 synchronized(voiceJitterBuffers) {
                     val establishedCodec = streamCodecs[streamKey]
                     if (establishedCodec != null && establishedCodec != playable.codec) {
@@ -147,6 +158,7 @@ class PttAudioPlayer(
                                     oldest.remove()
                                     streamCodecs.remove(removedKey)
                                     pendingFecRecovery.remove(removedKey)
+                                    qualityTelemetry.remove(removedKey)
                                     synchronized(opusDecoders) { opusDecoders.remove(removedKey) }
                                 }
                             }
@@ -163,7 +175,7 @@ class PttAudioPlayer(
      * emits it in sequence order. Decoding packets in network-arrival order corrupts
      * Opus predictor state when transports reorder packets.
      */
-    private fun decodePttFrame(senderId: String, plaintext: ByteArray): PlayableFrame? {
+    private fun decodePttFrame(senderId: String, channelId: Int, plaintext: ByteArray): PlayableFrame? {
         if (plaintext.size >= 4 &&
             plaintext[0] == 0x56.toByte() &&
             plaintext[1] == 0x4d.toByte() &&
@@ -174,6 +186,7 @@ class PttAudioPlayer(
                 ?: return null
             return PlayableFrame(
                 senderId = senderId,
+                channelId = channelId,
                 sessionId = frame.sessionId,
                 sequenceNumber = frame.sequenceNumber,
                 sampleRateHz = frame.sampleRateHz,
@@ -188,6 +201,7 @@ class PttAudioPlayer(
             ?: return null
         return PlayableFrame(
             senderId = senderId,
+            channelId = channelId,
             sessionId = legacy.sessionId,
             sequenceNumber = legacy.sequenceNumber,
             sampleRateHz = legacy.sampleRateHz,
@@ -241,6 +255,7 @@ class PttAudioPlayer(
                                     decoder.decodeFec(frame.encodedAudio)
                                 }.getOrNull()
                                 if (recovered != null) {
+                                    qualityTelemetry[streamKey]?.onFecRecovery()
                                     val recoveredFrame = frame.copy(
                                         sequenceNumber = missingSequence,
                                         sampleCount = recovered.size,
@@ -262,9 +277,15 @@ class PttAudioPlayer(
                                 }
                             }
                             val pcm = decodeOrderedFrame(frame)
-                            if (pcm != null) enqueueDecodedFrame(frame, pcm, now)
+                            if (pcm != null) {
+                                enqueueDecodedFrame(frame, pcm, now)
+                            } else {
+                                qualityTelemetry[streamKey]?.onDecodeError()
+                            }
+                            qualityTelemetry[streamKey]?.let { emitQualityReportIfReady(streamKey, it) }
                         }
                         is VoiceJitterBuffer.PollResult.Gap -> {
+                            qualityTelemetry[streamKey]?.onGap(result.missingFrames)
                             if (streamCodecs[streamKey] == VoiceCodecId.OPUS) {
                                 if (result.missingFrames == 1) {
                                     // The next queued Opus packet may carry FEC for this one lost frame.
@@ -283,6 +304,7 @@ class PttAudioPlayer(
                                                 ?: return@repeat
                                             val concealed = PlayableFrame(
                                                 senderId = streamKey.senderId,
+                                                channelId = qualityTelemetry[streamKey]?.let { frame.channelId } ?: frame.channelId,
                                                 sessionId = streamKey.sessionId,
                                                 sequenceNumber = firstMissing + index,
                                                 sampleRateHz = OpusVoiceCodec.SAMPLE_RATE_HZ,
@@ -301,6 +323,32 @@ class PttAudioPlayer(
                     }
                 }
             }
+        }
+    }
+
+    private fun getOrCreateQualityTelemetry(
+        key: VoiceStreamKey,
+        channelId: Int
+    ): VoiceQualityTelemetry = synchronized(qualityTelemetry) {
+        qualityTelemetry[key] ?: VoiceQualityTelemetry(
+            channelId = channelId,
+            senderId = key.senderId,
+            sessionId = key.sessionId
+        ).also {
+            qualityTelemetry[key] = it
+            while (qualityTelemetry.size > MAX_OPUS_DECODERS) {
+                val iterator = qualityTelemetry.entries.iterator()
+                if (iterator.hasNext()) {
+                    iterator.next()
+                    iterator.remove()
+                }
+            }
+        }
+    }
+
+    private fun emitQualityReportIfReady(key: VoiceStreamKey, telemetry: VoiceQualityTelemetry) {
+        if (telemetry.shouldReport()) {
+            mutableQualityReports.tryEmit(telemetry.snapshotAndReset())
         }
     }
 
@@ -343,6 +391,7 @@ class PttAudioPlayer(
         speakerQueue.clear()
         frameDeduplicator.clear()
         synchronized(opusDecoders) { opusDecoders.clear() }
+        synchronized(qualityTelemetry) { qualityTelemetry.clear() }
         synchronized(voiceJitterBuffers) {
             voiceJitterBuffers.clear()
             streamCodecs.clear()
@@ -565,6 +614,7 @@ class PttAudioPlayer(
 
     private data class PlayableFrame(
         val senderId: String,
+        val channelId: Int,
         val sessionId: Long,
         val sequenceNumber: Long,
         val sampleRateHz: Int,
