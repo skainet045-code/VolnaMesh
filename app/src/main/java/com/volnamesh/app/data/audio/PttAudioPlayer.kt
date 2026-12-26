@@ -139,16 +139,10 @@ class PttAudioPlayer(
                 ) return@collect
 
                 val streamKey = VoiceStreamKey(packet.senderId, playable.sessionId)
-                val telemetry = if (playable.codec == VoiceCodecId.OPUS) {
-                    getOrCreateQualityTelemetry(streamKey, packet.channelId).also {
-                        it.onPacketArrival(SystemClock.elapsedRealtime())
-                        emitQualityReportIfReady(streamKey, it)
-                    }
-                } else null
-                synchronized(voiceJitterBuffers) {
+                val accepted = synchronized(voiceJitterBuffers) {
                     val establishedCodec = streamCodecs[streamKey]
                     if (establishedCodec != null && establishedCodec != playable.codec) {
-                        return@collect
+                        return@synchronized false
                     }
                     streamCodecs[streamKey] = playable.codec
                     val jitterBuffer = voiceJitterBuffers[streamKey]
@@ -167,6 +161,12 @@ class PttAudioPlayer(
                             }
                         }
                     jitterBuffer.offer(playable.sequenceNumber, playable)
+                }
+                if (!accepted) return@collect
+                if (playable.codec == VoiceCodecId.OPUS) {
+                    val telemetry = getOrCreateQualityTelemetry(streamKey, packet.channelId)
+                    telemetry.onPacketArrival(SystemClock.elapsedRealtime())
+                    emitQualityReportIfReady(streamKey, telemetry)
                 }
             }
         }
