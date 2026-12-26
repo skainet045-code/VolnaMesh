@@ -39,7 +39,8 @@ class MeshRouter(
         } else {
             availableTransports.filterTo(linkedSetOf()) { transport ->
                 transport != ingress &&
-                    (transport != MeshTransportId.INTERNET_MQTT || bridgeEnabled)
+                    (transport != MeshTransportId.INTERNET_MQTT ||
+                        (bridgeEnabled && packet.payloadType != MeshPayloadType.PTT_AUDIO))
             }
         }
 
