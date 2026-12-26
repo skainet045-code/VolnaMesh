@@ -9,7 +9,11 @@ object HybridTransportPolicy {
         batteryPercent: Int,
         systemLow: Boolean
     ): Boolean =
-        internetValidated && BatteryPowerPolicy.isBridgeAllowed(
+        // Do not gate broker connection attempts on Android's network capability callback.
+        // It can be delayed or temporarily unavailable on cellular/VPN networks. MQTT's
+        // authenticated broker session is the authoritative Internet reachability signal;
+        // the transport already retries with bounded backoff while no route is available.
+        BatteryPowerPolicy.isBridgeAllowed(
             userEnabled = userEnabled,
             batteryPercent = batteryPercent,
             systemLow = systemLow
