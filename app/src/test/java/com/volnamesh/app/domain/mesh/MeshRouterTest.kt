@@ -68,6 +68,41 @@ class MeshRouterTest {
     }
 
     @Test
+    fun explicitLocalRetryCanReusePacketButIncomingDuplicatesRemainBlocked() = runBlocking {
+        val router = MeshRouter()
+        val original = packet()
+
+        assertNotNull(
+            router.accept(original, null, transports, bridgeEnabled = true)
+        )
+        // A second ordinary local send is still treated as a duplicate.
+        assertNull(
+            router.accept(original, null, transports, bridgeEnabled = true)
+        )
+        // The outbox may explicitly retry the exact persisted ciphertext and packet ID.
+        val retry = router.accept(
+            original,
+            ingress = null,
+            availableTransports = transports,
+            bridgeEnabled = true,
+            retryPreviouslyAcceptedLocalPacket = true
+        )
+        assertNotNull(retry)
+        assertEquals(4, retry!!.forwardedPacket!!.ttl)
+
+        // The bypass never applies to packets received from another node/transport.
+        assertNull(
+            router.accept(
+                original,
+                ingress = MeshTransportId.BLE,
+                availableTransports = transports,
+                bridgeEnabled = true,
+                retryPreviouslyAcceptedLocalPacket = true
+            )
+        )
+    }
+
+    @Test
     fun ttlOneIsDeliveredLocallyButNotForwarded() = runBlocking {
         val decision = MeshRouter().accept(
             packet(ttl = 1),
