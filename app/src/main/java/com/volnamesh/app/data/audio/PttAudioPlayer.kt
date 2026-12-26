@@ -306,6 +306,7 @@ class PttAudioPlayer(
                                         repeat(result.missingFrames) { index ->
                                             val pcm = runCatching { decoder.concealLostFrame() }.getOrNull()
                                                 ?: return@repeat
+                                            qualityTelemetryFor(streamKey)?.onPlc()
                                             val concealed = PlayableFrame(
                                                 senderId = streamKey.senderId,
                                                 channelId = frame.channelId,
