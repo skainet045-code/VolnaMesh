@@ -1,6 +1,7 @@
 package com.volnamesh.app.domain.transport
 
 import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.core.settings.MqttIdentityStore
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.mesh.MeshRouter
@@ -49,7 +50,8 @@ class HybridTransportManager(
     private val screenInteractive: StateFlow<Boolean> = MutableStateFlow(true),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     bridgeEnabledByDefault: Boolean = true,
-    private val selectedPowerProfile: StateFlow<PowerProfile> = MutableStateFlow(PowerProfile.BALANCED)
+    private val selectedPowerProfile: StateFlow<PowerProfile> = MutableStateFlow(PowerProfile.BALANCED),
+    private val settingsStore: MqttIdentityStore? = null
 ) {
     private val transportList = transports.toList()
     private val transportsById = transportList.associateBy { it.id }
@@ -95,6 +97,11 @@ class HybridTransportManager(
             transportsById.keys.containsAll(REQUIRED_TRANSPORTS)
         ) {
             "Hybrid manager requires BLE, Wi-Fi Direct and MQTT transports"
+        }
+        settingsStore?.let { store ->
+            scope.launch(dispatcher) {
+                store.bridgeEnabled.collect { mutableRequestedBridge.value = it }
+            }
         }
         scope.launch(dispatcher) {
             combine(selectedPowerProfile, batteryStatus) { selected, battery ->
@@ -211,6 +218,7 @@ class HybridTransportManager(
 
     fun setBridgeEnabled(enabled: Boolean) {
         mutableRequestedBridge.value = enabled
+        settingsStore?.let { store -> scope.launch(dispatcher) { store.setBridgeEnabled(enabled) } }
     }
 
     fun setPttActive(active: Boolean) {
