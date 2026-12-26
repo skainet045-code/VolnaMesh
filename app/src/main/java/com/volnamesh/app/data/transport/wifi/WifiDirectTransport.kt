@@ -52,6 +52,7 @@ import java.net.Socket
 import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Local high-throughput Wi-Fi Direct transport. It does not provide Internet routing.
@@ -87,6 +88,7 @@ class WifiDirectTransport(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val sendMutex = Mutex()
     private val started = AtomicBoolean(false)
+    private val connectionInfoGeneration = AtomicLong(0L)
 
     @Volatile
     private var channel: WifiP2pManager.Channel? = null
@@ -209,6 +211,9 @@ class WifiDirectTransport(
         val socket = activeSocket?.takeIf { it.isConnected && !it.isClosed } ?: return false
 
         return sendMutex.withLock {
+            if (activeSocket !== socket || !socket.isConnected || socket.isClosed) {
+                return@withLock false
+            }
             withContext(dispatcher) {
                 try {
                     val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
@@ -302,12 +307,20 @@ class WifiDirectTransport(
     }
 
     private fun requestConnectionInfo() {
+        val generation = connectionInfoGeneration.incrementAndGet()
         val manager = wifiP2pManager ?: return
         val activeChannel = channel ?: return
         runCatching {
             manager.requestConnectionInfo(activeChannel) { info: WifiP2pInfo? ->
+                if (!started.get() || connectionInfoGeneration.get() != generation) {
+                    return@requestConnectionInfo
+                }
                 if (info == null || !info.groupFormed) {
-                    scope.launch { closeSocketJobs() }
+                    scope.launch {
+                        if (started.get() && connectionInfoGeneration.get() == generation) {
+                            closeSocketJobs()
+                        }
+                    }
                     if (started.get()) mutableState.value = TransportStatus.DEGRADED
                     return@requestConnectionInfo
                 }
