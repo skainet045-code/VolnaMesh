@@ -2,6 +2,7 @@ package com.volnamesh.app.ui.screens.chat
 
 import android.Manifest
 import android.content.Context
+import android.net.Uri
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
@@ -10,6 +11,7 @@ import com.volnamesh.app.core.crypto.ChannelKeyProvider
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.chat.ChatMessageDao
+import com.volnamesh.app.data.image.ImageCompressor
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.service.MeshForegroundService
 import com.volnamesh.app.data.audio.PttAudioPlayer
@@ -54,7 +56,8 @@ data class ChatMessageUi(
     val text: String,
     val timestampEpochMillis: Long,
     val outgoing: Boolean,
-    val routeLabel: String
+    val routeLabel: String,
+    val imageBytes: ByteArray? = null
 )
 
 data class VoiceNoteUi(
@@ -96,7 +99,8 @@ class ChatViewModel @Inject constructor(
     private val transport: HybridTransportManager,
     private val recorder: PttAudioRecorder,
     private val audioPlayer: PttAudioPlayer,
-    private val voiceNegotiation: VoiceNegotiationSessionStore
+    private val voiceNegotiation: VoiceNegotiationSessionStore,
+    private val imageCompressor: ImageCompressor
 ) : ViewModel() {
     private val localNodeId = identity.getOrCreateNodeId()
     private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
@@ -473,6 +477,65 @@ class ChatViewModel @Inject constructor(
         return withContext(Dispatchers.IO) { transport.send(packet) }
     }
 
+    fun sendPhoto(uri: Uri) {
+        viewModelScope.launch {
+            if (transport.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
+                mutableState.value = mutableState.value.copy(error = "Режим «Выживание»: исходящая передача отключена.")
+                return@launch
+            }
+            mutableState.value = mutableState.value.copy(sending = true, error = null)
+            try {
+                val state = mutableState.value
+                val recipient = if (state.tab == ChatTab.PRIVATE) {
+                    state.selectedPeerId ?: error("Сначала укажи ID собеседника")
+                } else MeshPacket.BROADCAST_RECIPIENT
+                val key = channelKeys.keyFor(state.channelId) ?: error("Канал закрыт: сначала введи пароль")
+                val compressed = imageCompressor.compress(uri)
+                val packet = encryption.seal(
+                    plaintext = compressed.bytes,
+                    key = key,
+                    senderId = localNodeId,
+                    recipientId = recipient,
+                    channelId = state.channelId,
+                    payloadType = MeshPayloadType.IMAGE_WEBP
+                )
+                ensureMeshServiceReady(includeMicrophone = false)
+                check(withContext(Dispatchers.IO) { transport.send(packet) }) {
+                    "Фото не отправлено: нет активного Mesh-транспорта"
+                }
+                dao.insert(packet.toEntity("Фото • ${compressed.bytes.size / 1024} КБ"))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                mutableState.value = mutableState.value.copy(error = exception.message ?: "Не удалось отправить фото")
+            } finally {
+                mutableState.value = mutableState.value.copy(sending = false)
+            }
+        }
+    }
+
+    private suspend fun persistIncomingImage(packet: MeshPacket, routeLabel: String) {
+        try {
+            val key = channelKeys.keyFor(packet.channelId) ?: return
+            val bytes = encryption.open(packet, key)
+            require(bytes.isNotEmpty() && bytes.size <= ImageCompressor.HARD_LIMIT_BYTES) {
+                "Изображение превышает допустимый размер"
+            }
+            val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            require(options.outWidth in 1..ImageCompressor.MAX_SIDE &&
+                options.outHeight in 1..ImageCompressor.MAX_SIDE) { "Недопустимые размеры WebP" }
+            dao.insert(packet.toEntity(routeLabel))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                incomingPacketErrors = current.incomingPacketErrors + 1,
+                error = "Фото не прошло проверку и не было сохранено"
+            )
+        }
+    }
     fun sendDraft() {
         viewModelScope.launch {
             sendMutex.withLock {
@@ -586,7 +649,7 @@ class ChatViewModel @Inject constructor(
         ) return true
 
         // Keep encrypted packets queued until the user supplies the channel key.
-        if (packet.payloadType in setOf(MeshPayloadType.TEXT, MeshPayloadType.VOICE_NOTE, MeshPayloadType.CONTROL) &&
+        if (packet.payloadType in setOf(MeshPayloadType.TEXT, MeshPayloadType.IMAGE_WEBP, MeshPayloadType.VOICE_NOTE, MeshPayloadType.CONTROL) &&
             channelKeys.keyFor(packet.channelId) == null
         ) return false
 
@@ -724,10 +787,11 @@ class ChatViewModel @Inject constructor(
         ChatMessageUi(
             packetId = row.packetId,
             senderId = row.senderId,
-            text = ChatTextCodec.decode(clear),
+            text = if (packet.payloadType == MeshPayloadType.TEXT) ChatTextCodec.decode(clear) else "",
             timestampEpochMillis = row.timestampEpochMillis,
             outgoing = row.senderId == localNodeId,
-            routeLabel = row.routeLabel
+            routeLabel = row.routeLabel,
+            imageBytes = clear.takeIf { packet.payloadType == MeshPayloadType.IMAGE_WEBP }
         )
     } catch (_: Exception) {
         null
