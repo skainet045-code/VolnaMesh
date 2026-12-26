@@ -83,6 +83,7 @@ class PttAudioPlayer(
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
     private val lastFrameAt = ConcurrentHashMap<String, Long>()
     private val voiceNoteRequests = Channel<VoiceNotePlaybackRequest>(capacity = 1)
+    private val mutableVoiceNotePaused = MutableStateFlow(false)
 
     private val mutableCompletedVoiceNotes = MutableSharedFlow<VoiceNoteAssemblySnapshot>(
         replay = MAX_COMPLETED_NOTES_REPLAY,
@@ -369,7 +370,12 @@ class PttAudioPlayer(
         }
     }
 
+    fun setVoiceNotePaused(paused: Boolean) {
+        mutableVoiceNotePaused.value = paused
+    }
+
     suspend fun playVoiceNote(snapshot: VoiceNoteAssemblySnapshot): Boolean {
+        mutableVoiceNotePaused.value = false
         val plan = VoiceNotePlaybackPlanner.create(snapshot) ?: return false
         val result = CompletableDeferred<Boolean>()
         val accepted = lifecycleMutex.withLock {
@@ -432,6 +438,11 @@ class PttAudioPlayer(
                         var completed = true
                         try {
                             for (pcm in request.plan.frames) {
+                                while (running && request.result.isActive && mutableVoiceNotePaused.value) {
+                                    runCatching { track?.pause() }
+                                    mutableIsPlaying.value = false
+                                    delay(25)
+                                }
                                 if (!running || !request.result.isActive || speakerQueue.activeSpeaker != null) {
                                     completed = false
                                     break
@@ -450,10 +461,18 @@ class PttAudioPlayer(
                                     completed = false
                                     break
                                 }
+                                runCatching { output.play() }
                                 var offset = 0
                                 while (running && offset < pcm.size && request.result.isActive &&
                                     speakerQueue.activeSpeaker == null
                                 ) {
+                                    if (mutableVoiceNotePaused.value) {
+                                        runCatching { output.pause() }
+                                        mutableIsPlaying.value = false
+                                        while (running && request.result.isActive && mutableVoiceNotePaused.value) delay(25)
+                                        if (!running || !request.result.isActive) break
+                                        runCatching { output.play() }
+                                    }
                                     val written = runCatching {
                                         output.write(pcm, offset, pcm.size - offset, WRITE_BLOCKING)
                                     }.getOrNull()
