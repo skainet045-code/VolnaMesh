@@ -239,6 +239,14 @@ fun RadioScreen(
             }
         }
 
+        OutlinedButton(
+            onClick = viewModel::toggleAudioRoute,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = VolnaColors.CyberCyan)
+        ) {
+            Text("ВЫХОД ЗВУКА • ${state.audioRouteLabel}")
+        }
+
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
