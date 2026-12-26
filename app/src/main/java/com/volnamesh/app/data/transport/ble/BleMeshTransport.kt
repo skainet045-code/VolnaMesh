@@ -649,20 +649,17 @@ class BleMeshTransport(
     }
 
     private fun connectToDevice(device: BluetoothDevice) {
-        if (!running) return
-        val reserved = synchronized(connectionReservationLock) {
+        val attemptId = synchronized(connectionReservationLock) {
             if (!running ||
                 connectedGattPeers.containsKey(device.address) ||
-                connectedGattPeers.size + connectingAddresses.size >= MAX_GATT_PEERS
+                connectedGattPeers.size + connectingAddresses.size >= MAX_GATT_PEERS ||
+                !connectingAddresses.add(device.address)
             ) {
-                false
+                null
             } else {
-                connectingAddresses.add(device.address)
+                connectionAttempts.begin(device.address)
             }
-        }
-        if (!reserved) return
-
-        val attemptId = connectionAttempts.begin(device.address)
+        } ?: return
         try {
             val gatt = device.connectGatt(
                 appContext,
@@ -671,9 +668,7 @@ class BleMeshTransport(
                 BluetoothDevice.TRANSPORT_LE
             )
             if (gatt == null) {
-                if (connectionAttempts.finish(device.address, attemptId)) {
-                    connectingAddresses.remove(device.address)
-                }
+                releaseConnectionReservation(device.address, attemptId, finishAttempt = true)
                 return
             }
             // A callback can run before connectGatt() returns. A synchronous
@@ -698,9 +693,7 @@ class BleMeshTransport(
             }
             if (!running || !connectionAttempts.isCurrent(device.address, attemptId)) {
                 if (connectedGattPeers.remove(device.address, registeredPeer)) {
-                    if (connectionAttempts.finish(device.address, attemptId)) {
-                        connectingAddresses.remove(device.address)
-                    }
+                    releaseConnectionReservation(device.address, attemptId, finishAttempt = true)
                 }
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
@@ -713,6 +706,19 @@ class BleMeshTransport(
                 connectingAddresses.remove(device.address)
             }
         }
+    }
+
+    private fun releaseConnectionReservation(
+        address: String,
+        attemptId: Long,
+        finishAttempt: Boolean
+    ): Boolean = synchronized(connectionReservationLock) {
+        if (!connectionAttempts.isCurrent(address, attemptId)) return@synchronized false
+        if (finishAttempt && !connectionAttempts.finish(address, attemptId)) {
+            return@synchronized false
+        }
+        connectingAddresses.remove(address)
+        true
     }
 
     private fun createGattCallback(address: String, attemptId: Long) = object : BluetoothGattCallback() {
@@ -728,8 +734,7 @@ class BleMeshTransport(
                     connectedGattPeers.remove(address, peer)
                     peer.pendingWrite?.complete(false)
                 }
-                connectionAttempts.finish(address, attemptId)
-                connectingAddresses.remove(address)
+                releaseConnectionReservation(address, attemptId, finishAttempt = true)
                 runCatching { gatt.close() }
                 updatePeerCount()
                 return
@@ -740,8 +745,7 @@ class BleMeshTransport(
                     connectedGattPeers.remove(address, peer)
                     peer.pendingWrite?.complete(false)
                 }
-                connectionAttempts.finish(address, attemptId)
-                connectingAddresses.remove(address)
+                releaseConnectionReservation(address, attemptId, finishAttempt = true)
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
                 updatePeerCount()
@@ -756,7 +760,7 @@ class BleMeshTransport(
                     runCatching { gatt.close() }
                     return
                 }
-                connectingAddresses.remove(address)
+                releaseConnectionReservation(address, attemptId, finishAttempt = false)
                 runCatching { gatt.requestMtu(REQUESTED_MTU) }
                 runCatching { gatt.discoverServices() }
                 if (capabilities?.codedPhySupported == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -775,8 +779,7 @@ class BleMeshTransport(
                     connectedGattPeers.remove(address, peer)
                     peer.pendingWrite?.complete(false)
                 }
-                connectionAttempts.finish(address, attemptId)
-                connectingAddresses.remove(address)
+                releaseConnectionReservation(address, attemptId, finishAttempt = true)
                 runCatching { gatt.close() }
                 updatePeerCount()
             }
@@ -794,8 +797,7 @@ class BleMeshTransport(
             }
             if (characteristic == null) {
                 connectedGattPeers.remove(address, peer)
-                connectionAttempts.finish(address, attemptId)
-                connectingAddresses.remove(address)
+                releaseConnectionReservation(address, attemptId, finishAttempt = true)
                 peer.pendingWrite?.complete(false)
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
@@ -919,9 +921,7 @@ class BleMeshTransport(
 
     private fun invalidatePeer(address: String, peer: GattPeer) {
         if (!connectedGattPeers.remove(address, peer)) return
-        if (connectionAttempts.finish(address, peer.attemptId)) {
-            connectingAddresses.remove(address)
-        }
+        releaseConnectionReservation(address, peer.attemptId, finishAttempt = true)
         peer.pendingWrite?.complete(false)
         peer.pendingWrite = null
         runCatching { peer.gatt.disconnect() }
