@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -97,160 +98,96 @@ fun RadioScreen(
     )
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .clipToBounds()
-            .padding(start = 18.dp, top = 14.dp, end = 18.dp, bottom = 32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                Text("РАЦИЯ", style = MaterialTheme.typography.titleLarge, color = VolnaColors.TextPrimary)
                 Text(
-                    text = "РАЦИЯ",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = VolnaColors.TextPrimary
-                )
-                Text(
-                    text = "CH-${state.channelId.toString().padStart(2, '0')}  //  MESH VOICE",
-                    style = MaterialTheme.typography.labelMedium,
+                    "CH-${state.channelId.toString().padStart(2, '0')} • MESH VOICE",
+                    style = MaterialTheme.typography.labelSmall,
                     color = VolnaColors.CyberCyan
                 )
             }
             Text(
-                text = state.callSign.ifBlank { "БЕЗ ПОЗЫВНОГО" },
+                state.callSign.ifBlank { "БЕЗ ПОЗЫВНОГО" },
                 style = MaterialTheme.typography.labelSmall,
-                color = VolnaColors.TextSecondary
+                color = VolnaColors.TextSecondary,
+                maxLines = 1
             )
         }
 
-        TacticalPanel {
-            Column(
-                modifier = Modifier.padding(vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items((1..99).toList()) { channel ->
+                val selected = state.channelId == channel
+                Surface(
+                    onClick = { viewModel.selectChannel(channel) },
+                    enabled = !state.isTransmitting,
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) VolnaColors.SignalOrange.copy(alpha = 0.18f) else VolnaColors.SurfaceRaised,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (selected) VolnaColors.SignalOrange else VolnaColors.BorderSubtle
+                    )
                 ) {
-                    Text("КАНАЛ ЭФИРА", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.weight(1f))
                     Text(
-                        text = "01–99",
-                        color = VolnaColors.TextSecondary,
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-                LazyRow(
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items((1..99).toList()) { channel ->
-                        val selected = state.channelId == channel
-                        Surface(
-                            onClick = { viewModel.selectChannel(channel) },
-                            enabled = !state.isTransmitting,
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) VolnaColors.SignalOrange.copy(alpha = 0.16f) else VolnaColors.SurfaceRaised,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (selected) VolnaColors.SignalOrange else VolnaColors.BorderSubtle
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (channel > 1) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Lock,
-                                        contentDescription = "Закрытый канал",
-                                        tint = if (selected) VolnaColors.SignalOrange else VolnaColors.TextSecondary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                }
-                                Text(
-                                    text = channel.toString().padStart(2, '0'),
-                                    color = if (selected) VolnaColors.SignalOrange else VolnaColors.TextSecondary,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = if (state.channelId == 1) {
-                        "ОТКРЫТЫЙ КАНАЛ • содержимое доступно участникам канала"
-                    } else {
-                        "ЗАКРЫТЫЙ КАНАЛ • AES-GCM • ключ выведен из пароля"
-                    },
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    color = if (state.channelId == 1) VolnaColors.TextSecondary else VolnaColors.RadarEmerald,
-                    style = MaterialTheme.typography.labelSmall
-                )
-            }
-        }
-
-        TacticalPanel {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("МОНИТОР ЭФИРА", style = MaterialTheme.typography.labelMedium)
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = when {
-                            state.isTransmitting -> "TX • ПЕРЕДАЧА"
-                            state.isReceiving -> "RX • ПРИЁМ"
-                            else -> "ЭФИР СВОБОДЕН"
-                        },
-                        color = when {
-                            state.isTransmitting -> VolnaColors.SignalOrange
-                            state.isReceiving -> VolnaColors.RadarEmerald
-                            else -> VolnaColors.TextSecondary
-                        },
-                        style = MaterialTheme.typography.labelSmall
-                    )
-                }
-                WaveformCanvas(
-                    level = state.audioLevel,
-                    active = state.isTransmitting || state.isReceiving
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (state.isTransmitting) "Передача: вы" else
-                            state.activeSpeakerId?.let { "В эфире: $it" } ?: "Ожидание передачи",
-                        color = VolnaColors.TextPrimary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "${state.audioLevelDb.toInt()} dB",
-                        color = VolnaColors.TextSecondary,
+                        channel.toString().padStart(2, '0'),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        color = if (selected) VolnaColors.SignalOrange else VolnaColors.TextSecondary,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         style = MaterialTheme.typography.labelMedium
                     )
                 }
             }
         }
 
-        OutlinedButton(
-            onClick = viewModel::toggleAudioRoute,
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = VolnaColors.CyberCyan)
-        ) {
-            Text("ВЫХОД ЗВУКА • ${state.audioRouteLabel}")
+        TacticalPanel {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("〰", color = VolnaColors.CyberCyan)
+                    Text(
+                        text = when {
+                            state.isTransmitting -> "В ЭФИРЕ: ВЫ"
+                            state.isReceiving -> "В ЭФИРЕ: ${state.activeSpeakerId ?: "УЧАСТНИК"}"
+                            else -> "ЭФИР СВОБОДЕН"
+                        },
+                        modifier = Modifier.padding(start = 8.dp),
+                        color = if (state.isTransmitting) VolnaColors.SignalOrange else VolnaColors.RadarEmerald,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "${state.audioLevelDb.toInt()} dB",
+                        color = VolnaColors.TextSecondary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                WaveformCanvas(
+                    level = state.audioLevel,
+                    active = state.isTransmitting || state.isReceiving,
+                    modifier = Modifier.height(34.dp)
+                )
+            }
         }
 
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
+        BoxWithConstraints(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center
         ) {
+            val buttonSize = minOf(maxHeight * 0.78f, maxWidth * 0.72f, 232.dp).coerceAtLeast(150.dp)
+            val innerSize = buttonSize * 0.76f
             val scale by animateFloatAsState(
                 targetValue = if (state.isTransmitting) 0.95f else 1f,
                 animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
@@ -258,32 +195,20 @@ fun RadioScreen(
             )
             Box(
                 modifier = Modifier
-                    .size(220.dp)
+                    .size(buttonSize)
                     .graphicsLayer { scaleX = scale; scaleY = scale }
                     .pointerInput(state.channelId) {
-                        detectTapGestures(
-                            onPress = {
-                                var started = false
-                                try {
-                                    // Wait for AudioRecord startup before waiting for finger release.
-                                    started = viewModel.startPushToTalk()
-                                    if (started) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    }
-                                    val released = tryAwaitRelease()
-                                    if (released && started) {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                } finally {
-                                    // Pointer cancellation must not cancel the matching AudioRecord stop.
-                                    if (started) {
-                                        withContext(NonCancellable) {
-                                            viewModel.stopPushToTalk()
-                                        }
-                                    }
-                                }
+                        detectTapGestures(onPress = {
+                            var started = false
+                            try {
+                                started = viewModel.startPushToTalk()
+                                if (started) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                val released = tryAwaitRelease()
+                                if (released && started) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } finally {
+                                if (started) withContext(NonCancellable) { viewModel.stopPushToTalk() }
                             }
-                        )
+                        })
                     }
                     .semantics {
                         contentDescription = "Нажми и удерживай для передачи голоса"
@@ -300,46 +225,34 @@ fun RadioScreen(
             ) {
                 Canvas(Modifier.fillMaxSize()) {
                     val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
-                    val outer = size.minDimension / 2f - 6.dp.toPx()
+                    val outer = size.minDimension / 2f - 5.dp.toPx()
                     drawCircle(
-                        color = VolnaColors.SignalOrange.copy(alpha = if (state.isTransmitting) 0.55f else 0.28f),
+                        color = VolnaColors.SignalOrange.copy(alpha = if (state.isTransmitting) 0.58f else 0.28f),
                         radius = outer,
                         center = center,
                         style = Stroke(width = 2.dp.toPx())
                     )
                     drawCircle(
-                        color = VolnaColors.SignalOrange.copy(alpha = 0.22f),
+                        color = VolnaColors.SignalOrange.copy(alpha = 0.18f),
                         radius = outer - 10.dp.toPx(),
                         center = center,
                         style = Stroke(width = 1.dp.toPx())
                     )
                     if (state.isTransmitting) {
-                        val pulseRadius = outer * (0.62f + pulse * 0.32f)
                         drawCircle(
                             color = VolnaColors.SignalOrange.copy(alpha = (1f - pulse) * 0.42f),
-                            radius = pulseRadius,
+                            radius = outer * (0.62f + pulse * 0.32f),
                             center = center,
                             style = Stroke(width = 2.dp.toPx())
-                        )
-                        drawCircle(
-                            color = VolnaColors.SignalOrange.copy(alpha = 0.10f),
-                            radius = outer - 20.dp.toPx(),
-                            center = center
                         )
                     }
                 }
                 Box(
-                    modifier = Modifier
-                        .size(166.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    VolnaColors.SignalOrange,
-                                    VolnaColors.SignalOrange.copy(alpha = 0.78f)
-                                )
-                            )
-                        ),
+                    modifier = Modifier.size(innerSize).clip(CircleShape).background(
+                        Brush.verticalGradient(
+                            listOf(VolnaColors.SignalOrange, VolnaColors.SignalOrange.copy(alpha = 0.78f))
+                        )
+                    ),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -347,64 +260,58 @@ fun RadioScreen(
                             imageVector = Icons.Outlined.Mic,
                             contentDescription = null,
                             tint = VolnaColors.ObsidianBg,
-                            modifier = Modifier.size(38.dp)
+                            modifier = Modifier.size(34.dp)
                         )
                         Text(
-                            text = if (state.isTransmitting) "ПЕРЕДАЧА" else "НАЖМИ",
+                            if (state.isTransmitting) "ПЕРЕДАЧА" else "НАЖМИ",
                             color = VolnaColors.ObsidianBg,
                             fontWeight = FontWeight.Black,
-                            fontSize = 23.sp
+                            fontSize = 21.sp
                         )
                         Text(
-                            text = if (state.isTransmitting) "ОТПУСТИ ДЛЯ СТОП" else "И ГОВОРИ",
+                            if (state.isTransmitting) "ОТПУСТИ" else "И ГОВОРИ",
                             color = VolnaColors.ObsidianBg,
                             style = MaterialTheme.typography.labelSmall
                         )
                     }
                 }
             }
-            Text(
-                text = "УДЕРЖИВАЙ КНОПКУ • ОТПУСТИ ДЛЯ ЗАВЕРШЕНИЯ",
-                modifier = Modifier.padding(top = 12.dp),
-                color = VolnaColors.TextSecondary,
-                style = MaterialTheme.typography.labelSmall
-            )
         }
 
-        TacticalPanel {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = viewModel::toggleAudioRoute,
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("ИНТЕРНЕТ-ШЛЮЗ", style = MaterialTheme.typography.labelLarge)
-                        Text(
-                            text = "Необязательно • через публичный MQTT over TLS",
-                            color = VolnaColors.TextSecondary,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                    Switch(
-                        checked = state.bridgeEnabled,
-                        onCheckedChange = viewModel::setBridgeEnabled
-                    )
-                }
-                OutlinedButton(
-                    onClick = viewModel::startMeshService,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = VolnaColors.CyberCyan)
-                ) {
-                    Text("ЗАПУСТИТЬ MESH-ЭФИР")
-                }
+                Text(
+                    if (state.audioRouteLabel.contains("динамик", ignoreCase = true)) "Динамик"
+                    else "Гарнитура",
+                    maxLines = 1,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            Button(
+                onClick = {
+                    if (state.meshServiceRunning) viewModel.stopMeshService()
+                    else viewModel.startMeshService()
+                },
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+            ) {
+                Text(if (state.meshServiceRunning) "Остановить эфир" else "Запустить эфир", maxLines = 1)
             }
         }
 
-        state.errorMessage?.let { message ->
-            MessageBanner(message = message, error = true, onDismiss = viewModel::clearMessages)
+        state.errorMessage?.let {
+            Text(it, color = VolnaColors.AlertCrimson, style = MaterialTheme.typography.labelSmall, maxLines = 2)
         }
-        state.infoMessage?.let { message ->
-            MessageBanner(message = message, error = false, onDismiss = viewModel::clearMessages)
+        state.infoMessage?.let {
+            Text(it, color = VolnaColors.RadarEmerald, style = MaterialTheme.typography.labelSmall, maxLines = 2)
         }
     }
 
