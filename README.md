@@ -58,14 +58,14 @@ ScanFilter по UUID повышает адресность сканирован�
 
 ## Текущий статус
 
-- Этап 1 подготовлен в PR #1 (stage-1-extended-onboarding).
-- Этап 2 подготовлен в PR #2 (stage-2-mesh-protocol); его CI проходил unit tests, lint и APK builds.
-- **Этапы 3–4: программная реализация завершена** в ветке `stage-3-4-hybrid-transport-ptt`, основанной на этапе 2. Для текущего HEAD `668cef77` GitHub Actions успешно выполнил unit tests, lintDebug, assembleDebug, assembleRelease и upload APK artifact (run `51847704614`).
-- PR #3 остаётся draft и направлен на ветку этапа 2. Изменения не слиты в main.
-- **Этап 5A (UI рации и радара)** реализован в draft PR #4 (`stage-5a-ptt-radar-ui`): тактическая OLED-тема, Compose PTT, BLE-радар с очисткой устаревших узлов, сенсорный компас, зашифрованные SOS-координаты.
-- **Этап 5B / 6 (интеграционный инкремент в работе)**: добавлены Room DAO/database для сохранения только зашифрованных MeshPacket, экран каналов/личных чатов, профиль и позывной, FileProvider для передачи APK, локальный HTTP-сервер и QR-код для общей Wi-Fi сети, четырёхвкладочная навигация и R8/ProGuard.
-- Голосовые заметки, полноценная UX-проверка личных диалогов/голосового обмена, оптимизация R8 на релизном APK и подписание RuStore ещё требуют проверки/завершения. Не отмечаем все шесть этапов как production-ready до CI и физического тестирования.
-- Осталась обязательная проверка на реальных Android-устройствах: BLE Coded PHY/фон, Wi-Fi Direct interoperability, микрофон/динамик/AEC, GPS/магнитометр, локальная раздача APK и поведение OEM battery policies. Hosted CI не может заменить эти испытания.
+- Этапы 1–2 подготовлены отдельными draft PR; не считать слитыми в main без отдельной проверки.
+- **Этапы 3–4:** программная реализация находится в ветке stage-3-4-hybrid-transport-ptt. Hosted CI для соответствующего HEAD ранее проходил unit tests, lintDebug, assembleDebug, assembleRelease и upload APK artifact.
+- **Этап 5A/5B:** UI рации/радара, Room-чат, голосовые заметки, профиль и офлайн-передача APK реализованы в draft PR #4: https://github.com/skainet045-code/VolnaMesh/pull/4.
+- **Пакет пользовательских функций и RuStore release:** отдельная ветка stage-6-user-pack и draft PR #7: https://github.com/skainet045-code/VolnaMesh/pull/7. В неё добавлены hardware PTT, platform MediaSession для медиакнопок гарнитуры, AudioRouteManager, PARTIAL_WAKE_LOCK на активном аудио, три профиля питания, OEM battery helper, signing configuration, RuStore listing и CI для APK/AAB.
+- PR #7 остаётся draft и не слит. main не затрагивался.
+- CI нужно сверять именно с последним HEAD PR #7; ранее прошедшие тесты policy-классов не подтверждают всю финальную интеграцию. Перед публикацией нужны unit tests, lint, Debug APK, Release APK/AAB и проверка подписи.
+- **Физические испытания обязательны:** volume-key PTT, Bluetooth Classic/LE Audio и проводные гарнитуры, кнопки media-session, воспроизведение при выключенном экране, фактический аудиомаршрут, battery auto-survival, Xiaomi/Redmi/POCO, Samsung, HONOR/Huawei. Hosted CI эти свойства проверить не может.
+- RuStore release copy находится в docs/rustore-listing.md. Локальная/CI подпись включается только при наличии собственного release keystore и секретов. Keystore и пароли не хранятся в git.
 
 ## Разрешения и фоновые ограничения
 
