@@ -146,7 +146,7 @@ class InternetMqttTransport(
 
         ordered.forEachIndexed { offset, endpoint ->
             if (!running) return false
-            val endpointIndex = (startIndex + offset) % brokerPool.brokers.size
+            val endpointIndex = brokerPool.brokers.indexOf(endpoint)
             val candidate = MqttAsyncClient(endpoint.serverUri, clientId, MemoryPersistence())
             candidate.setCallback(createCallback())
 
