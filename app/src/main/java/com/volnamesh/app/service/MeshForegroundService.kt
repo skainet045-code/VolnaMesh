@@ -108,6 +108,7 @@ class MeshForegroundService : Service() {
     private var wakeLockRenewalJob: Job? = null
     private var hardwarePttTimeoutJob: Job? = null
     private var batteryGuardReceiver: BatteryGuardReceiver? = null
+    private val recentSosAlertAt = mutableMapOf<String, Long>()
     private var mediaSession: MediaSession? = null
     private var audioWakeLock: PowerManager.WakeLock? = null
     @Volatile private var microphoneForegroundEnabled = false
@@ -408,9 +409,19 @@ class MeshForegroundService : Service() {
         if (incomingSosAlertJob?.isActive == true) return
         incomingSosAlertJob = serviceScope.launch(Dispatchers.IO) {
             transportManager.incomingPackets.collect { packet ->
+                if (packet.senderId == identityStore.getOrCreateNodeId()) return@collect
+                if (packet.payloadType == MeshPayloadType.SOS_BEACON_TEXT) {
+                    val key = channelKeys.keyFor(packet.channelId) ?: return@collect
+                    val text = runCatching {
+                        String(packetEncryption.open(packet, key), StandardCharsets.UTF_8)
+                    }.getOrNull() ?: return@collect
+                    if (text.startsWith(AUTO_BATTERY_BEACON_PREFIX) && shouldPlaySosAlert(packet.senderId)) {
+                        playIncomingSosAlert(packet.senderId)
+                    }
+                    return@collect
+                }
                 if (packet.payloadType !in setOf(MeshPayloadType.SOS, MeshPayloadType.SOS_BEACON) ||
-                    packet.channelId == 1 ||
-                    packet.senderId == identityStore.getOrCreateNodeId()
+                    packet.channelId == 1
                 ) return@collect
                 val key = channelKeys.keyFor(packet.channelId) ?: return@collect
                 val payload = runCatching {
@@ -429,9 +440,18 @@ class MeshForegroundService : Service() {
                         futureToleranceMillis = SOS_ALERT_FUTURE_TOLERANCE_MILLIS
                     )
                 ) return@collect
-                playIncomingSosAlert(packet.senderId)
+                if (shouldPlaySosAlert(packet.senderId)) playIncomingSosAlert(packet.senderId)
             }
         }
+    }
+
+    private fun shouldPlaySosAlert(senderId: String): Boolean {
+        val now = System.currentTimeMillis()
+        val previous = recentSosAlertAt[senderId]
+        if (previous != null && now - previous < SOS_ALERT_DEDUPLICATION_MILLIS) return false
+        recentSosAlertAt[senderId] = now
+        recentSosAlertAt.entries.removeAll { now - it.value > SOS_ALERT_DEDUPLICATION_MILLIS * 4 }
+        return true
     }
 
     private fun playIncomingSosAlert(senderId: String) {
@@ -821,6 +841,8 @@ class MeshForegroundService : Service() {
         private const val MAX_BATTERY_BEACON_LOCATION_AGE_MILLIS = 5 * 60 * 1_000L
         private const val SOS_ALERT_MAX_AGE_MILLIS = 5 * 60 * 1_000L
         private const val SOS_ALERT_FUTURE_TOLERANCE_MILLIS = 30_000L
+        private const val SOS_ALERT_DEDUPLICATION_MILLIS = 30_000L
+        private const val AUTO_BATTERY_BEACON_PREFIX = "⚠️ АВТО-МАЯК РАЗРЯДА:"
 
         fun createStartIntent(
             context: Context,
