@@ -1050,10 +1050,32 @@ class BleMeshTransport(
             status: Int
         ) {
             if (!connectionAttempts.isCurrent(address, attemptId)) return
-            connectedGattPeers[address]
-                ?.takeIf { it.gatt === gatt && it.attemptId == attemptId }
-                ?.pendingWrite
-                ?.complete(status == BluetoothGatt.GATT_SUCCESS)
+            val peer = connectedGattPeers[address]
+                ?.takeIf { it.gatt === gatt && it.attemptId == attemptId } ?: return
+            if (characteristic.uuid == IDENTITY_CHARACTERISTIC_UUID) {
+                if (status != BluetoothGatt.GATT_SUCCESS) return invalidatePeer(address, peer)
+                when (peer.handshakeStage) {
+                    ClientHandshakeStage.CLIENT_HELLO_PENDING -> {
+                        peer.handshakeStage = ClientHandshakeStage.WAITING_FOR_SERVER_PROOF
+                        val identity = peer.identityCharacteristic ?: return invalidatePeer(address, peer)
+                        if (!runCatching { gatt.readCharacteristic(identity) }.getOrDefault(false)) {
+                            invalidatePeer(address, peer)
+                        }
+                    }
+                    ClientHandshakeStage.CLIENT_PROOF_PENDING -> {
+                        if (peer.handshakeSession?.isAuthenticated != true) {
+                            invalidatePeer(address, peer)
+                        } else {
+                            peer.authenticated = true
+                            peer.handshakeStage = ClientHandshakeStage.COMPLETE
+                            updatePeerCount()
+                        }
+                    }
+                    else -> invalidatePeer(address, peer)
+                }
+            } else if (characteristic.uuid == PACKET_CHARACTERISTIC_UUID) {
+                peer.pendingWrite?.complete(status == BluetoothGatt.GATT_SUCCESS)
+            }
         }
     }
 
@@ -1161,8 +1183,12 @@ class BleMeshTransport(
             value: ByteArray
         ) {
             val responseStatus = synchronized(inboundPacketLock) {
-                if (!running || characteristic.uuid != PACKET_CHARACTERISTIC_UUID ||
-                    preparedWrite || offset != 0
+                if (!running || preparedWrite || offset != 0) {
+                    BluetoothGatt.GATT_FAILURE
+                } else if (characteristic.uuid == IDENTITY_CHARACTERISTIC_UUID) {
+                    processServerIdentityWrite(device.address, value)
+                } else if (characteristic.uuid != PACKET_CHARACTERISTIC_UUID ||
+                    !serverAuthenticatedPeers.contains(device.address)
                 ) {
                     BluetoothGatt.GATT_FAILURE
                 } else {
@@ -1175,8 +1201,6 @@ class BleMeshTransport(
                         null
                     }
                     if (packet != null && !mutableIncoming.tryEmit(packet)) {
-                        // Do not acknowledge the final fragment if the bounded inbound
-                        // queue cannot accept the completed packet.
                         status = BluetoothGatt.GATT_FAILURE
                     }
                     status
