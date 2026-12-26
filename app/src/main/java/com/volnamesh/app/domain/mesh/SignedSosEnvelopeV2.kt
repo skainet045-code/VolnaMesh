@@ -94,24 +94,24 @@ object SignedSosEnvelopeV2Codec {
         }
         val buffer = ByteBuffer.wrap(encoded).order(ByteOrder.BIG_ENDIAN)
         require(buffer.int == MAGIC) { "Invalid signed SOS V2 magic" }
-        require(buffer.get().toInt() and 0xff == VERSION) { "Unsupported signed SOS V2 version" }
-        val nodeId = ByteArray(NODE_ID_BYTES).also(buffer::get).toLowerHex()
+        require((buffer.get().toInt() and 0xff) == VERSION) { "Unsupported signed SOS V2 version" }
+        val nodeId = ByteArray(NODE_ID_BYTES).also { buffer.get(it) }.toLowerHex()
         val packetId = UUID(buffer.long, buffer.long)
         val channelId = buffer.short.toInt() and 0xffff
         require(channelId in 2..99)
         require(buffer.remaining() >= 2)
         val publicKeyLength = buffer.short.toInt() and 0xffff
         require(publicKeyLength in 1..MAX_PUBLIC_KEY_BYTES && publicKeyLength <= buffer.remaining())
-        val publicKey = ByteArray(publicKeyLength).also(buffer::get)
+        val publicKey = ByteArray(publicKeyLength).also { buffer.get(it) }
         require(buffer.remaining() >= 2)
         val payloadLength = buffer.short.toInt() and 0xffff
         require(payloadLength == SosLocationPayloadCodec.ENCODED_BYTES &&
             payloadLength <= buffer.remaining())
-        val payload = ByteArray(payloadLength).also(buffer::get)
+        val payload = ByteArray(payloadLength).also { buffer.get(it) }
         require(buffer.remaining() >= 2)
         val signatureLength = buffer.short.toInt() and 0xffff
         require(signatureLength in 1..MAX_SIGNATURE_BYTES && signatureLength == buffer.remaining())
-        val signature = ByteArray(signatureLength).also(buffer::get)
+        val signature = ByteArray(signatureLength).also { buffer.get(it) }
         return SignedSosEnvelopeV2(nodeId, packetId, channelId, publicKey, payload, signature)
     }
 
