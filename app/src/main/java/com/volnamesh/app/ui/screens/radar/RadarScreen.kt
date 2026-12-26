@@ -3,6 +3,7 @@ package com.volnamesh.app.ui.screens.radar
 import android.Manifest
 import android.content.pm.PackageManager
 import android.location.Location
+import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.height
@@ -88,6 +89,9 @@ fun RadarScreen(
     }
     LaunchedEffect(radio.channelId) {
         radarViewModel.setGroupChannel(radio.channelId)
+    }
+    LaunchedEffect(radar.groupMapMode) {
+        if (radar.groupMapMode) radarViewModel.refreshLocation()
     }
     LaunchedEffect(radar.incomingSos?.senderNodeId) {
         if (radar.incomingSos != null) radarViewModel.refreshLocation()
@@ -439,7 +443,13 @@ private fun GroupMapView(
 ) {
     val context = LocalContext.current
     val mapView = remember {
-        Configuration.getInstance().userAgentValue = context.packageName
+        val base = File(context.getExternalFilesDir(null), "osmdroid").apply { mkdirs() }
+        val tiles = File(base, "tiles").apply { mkdirs() }
+        Configuration.getInstance().apply {
+            userAgentValue = context.packageName
+            osmdroidBasePath = base
+            osmdroidTileCache = tiles
+        }
         MapView(context).apply {
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
