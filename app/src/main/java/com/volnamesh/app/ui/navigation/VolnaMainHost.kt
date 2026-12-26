@@ -108,31 +108,62 @@ fun VolnaMainHost(
                     )
                 }
             }
-            if (!imeVisible) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            if (!imeVisible) NavigationBar(
+                containerColor = com.volnamesh.app.ui.theme.VolnaColors.SurfaceDeep,
+                contentColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                tonalElevation = 0.dp
+            ) {
                 NavigationBarItem(
                     selected = destination == MainDestination.RADIO,
                     onClick = { destination = MainDestination.RADIO },
                     icon = { Icon(Icons.Outlined.Mic, contentDescription = "Рация") },
                     label = { Text("Рация") },
-                    colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer)
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        selectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        unselectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                        unselectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                        indicatorColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.14f)
+                    )
                 )
                 NavigationBarItem(
                     selected = destination == MainDestination.RADAR,
                     onClick = { destination = MainDestination.RADAR },
                     icon = { Icon(Icons.Outlined.Explore, contentDescription = "Радар и SOS") },
-                    label = { Text("Радар") }
+                    label = { Text("Радар") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        selectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        unselectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                        unselectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                        indicatorColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.14f)
+                    )
                 )
                 NavigationBarItem(
                     selected = destination == MainDestination.CHATS,
                     onClick = { destination = MainDestination.CHATS },
                     icon = { Icon(Icons.Outlined.Chat, contentDescription = "Чаты") },
-                    label = { Text("Чаты") }
+                    label = { Text("Чаты") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        selectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        unselectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                        unselectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                        indicatorColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.14f)
+                    )
                 )
                 NavigationBarItem(
                     selected = destination == MainDestination.PROFILE,
                     onClick = { destination = MainDestination.PROFILE },
                     icon = { Icon(Icons.Outlined.Settings, contentDescription = "Профиль") },
-                    label = { Text("Профиль") }
+                    label = { Text("Профиль") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        selectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        unselectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                        unselectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                        indicatorColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.14f)
+                    )
                 )
             }
         }
