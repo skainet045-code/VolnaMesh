@@ -85,6 +85,10 @@ class HybridTransportManager(
         extraBufferCapacity = INCOMING_PACKET_CAPACITY
     )
 
+    val internetBridgeStatus: StateFlow<TransportStatus> = mqttTransport.state
+    val internetBridgeDiagnostic: StateFlow<String?> =
+        (mqttTransport as? MeshTransportDiagnostics)?.diagnosticMessage ?: MutableStateFlow(null)
+
     val bridgeEnabledByUser: StateFlow<Boolean> = mutableRequestedBridge
     val effectiveBridgeEnabled: StateFlow<Boolean> = mutableEffectiveBridge
     val networkMode: StateFlow<NetworkMode> = mutableNetworkMode
