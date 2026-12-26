@@ -10,6 +10,7 @@ import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.chat.ChatMessageEntity
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.audio.VoiceNoteArchiveAbortPolicy
 import com.volnamesh.app.domain.audio.VoiceNoteArchiveRestorer
 import com.volnamesh.app.domain.audio.VoiceNoteSignal
 import com.volnamesh.app.domain.audio.VoiceNoteSignalCodec
@@ -85,6 +86,7 @@ class ChatViewModel @Inject constructor(
     private var messageObservationJob: Job? = null
     private var voiceNoteObservationJob: Job? = null
     private val voiceNoteArchiveRestorer = VoiceNoteArchiveRestorer()
+    private val voiceNoteArchiveAbortPolicy = VoiceNoteArchiveAbortPolicy(voiceNoteArchiveRestorer)
     private val sendMutex = Mutex()
 
     init {
@@ -369,16 +371,15 @@ class ChatViewModel @Inject constructor(
                                     encryption.open(archivedPacket, key)
                                 }.getOrNull()
                             }
-                            val alreadyComplete = voiceNoteArchiveRestorer.restore(
+                            // Keep this decision in a pure domain policy so delayed ABORTED
+                            // handling is covered independently from Android/Room plumbing.
+                            val shouldDelete = voiceNoteArchiveAbortPolicy.shouldDeleteArchive(
                                 packet.senderId,
                                 packet.channelId,
                                 existingPayloads,
                                 System.currentTimeMillis()
-                            )?.isComplete == true
-
-                            // A delayed ABORTED packet may arrive after FINISHED and all frames.
-                            // Preserve a complete archive; only discard an incomplete session.
-                            if (!alreadyComplete) dao.deleteVoiceNotePackets(sessionKey)
+                            )
+                            if (shouldDelete) dao.deleteVoiceNotePackets(sessionKey)
                             return
                         }
                         else -> signal.sessionId
