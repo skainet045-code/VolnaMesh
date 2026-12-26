@@ -32,6 +32,25 @@ class OpusVoiceCodecTest {
     }
 
     @Test
+    fun encoderAndDecoderSupportInBandFecRecovery() {
+        val input = ShortArray(OpusVoiceCodec.SAMPLES_PER_FRAME) { index ->
+            (sin(2.0 * PI * 330.0 * index / OpusVoiceCodec.SAMPLE_RATE_HZ) * 10_000.0).toInt().toShort()
+        }
+        val encoder = OpusVoiceCodec.createEncoder()
+        encoder.configure(AdaptiveVoiceController.Profile.BALANCED)
+        val decoder = OpusVoiceCodec.createDecoder()
+
+        val firstPacket = encoder.encode(input)
+        val nextPacket = encoder.encode(input)
+        decoder.decode(firstPacket)
+        val recovered = decoder.decodeFec(nextPacket)
+        val nextDecoded = decoder.decode(nextPacket)
+
+        assertEquals(OpusVoiceCodec.SAMPLES_PER_FRAME, recovered.size)
+        assertEquals(OpusVoiceCodec.SAMPLES_PER_FRAME, nextDecoded.size)
+    }
+
+    @Test
     fun decoderCanConcealALostFrame() {
         val encoder = OpusVoiceCodec.createEncoder()
         val decoder = OpusVoiceCodec.createDecoder()
