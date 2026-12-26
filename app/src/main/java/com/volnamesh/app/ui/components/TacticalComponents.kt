@@ -80,6 +80,7 @@ fun LiveStatusHeader(
     longRangeEnabled: Boolean,
     codedPhySupported: Boolean,
     actualPhy: String,
+    longRangeControlEnabled: Boolean = true,
     onLongRangeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -130,6 +131,7 @@ fun LiveStatusHeader(
                     Text("ДАЛЬНОБОЙ", style = MaterialTheme.typography.labelLarge)
                     Text(
                         text = when {
+                            !longRangeControlEnabled -> "Режим BLE задаётся профилем энергопотребления"
                             longRangeEnabled && codedPhySupported -> if (actualPhy.equals("не согласован", ignoreCase = true)) {
                                 "Включён • Coded PHY поддерживается • ожидает соединения"
                             } else {
@@ -145,6 +147,7 @@ fun LiveStatusHeader(
                 Switch(
                     checked = longRangeEnabled,
                     onCheckedChange = onLongRangeChange,
+                    enabled = longRangeControlEnabled,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = VolnaColors.SignalOrange,
                         checkedTrackColor = VolnaColors.SignalOrange.copy(alpha = 0.25f),
