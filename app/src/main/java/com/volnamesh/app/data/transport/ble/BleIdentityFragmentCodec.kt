@@ -95,19 +95,28 @@ internal class BleIdentityFragmentReassembler(
             transfer = Transfer(fragment.count, fragment.totalBytes, fragment.crc32)
             transfers[fragment.transferId] = transfer
         }
-        require(
+        val metadataMatches =
             transfer.count == fragment.count &&
                 transfer.totalBytes == fragment.totalBytes &&
                 transfer.crc32 == fragment.crc32
-        ) { "Identity fragment metadata changed during transfer" }
+        if (!metadataMatches) {
+            transfers.remove(fragment.transferId)
+            throw IllegalArgumentException("Identity fragment metadata changed during transfer")
+        }
 
         val previous = transfer.parts[fragment.index]
         if (previous != null) {
-            require(previous.contentEquals(fragment.payload)) { "Conflicting duplicate identity fragment" }
+            if (!previous.contentEquals(fragment.payload)) {
+                transfers.remove(fragment.transferId)
+                throw IllegalArgumentException("Conflicting duplicate identity fragment")
+            }
             return null
         }
+        if (transfer.receivedBytes + fragment.payload.size > transfer.totalBytes) {
+            transfers.remove(fragment.transferId)
+            throw IllegalArgumentException("Identity transfer exceeds declared size")
+        }
         transfer.receivedBytes += fragment.payload.size
-        require(transfer.receivedBytes <= transfer.totalBytes) { "Identity transfer exceeds declared size" }
         transfer.parts[fragment.index] = fragment.payload.copyOf()
         if (transfer.parts.any { it == null }) return null
 
