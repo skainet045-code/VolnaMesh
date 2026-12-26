@@ -14,6 +14,9 @@ import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.audio.RogerBeep
 import com.volnamesh.app.data.chat.PacketReplayDao
+import com.volnamesh.app.data.chat.ChatMessageDao
+import com.volnamesh.app.data.chat.RoomVoiceNotePacketStore
+import com.volnamesh.app.data.chat.VoiceNotePacketStore
 import com.volnamesh.app.data.chat.RoomPacketReplayStore
 import com.volnamesh.app.data.chat.RoomMeshPacketV2ReplayStore
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
@@ -84,6 +87,11 @@ object MeshModule {
     @Provides
     @Singleton
     fun provideVoiceNoteReceiver(): VoiceNoteReceiver = VoiceNoteReceiver()
+
+    @Provides
+    @Singleton
+    fun provideVoiceNotePacketStore(dao: ChatMessageDao): VoiceNotePacketStore =
+        RoomVoiceNotePacketStore(dao)
 
     @Provides
     @Singleton
@@ -172,6 +180,7 @@ object MeshModule {
         channelKeys: ChannelKeyProvider,
         packetEncryption: MeshPacketEncryption,
         transportManager: HybridTransportManager,
+        voiceNotePacketStore: VoiceNotePacketStore,
         rogerBeep: RogerBeep,
         voiceNegotiation: VoiceNegotiationSessionStore
     ): PttAudioRecorder = PttAudioRecorder(
@@ -180,6 +189,7 @@ object MeshModule {
         channelKeys = channelKeys,
         packetEncryption = packetEncryption,
         transportManager = transportManager,
+        voiceNotePacketStore = voiceNotePacketStore,
         rogerBeep = rogerBeep,
         isHdVoiceNegotiated = voiceNegotiation::isOpusEnabled,
         negotiatedVoiceSessionId = voiceNegotiation::sessionIdFor,
