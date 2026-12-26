@@ -58,7 +58,7 @@ ScanFilter по UUID повышает адресность сканирован�
 
 ## Статус версии 1.0.0
 
-Ветка `release/v1.0.0-integration` объединяет функциональные блоки всех шести этапов в одну release-candidate линию:
+Ветка `release/v1.0.0` объединяет функциональные блоки всех шести этапов в одну release-candidate линию:
 
 1. **Основа Android:** Kotlin/JDK 17, SDK 35, Hilt, MVVM, onboarding, разрешения и foreground service.
 2. **Mesh-протокол:** бинарный MeshPacket, CRC32 fragmentation, TTL relay, packet-ID deduplication и AES-GCM.
