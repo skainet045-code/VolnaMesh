@@ -15,6 +15,8 @@ data class VoiceNotePlaybackPlan(
 }
 
 object VoiceNotePlaybackPlanner {
+    private const val MAX_DURATION_TOLERANCE_MILLIS = 100L
+
     fun create(snapshot: VoiceNoteAssemblySnapshot): VoiceNotePlaybackPlan? {
         if (!snapshot.isComplete) return null
         val sampleRate = snapshot.sampleRateHz ?: return null
@@ -45,6 +47,8 @@ object VoiceNotePlaybackPlanner {
             decoded += pcm
         }
         if (sampleTotal == 0L) return null
+        val decodedDuration = sampleTotal * 1_000L / sampleRate
+        if (kotlin.math.abs(decodedDuration - duration) > MAX_DURATION_TOLERANCE_MILLIS) return null
 
         return VoiceNotePlaybackPlan(
             sampleRateHz = sampleRate,
