@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Explore
@@ -61,15 +63,17 @@ fun VolnaMainHost(
                 onLongRangeChange = radioViewModel::setLongRangeEnabled
             )
             when (destination) {
-                MainDestination.RADIO -> RadioScreen(radioViewModel, Modifier.weight(1f))
-                MainDestination.RADAR -> RadarScreen(radarViewModel, radioViewModel, Modifier.weight(1f))
-                MainDestination.CHATS -> ChatScreen(chatViewModel, Modifier.weight(1f))
-                MainDestination.PROFILE -> ProfileScreen(
-                    profileViewModel,
-                    onOpenBatterySettings,
-                    radioViewModel::refreshProfile,
-                    Modifier.weight(1f)
-                )
+                MainDestination.RADIO -> Box(Modifier.weight(1f).clipToBounds()) { RadioScreen(radioViewModel, Modifier.fillMaxSize()) }
+                MainDestination.RADAR -> Box(Modifier.weight(1f).clipToBounds()) { RadarScreen(radarViewModel, radioViewModel, Modifier.fillMaxSize()) }
+                MainDestination.CHATS -> Box(Modifier.weight(1f).clipToBounds()) { ChatScreen(chatViewModel, Modifier.fillMaxSize()) }
+                MainDestination.PROFILE -> Box(Modifier.weight(1f).clipToBounds()) {
+                    ProfileScreen(
+                        profileViewModel,
+                        onOpenBatterySettings,
+                        radioViewModel::refreshProfile,
+                        Modifier.fillMaxSize()
+                    )
+                }
             }
             NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NavigationBarItem(
