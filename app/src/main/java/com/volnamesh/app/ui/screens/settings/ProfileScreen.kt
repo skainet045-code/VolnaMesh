@@ -35,6 +35,7 @@ import com.volnamesh.app.util.ApkSharer
 fun ProfileScreen(
     viewModel: ProfileViewModel,
     onOpenBatterySettings: () -> Unit,
+    onProfileSaved: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -52,7 +53,10 @@ fun ProfileScreen(
             singleLine = true
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = viewModel::saveCallSign) { Text("Сохранить") }
+            Button(onClick = {
+                viewModel.saveCallSign()
+                onProfileSaved()
+            }) { Text("Сохранить") }
             if (state.saved) Text("Сохранено")
         }
         Text("ID УЗЛА", style = MaterialTheme.typography.labelSmall)
