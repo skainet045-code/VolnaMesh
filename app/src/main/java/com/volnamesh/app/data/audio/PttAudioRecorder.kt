@@ -51,6 +51,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.log10
 import kotlin.math.sqrt
 import javax.crypto.SecretKey
+import java.io.ByteArrayOutputStream
 
 data class SentVoiceNotePacket(val packet: MeshPacket, val sessionId: Long)
 
@@ -113,6 +114,7 @@ class PttAudioRecorder(
     private var captureJob: Job? = null
     private var sendJob: Job? = null
     private var frameChannel: Channel<ShortArray>? = null
+    @Volatile private var activeVoiceNotePcm: ByteArrayOutputStream? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var echoCanceler: AcousticEchoCanceler? = null
     private var automaticGainControl: AutomaticGainControl? = null
@@ -266,6 +268,7 @@ class PttAudioRecorder(
                 onUndeliveredElement = { mutableDroppedFrameCount.update { count -> count + 1L } }
             )
             frameChannel = queue
+            activeVoiceNotePcm = if (mode == CaptureMode.VOICE_NOTE) ByteArrayOutputStream() else null
 
             sendJob = scope.launch(dispatcher) {
                 val opusEncoder = if (useHdOpus) OpusVoiceCodec.createEncoder() else null
@@ -278,9 +281,7 @@ class PttAudioRecorder(
                 try {
                     if (mode == CaptureMode.VOICE_NOTE) {
                         val started = VoiceNoteSignal.Started(sessionId, sampleRateHz, startedAtEpoch)
-                        check(sendVoiceNoteSignal(started, key, channelId)) {
-                            "Не удалось передать начало голосовой заметки"
-                        }
+                        sendVoiceNoteSignal(started, key, channelId)
                         startDelivered = true
                     }
 
@@ -325,11 +326,15 @@ class PttAudioRecorder(
                             payloadType = payloadType
                         )
                         val sendStartedAt = SystemClock.elapsedRealtime()
-                        check(transportManager.send(packet)) {
-                            "Не удалось передать аудиокадр " + (frameSequence + 1)
-                        }
+                        val delivered = transportManager.send(packet)
                         if (mode == CaptureMode.VOICE_NOTE) {
+                            // Persist the encrypted ADPCM frame locally even when no Mesh route
+                            // is currently available; transport delivery remains best-effort.
                             mutableSentVoiceNotePackets.emit(SentVoiceNotePacket(packet, sessionId))
+                        } else {
+                            check(delivered) {
+                                "Не удалось передать аудиокадр " + (frameSequence + 1)
+                            }
                         }
                         if (useHdOpus) {
                             val sendLatency = SystemClock.elapsedRealtime() - sendStartedAt
@@ -356,13 +361,11 @@ class PttAudioRecorder(
                         } else {
                             val duration = (sentFrames.toLong() * frameSamples * 1_000L / sampleRateHz)
                                 .coerceIn(1L, VoiceNoteAssembler.MAX_DURATION_MILLIS)
-                            check(
-                                sendVoiceNoteSignal(
-                                    VoiceNoteSignal.Finished(sessionId, sentFrames, duration),
-                                    key,
-                                    channelId
-                                )
-                            ) { "Не удалось передать завершение голосовой заметки" }
+                            sendVoiceNoteSignal(
+                                VoiceNoteSignal.Finished(sessionId, sentFrames, duration),
+                                key,
+                                channelId
+                            )
                         }
                     }
                 } catch (cancelled: CancellationException) {
@@ -423,6 +426,15 @@ class PttAudioRecorder(
                         mutableLevel.value = rms
                         mutableLevelDb.value = if (rms <= 0f) MIN_LEVEL_DB else
                             (20f * log10(rms)).coerceAtLeast(MIN_LEVEL_DB)
+                        if (mode == CaptureMode.VOICE_NOTE) {
+                            val pcmBytes = ByteArray(frame.size * 2)
+                            frame.forEachIndexed { index, sample ->
+                                val value = sample.toInt()
+                                pcmBytes[index * 2] = (value and 0xFF).toByte()
+                                pcmBytes[index * 2 + 1] = (value shr 8).toByte()
+                            }
+                            activeVoiceNotePcm?.write(pcmBytes)
+                        }
                         queue.send(frame.copyOf())
                         capturedFrames++
                     }
@@ -433,6 +445,12 @@ class PttAudioRecorder(
                         ?: "Ошибка захвата аудио"
                     mutableRecording.value = false
                 } finally {
+                    if (mode == CaptureMode.VOICE_NOTE && mutableCaptureError.value == null) {
+                        val pcmBytes = activeVoiceNotePcm?.size() ?: 0
+                        if (pcmBytes < sampleRateHz) {
+                            mutableCaptureError.value = "Голосовое сообщение должно длиться не менее 0,5 секунды"
+                        }
+                    }
                     queue.close()
                     releaseAudioEffects()
                     if (activeRecorder === recorder) activeRecorder = null
@@ -488,6 +506,7 @@ class PttAudioRecorder(
         }
         sendJob = null
         frameChannel = null
+        activeVoiceNotePcm = null
         activeMode = null
         mutableLevel.value = 0f
         mutableLevelDb.value = MIN_LEVEL_DB
@@ -520,7 +539,8 @@ class PttAudioRecorder(
             payloadType = MeshPayloadType.VOICE_NOTE
         )
         val sent = transportManager.send(packet)
-        if (sent) mutableSentVoiceNotePackets.emit(SentVoiceNotePacket(packet, signal.sessionId))
+        // Store STARTED / FINISHED / ABORTED controls locally as part of the archive.
+        mutableSentVoiceNotePackets.emit(SentVoiceNotePacket(packet, signal.sessionId))
         return sent
     }
 
