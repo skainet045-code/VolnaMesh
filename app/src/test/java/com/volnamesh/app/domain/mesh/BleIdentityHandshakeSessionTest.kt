@@ -86,10 +86,12 @@ class BleIdentityHandshakeSessionTest {
     @Test
     fun rejectsSpoofedHelloAndCannotRetryAfterRejection() {
         val pair = sessions()
-        val impostor = hello(keyPair(), 3)
+        val impostor = hello(keyPair(), 3).copy(
+            fullNodeId = pair.responder.localHello.fullNodeId
+        )
         assertFalse(pair.initiator.acceptPeerHello(
             BleIdentityHandshakeV2.encodeHello(impostor), 1_100L
-        ).not())
+        ))
         assertEquals(BleIdentityHandshakeSession.State.REJECTED, pair.initiator.state)
         assertFalse(pair.initiator.acceptPeerHello(
             BleIdentityHandshakeV2.encodeHello(pair.responder.localHello), 1_200L
