@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -410,8 +411,7 @@ class BleMeshTransport(
         synchronized(scanRecoveryLock) {
             if (!running || scanRecoveryJob?.isActive == true) return
             val generation = ++scanRecoveryGeneration
-            lateinit var recoveryJob: Job
-            recoveryJob = peerExpiryScope.launch(start = CoroutineStart.LAZY) {
+            val recoveryJob = peerExpiryScope.launch(start = CoroutineStart.LAZY) {
                 var retryDelayMs = SCAN_RETRY_INITIAL_DELAY_MS
                 try {
                     while (running && isActive && isCurrentScanRecovery(generation)) {
@@ -432,8 +432,9 @@ class BleMeshTransport(
                         }
                     }
                 } finally {
+                    val currentJob = currentCoroutineContext()[Job]
                     synchronized(scanRecoveryLock) {
-                        if (scanRecoveryGeneration == generation && scanRecoveryJob === recoveryJob) {
+                        if (scanRecoveryGeneration == generation && scanRecoveryJob === currentJob) {
                             scanRecoveryJob = null
                         }
                     }
