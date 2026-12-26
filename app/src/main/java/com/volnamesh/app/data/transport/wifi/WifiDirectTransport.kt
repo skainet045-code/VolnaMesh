@@ -31,7 +31,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,8 +80,7 @@ class WifiDirectTransport(
 
     private val mutableIncoming = MutableSharedFlow<ByteArray>(
         replay = 0,
-        extraBufferCapacity = INCOMING_CAPACITY,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
+        extraBufferCapacity = INCOMING_CAPACITY
     )
     override val incomingPackets: SharedFlow<ByteArray> = mutableIncoming.asSharedFlow()
 
