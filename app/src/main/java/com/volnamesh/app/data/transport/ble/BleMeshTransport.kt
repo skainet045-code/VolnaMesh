@@ -112,6 +112,7 @@ class BleMeshTransport(
     private val inboundPacketLock = Any()
     private val connectedGattPeers = ConcurrentHashMap<String, GattPeer>()
     private val connectingAddresses = ConcurrentHashMap.newKeySet<String>()
+    private val connectionReservationLock = Any()
     private val connectionAttempts = BleConnectionAttemptRegistry()
     private val serverPeers = ConcurrentHashMap.newKeySet<String>()
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
@@ -209,8 +210,10 @@ class BleMeshTransport(
             runCatching { peer.gatt.close() }
         }
         connectedGattPeers.clear()
-        connectingAddresses.clear()
-        connectionAttempts.clear()
+        synchronized(connectionReservationLock) {
+            connectingAddresses.clear()
+            connectionAttempts.clear()
+        }
         serverPeers.clear()
         discoveredAddresses.clear()
         mutablePeerCount.value = 0
@@ -646,10 +649,18 @@ class BleMeshTransport(
     }
 
     private fun connectToDevice(device: BluetoothDevice) {
-        if (!running || connectedGattPeers.size >= MAX_GATT_PEERS) return
-        if (connectedGattPeers.containsKey(device.address) ||
-            !connectingAddresses.add(device.address)
-        ) return
+        if (!running) return
+        val reserved = synchronized(connectionReservationLock) {
+            if (!running ||
+                connectedGattPeers.containsKey(device.address) ||
+                connectedGattPeers.size + connectingAddresses.size >= MAX_GATT_PEERS
+            ) {
+                false
+            } else {
+                connectingAddresses.add(device.address)
+            }
+        }
+        if (!reserved) return
 
         val attemptId = connectionAttempts.begin(device.address)
         try {
