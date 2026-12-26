@@ -11,6 +11,6 @@ object BatteryPowerPolicy {
         require(batteryPercent in 0..100)
         return userEnabled &&
             !systemLow &&
-            batteryPercent > LOW_BATTERY_THRESHOLD_PERCENT
+            batteryPercent >= LOW_BATTERY_THRESHOLD_PERCENT
     }
 }
