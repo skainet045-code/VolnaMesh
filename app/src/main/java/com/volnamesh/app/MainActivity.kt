@@ -43,6 +43,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.core.power.BatteryOptimizationHelper
+import com.volnamesh.app.core.license.LocalInstallationLicense
 import com.volnamesh.app.presentation.onboarding.OnboardingPermissionPolicy
 import com.volnamesh.app.presentation.onboarding.OnboardingViewModel
 import com.volnamesh.app.presentation.onboarding.PermissionFeature
@@ -77,6 +78,19 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0A0C10"))
         )
         super.onCreate(savedInstanceState)
+        when (LocalInstallationLicense.verifyOrCreate(this)) {
+            LocalInstallationLicense.Result.CREATED,
+            LocalInstallationLicense.Result.VALID -> Unit
+            LocalInstallationLicense.Result.INVALID -> {
+                Toast.makeText(
+                    this,
+                    "Не удалось подтвердить целостность локальной лицензии установки. Переустановите приложение из официального источника.",
+                    Toast.LENGTH_LONG
+                ).show()
+                finish()
+                return
+            }
+        }
         onboardingViewModel = ViewModelProvider(this)[OnboardingViewModel::class.java]
         pttViewModel = ViewModelProvider(this)[PttViewModel::class.java]
         val radioViewModel = ViewModelProvider(this)[RadioViewModel::class.java]
