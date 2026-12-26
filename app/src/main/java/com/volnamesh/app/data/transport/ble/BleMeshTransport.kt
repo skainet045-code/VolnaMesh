@@ -132,6 +132,7 @@ class BleMeshTransport(
     private val serverHandshakeSessions = ConcurrentHashMap<String, BleIdentityHandshakeSession>()
     private val serverHandshakeProofs = ConcurrentHashMap<String, ByteArray>()
     private val serverAuthenticatedPeers = ConcurrentHashMap.newKeySet<String>()
+    private val serverHandshakeStartedAt = ConcurrentHashMap<String, Long>()
     private val identityNonceRandom = SecureRandom()
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var peerExpiryJob: Job? = null
@@ -249,6 +250,7 @@ class BleMeshTransport(
         serverHandshakeSessions.clear()
         serverHandshakeProofs.clear()
         serverAuthenticatedPeers.clear()
+        serverHandshakeStartedAt.clear()
         discoveredAddresses.clear()
         sosBeaconLastSeen.clear()
         mutableSosBeaconAddresses.value = emptySet()
@@ -470,8 +472,13 @@ class BleMeshTransport(
         return when (magic) {
             IDENTITY_HELLO_MAGIC -> {
                 if (serverHandshakeSessions.containsKey(address)) return BluetoothGatt.GATT_FAILURE
-                val localHello = runCatching { createLocalIdentityHello() }.getOrNull()
-                    ?: return BluetoothGatt.GATT_FAILURE
+                // The responder must sign the exact hello already exposed to this
+                // client; generating a second nonce here would change the transcript.
+                val localHello = runCatching {
+                    BleIdentityHandshakeV2.decodeHello(
+                        serverIdentityHellos[address] ?: return BluetoothGatt.GATT_FAILURE
+                    )
+                }.getOrNull() ?: return BluetoothGatt.GATT_FAILURE
                 val session = runCatching {
                     BleIdentityHandshakeSession(
                         localRole = BleHandshakeRole.RESPONDER,
@@ -485,6 +492,7 @@ class BleMeshTransport(
                     ?: return BluetoothGatt.GATT_FAILURE
                 serverHandshakeSessions[address] = session
                 serverHandshakeProofs[address] = proof
+                serverHandshakeStartedAt[address] = now
                 BluetoothGatt.GATT_SUCCESS
             }
             IDENTITY_PROOF_MAGIC -> {
@@ -493,9 +501,11 @@ class BleMeshTransport(
                 if (!session.acceptPeerProof(value, now) || !session.isAuthenticated) {
                     serverHandshakeSessions.remove(address)
                     serverHandshakeProofs.remove(address)
+                    serverHandshakeStartedAt.remove(address)
                     return BluetoothGatt.GATT_FAILURE
                 }
                 serverAuthenticatedPeers.add(address)
+                serverHandshakeStartedAt.remove(address)
                 updatePeerCount()
                 BluetoothGatt.GATT_SUCCESS
             }
@@ -808,6 +818,19 @@ class BleMeshTransport(
     }
 
     private fun expireDiscoveredPeers(nowEpochMillis: Long) {
+        val monotonicNow = SystemClock.elapsedRealtime()
+        serverHandshakeStartedAt.entries.toList().forEach { (address, startedAt) ->
+            if (monotonicNow < startedAt ||
+                monotonicNow - startedAt > BleIdentityHandshakeSession.DEFAULT_TIMEOUT_MILLIS
+            ) {
+                serverHandshakeStartedAt.remove(address, startedAt)
+                serverHandshakeSessions.remove(address)
+                serverHandshakeProofs.remove(address)
+                serverIdentityHellos.remove(address)
+                serverAuthenticatedPeers.remove(address)
+                runCatching { gattServer?.cancelConnection(adapter?.getRemoteDevice(address)) }
+            }
+        }
         val current = mutableNearbyPeers.value
         val fresh = BlePeerFreshness.retainFresh(
             peers = current,
@@ -1153,6 +1176,7 @@ class BleMeshTransport(
                 serverHandshakeSessions.remove(device.address)
                 serverHandshakeProofs.remove(device.address)
                 serverAuthenticatedPeers.remove(device.address)
+                serverHandshakeStartedAt.remove(device.address)
                 reassembler.removePeer(device.address)
             }
             updatePeerCount()
@@ -1234,6 +1258,8 @@ class BleMeshTransport(
     private fun invalidatePeer(address: String, peer: GattPeer) {
         if (!connectedGattPeers.remove(address, peer)) return
         releaseConnectionReservation(address, peer.attemptId, finishAttempt = true)
+        peer.handshakeTimeoutJob?.cancel()
+        peer.handshakeTimeoutJob = null
         peer.pendingWrite?.complete(false)
         peer.pendingWrite = null
         runCatching { peer.gatt.disconnect() }
