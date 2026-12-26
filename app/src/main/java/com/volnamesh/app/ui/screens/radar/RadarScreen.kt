@@ -160,6 +160,8 @@ fun RadarScreen(
                 wifiPeerCount = radar.wifiConnectedCount,
                 mqttStatus = radar.mqttTransportStatus,
                 mqttError = radar.mqttDiagnosticMessage,
+                bleError = radar.bleDiagnosticMessage,
+                wifiError = radar.wifiDiagnosticMessage,
                 onEnableBluetooth = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                 onEnableWifi = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
                 onDiscoverWifi = {
@@ -500,6 +502,7 @@ private fun RadioStatusCard(
     bluetoothEnabled: Boolean, bleActive: Boolean, longRange: Boolean,
     wifiEnabled: Boolean, wifiGroupFormed: Boolean, wifiConnected: Boolean, wifiPeerCount: Int,
     mqttStatus: com.volnamesh.app.domain.transport.TransportStatus, mqttError: String?,
+    bleError: String?, wifiError: String?,
     onEnableBluetooth: () -> Unit, onEnableWifi: () -> Unit, onDiscoverWifi: () -> Unit
 ) {
     TacticalPanel {
@@ -510,6 +513,7 @@ private fun RadioStatusCard(
                     Text("Bluetooth LE • Маяк и Mesh", style = MaterialTheme.typography.titleSmall)
                     Text(when { !bluetoothEnabled -> "Выключен Bluetooth"; bleActive -> "Активен • Поиск узлов"; else -> "Bluetooth включён • Mesh ожидает запуска" }, color = if (bluetoothEnabled && bleActive) VolnaColors.RadarEmerald else VolnaColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                     Text(if (longRange) "Режим: Long Range" else "Режим: Стандарт", color = VolnaColors.CyberCyan, style = MaterialTheme.typography.labelSmall)
+                    bleError?.let { Text("Причина BLE: $it", color = VolnaColors.AlertCrimson, style = MaterialTheme.typography.bodySmall) }
                 }
                 if (!bluetoothEnabled) OutlinedButton(onClick = onEnableBluetooth) { Text("Включить") } else Text("BLE", color = VolnaColors.RadarEmerald, style = MaterialTheme.typography.labelLarge)
             }
@@ -517,6 +521,7 @@ private fun RadioStatusCard(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text("Wi-Fi Direct • Голос и Фото P2P", style = MaterialTheme.typography.titleSmall)
                 Text(when { !wifiEnabled -> "Выключен Wi-Fi"; wifiConnected -> "Подключено: ${wifiPeerCount.coerceAtLeast(1)} устр."; wifiGroupFormed -> "Группа создана"; else -> "Поиск пиров..." }, color = if (wifiConnected || wifiGroupFormed) VolnaColors.RadarEmerald else VolnaColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                wifiError?.let { Text("Причина Wi-Fi Direct: $it", color = VolnaColors.AlertCrimson, style = MaterialTheme.typography.bodySmall) }
             }
             if (!wifiEnabled) OutlinedButton(onClick = onEnableWifi, modifier = Modifier.fillMaxWidth()) { Text("Включить Wi-Fi") }
             OutlinedButton(onClick = onDiscoverWifi, modifier = Modifier.fillMaxWidth()) { Text("Найти по Wi-Fi Direct") }
