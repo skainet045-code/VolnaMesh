@@ -280,7 +280,7 @@ class ChatViewModel @Inject constructor(
                     )
                     val accepted = withContext(Dispatchers.IO) { transport.send(packet) }
                     if (!accepted) error("Пакет не отправлен: нет активного транспорта")
-                    dao.insert(packet.toEntity(routeLabel))
+                    dao.insert(packet.toEntity("Отправлено в Mesh"))
                     mutableState.value = mutableState.value.copy(draft = "")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
