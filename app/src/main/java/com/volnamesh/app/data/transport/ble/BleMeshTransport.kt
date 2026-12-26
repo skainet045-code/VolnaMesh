@@ -35,6 +35,7 @@ import com.volnamesh.app.domain.mesh.PacketReassembler
 import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -397,6 +398,8 @@ class BleMeshTransport(
                             startLegacyScanning()
                             if (running) mutableState.value = TransportStatus.CONNECTED
                             break
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (_: Exception) {
                             retryDelayMs =
                                 (retryDelayMs * 2).coerceAtMost(SCAN_RETRY_MAX_DELAY_MS)
