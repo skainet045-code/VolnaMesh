@@ -114,7 +114,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (meshUiActive && ::pttViewModel.isInitialized &&
+        if (meshUiActive && MeshForegroundService.isRunning && ::pttViewModel.isInitialized &&
             (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
             pttViewModel.onHardwareKeyEvent(event.keyCode, event.action, event.repeatCount)
         ) {
