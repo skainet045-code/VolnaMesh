@@ -3,6 +3,9 @@ package com.volnamesh.app.ui.navigation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.clipToBounds
@@ -23,6 +26,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.ui.components.LiveStatusHeader
@@ -48,10 +52,11 @@ fun VolnaMainHost(
     modifier: Modifier = Modifier
 ) {
     val radio by radioViewModel.uiState.collectAsStateWithLifecycle()
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var destination by remember { mutableStateOf(MainDestination.RADIO) }
     VolnaTheme {
         Column(
-            modifier = modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             LiveStatusHeader(
@@ -75,7 +80,7 @@ fun VolnaMainHost(
                     )
                 }
             }
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            if (!imeVisible) NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 NavigationBarItem(
                     selected = destination == MainDestination.RADIO,
                     onClick = { destination = MainDestination.RADIO },
