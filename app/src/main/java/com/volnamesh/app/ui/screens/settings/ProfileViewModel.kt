@@ -109,7 +109,7 @@ class ProfileViewModel @Inject constructor(
     fun setBatteryBeaconEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settings.setBatteryBeaconEnabled(enabled)
-            if (enabled && MeshForegroundService.isRunning) {
+            if (enabled) {
                 context.startService(MeshForegroundService.createCheckBatteryIntent(context))
             }
         }
