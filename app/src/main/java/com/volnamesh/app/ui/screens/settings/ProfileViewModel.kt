@@ -1,6 +1,7 @@
 package com.volnamesh.app.ui.screens.settings
 
 import android.content.Context
+import android.os.PowerManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.identity.LocalProfileStore
@@ -26,7 +27,8 @@ data class ProfileUiState(
     val sharing: Boolean = false,
     val saved: Boolean = false,
     val bridgeEnabled: Boolean = true,
-    val hotspotRequired: Boolean = false
+    val hotspotRequired: Boolean = false,
+    val batteryOptimizationIgnored: Boolean = false
 )
 
 @HiltViewModel
@@ -40,7 +42,9 @@ class ProfileViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(
         ProfileUiState(
             callSign = profileStore.callSign().orEmpty(),
-            nodeId = identityStore.getOrCreateNodeId()
+            nodeId = identityStore.getOrCreateNodeId(),
+            batteryOptimizationIgnored = context.getSystemService(PowerManager::class.java)
+                ?.isIgnoringBatteryOptimizations(context.packageName) == true
         )
     )
     val uiState: StateFlow<ProfileUiState> = mutableState.asStateFlow()
@@ -51,6 +55,12 @@ class ProfileViewModel @Inject constructor(
                 mutableState.value = mutableState.value.copy(bridgeEnabled = enabled)
             }
         }
+    }
+
+    fun refreshBatteryOptimizationStatus() {
+        val ignored = context.getSystemService(PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(context.packageName) == true
+        mutableState.value = mutableState.value.copy(batteryOptimizationIgnored = ignored)
     }
 
     fun setBridgeEnabled(enabled: Boolean) {
