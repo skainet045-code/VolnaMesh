@@ -10,7 +10,7 @@ class AdaptiveVoiceController(
     private val stableWindowsToUpgrade: Int = 8
 ) {
     enum class Profile(val bitrateBps: Int, val fec: Boolean, val expectedLossPercent: Int) {
-        HD(32_000, false, 0),
+        HD(32_000, true, 5),
         BALANCED(24_000, true, 5),
         RESILIENT(16_000, true, 12)
     }
