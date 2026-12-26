@@ -80,6 +80,30 @@ object OpusVoiceCodec {
             return output
         }
 
+        /**
+         * Reconstructs the immediately preceding lost frame from the next packet's
+         * in-band FEC data. Call this before decoding that same packet normally.
+         */
+        fun decodeFec(packet: ByteArray): ShortArray {
+            require(packet.isNotEmpty() && packet.size <= MAX_PACKET_BYTES) {
+                "Invalid Opus FEC packet size"
+            }
+            val output = ShortArray(SAMPLES_PER_FRAME)
+            val decodedSamples = delegate.decode(
+                packet,
+                0,
+                packet.size,
+                output,
+                0,
+                SAMPLES_PER_FRAME,
+                true
+            )
+            require(decodedSamples == SAMPLES_PER_FRAME) {
+                "Unexpected Opus FEC frame duration: $decodedSamples samples"
+            }
+            return output
+        }
+
         /** Conceals one lost 20 ms packet using Opus packet-loss concealment. */
         fun concealLostFrame(): ShortArray {
             val output = ShortArray(SAMPLES_PER_FRAME)
