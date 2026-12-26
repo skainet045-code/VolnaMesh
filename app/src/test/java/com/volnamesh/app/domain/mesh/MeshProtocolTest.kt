@@ -2,8 +2,8 @@ package com.volnamesh.app.domain.mesh
 
 import com.volnamesh.app.core.crypto.MeshPayloadCipher
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
-import java.util.UUID
 import javax.crypto.KeyGenerator
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -50,11 +50,11 @@ class MeshProtocolTest {
         assertNull(packet.forwarded()?.forwarded())
     }
 
-    @Test fun deduplicatorAcceptsOnlyFirstOccurrenceAndEvictsLru() {
+    @Test fun deduplicatorAcceptsOnlyFirstOccurrenceAndEvictsLru() = runBlocking {
         val deduplicator = PacketDeduplicator(capacity = 2)
-        val a = UUID.randomUUID()
-        val b = UUID.randomUUID()
-        val c = UUID.randomUUID()
+        val a = samplePacket()
+        val b = samplePacket()
+        val c = samplePacket()
         assertTrue(deduplicator.markIfNew(a))
         assertTrue(deduplicator.markIfNew(b))
         assertFalse(deduplicator.markIfNew(a))
