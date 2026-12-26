@@ -82,7 +82,8 @@ class AppSettingsStore @Inject constructor(
 
     suspend fun completeBatteryBeacon() {
         context.volnaSettingsDataStore.edit { preferences ->
-            preferences[KEY_BATTERY_BEACON_SENT] = true
+            preferences[KEY_BATTERY_BEACON_SENT] =
+                preferences[KEY_BATTERY_BEACON_ENABLED] == true
             preferences.remove(KEY_BATTERY_BEACON_PENDING_AT)
         }
     }
