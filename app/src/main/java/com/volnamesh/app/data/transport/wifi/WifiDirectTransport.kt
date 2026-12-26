@@ -53,6 +53,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Local high-throughput Wi-Fi Direct transport. It does not provide Internet routing.
@@ -95,6 +96,9 @@ class WifiDirectTransport(
 
     @Volatile
     private var activeSocket: Socket? = null
+
+    // A group owner may accept multiple Wi-Fi Direct clients concurrently.
+    private val serverPeerSockets = ConcurrentHashMap<Socket, Unit>()
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -154,6 +158,10 @@ class WifiDirectTransport(
         serverJob = null
         clientJob = null
         closeActiveSocket()
+        serverPeerSockets.keys.toList().forEach { peer ->
+            serverPeerSockets.remove(peer)
+            runCatching { peer.close() }
+        }
         closeServerSocket()
         unregisterReceiver()
         mutablePeers.value = emptyList()
@@ -208,27 +216,38 @@ class WifiDirectTransport(
 
         // Decode before sending so malformed frames cannot use the local socket as a relay.
         runCatching { MeshPacketCodec.decode(encodedPacket) }.getOrNull() ?: return false
-        val socket = activeSocket?.takeIf { it.isConnected && !it.isClosed } ?: return false
-
         return sendMutex.withLock {
-            if (activeSocket !== socket || !socket.isConnected || socket.isClosed) {
-                return@withLock false
-            }
             withContext(dispatcher) {
-                try {
-                    val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
-                    SocketFrameCodec.writeFrame(output, encodedPacket)
-                    true
-                } catch (_: IOException) {
-                    // A failed write means this socket is no longer trustworthy. Closing it
-                    // also unblocks the reader so the group-owner reconnect loop can recover.
-                    if (activeSocket === socket) {
-                        activeSocket = null
-                        runCatching { socket.close() }
-                        if (started.get()) mutableState.value = TransportStatus.DEGRADED
-                    }
-                    false
+                val targets = serverPeerSockets.keys.toList().ifEmpty {
+                    listOfNotNull(activeSocket)
                 }
+                var delivered = false
+                targets.forEach { socket ->
+                    if (!socket.isConnected || socket.isClosed ||
+                        (serverPeerSockets.isEmpty() && activeSocket !== socket)
+                    ) {
+                        if (serverPeerSockets.containsKey(socket)) {
+                            serverPeerSockets.remove(socket)
+                            runCatching { socket.close() }
+                        }
+                    } else {
+                        try {
+                            val output = DataOutputStream(
+                                BufferedOutputStream(socket.getOutputStream())
+                            )
+                            SocketFrameCodec.writeFrame(output, encodedPacket)
+                            delivered = true
+                        } catch (_: IOException) {
+                            serverPeerSockets.remove(socket)
+                            if (activeSocket === socket) activeSocket = null
+                            runCatching { socket.close() }
+                        }
+                    }
+                }
+                if (!delivered && started.get()) {
+                    mutableState.value = TransportStatus.DEGRADED
+                }
+                delivered
             }
         }
     }
@@ -339,6 +358,7 @@ class WifiDirectTransport(
 
     private fun startGroupOwnerServer() {
         if (serverJob?.isActive == true) return
+        closeActiveSocket()
         clientJob?.cancel()
         serverJob = scope.launch {
             withContext(dispatcher) {
@@ -360,11 +380,10 @@ class WifiDirectTransport(
                             val socket = server.accept().apply {
                                 tcpNoDelay = true
                             }
-                            closeActiveSocket()
-                            activeSocket = socket
+                            serverPeerSockets[socket] = Unit
                             mutableState.value = TransportStatus.CONNECTED
-                            readSocketLoop(socket)
-                            if (started.get()) mutableState.value = TransportStatus.DEGRADED
+                            // Keep accepting while each peer has its own independent reader.
+                            scope.launch { readSocketLoop(socket) }
                         } catch (_: SocketTimeoutException) {
                             // Poll cancellation and service lifecycle.
                         } catch (_: SocketException) {
@@ -453,7 +472,11 @@ class WifiDirectTransport(
             }
         } finally {
             runCatching { socket.close() }
+            serverPeerSockets.remove(socket)
             if (activeSocket === socket) activeSocket = null
+            if (started.get() && serverPeerSockets.isEmpty() && activeSocket == null) {
+                mutableState.value = TransportStatus.DEGRADED
+            }
         }
     }
 
