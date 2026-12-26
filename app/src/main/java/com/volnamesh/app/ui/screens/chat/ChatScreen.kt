@@ -232,11 +232,5 @@ fun ChatScreen(
                 )
             }
         }
-        if (state.recordingVoiceNote) {
-            Text(
-                "ЗАПИСЬ • ${voiceElapsedSeconds / 60}:${(voiceElapsedSeconds % 60).toString().padStart(2, '0')} • ОТПУСТИ ДЛЯ ОТПРАВКИ",
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
     }
 }
