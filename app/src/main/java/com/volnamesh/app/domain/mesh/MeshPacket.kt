@@ -35,7 +35,7 @@ data class MeshPacket(
     }
 
     fun forwarded(): MeshPacket? =
-        if (ttl <= 0) null else copy(ttl = ttl - 1)
+        if (ttl <= 1) null else copy(ttl = ttl - 1)
 
     companion object {
         const val BROADCAST_RECIPIENT = "*"
