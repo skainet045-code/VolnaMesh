@@ -15,6 +15,7 @@ import com.volnamesh.app.domain.audio.OpusVoiceCodec
 import com.volnamesh.app.domain.audio.VoiceCodecId
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
 import com.volnamesh.app.domain.audio.VoiceFrameV3Codec
+import com.volnamesh.app.domain.audio.VoiceJitterBuffer
 import com.volnamesh.app.domain.audio.VoiceFrameDeduplicator
 import com.volnamesh.app.domain.audio.VoiceNoteAssemblySnapshot
 import com.volnamesh.app.domain.audio.VoiceNoteReceiver
@@ -68,6 +69,7 @@ class PttAudioPlayer(
     // Bound decoder state: peers can disappear without a clean session-end packet.
     // Access is synchronized because receive/stop may race during service shutdown.
     private val opusDecoders = LinkedHashMap<VoiceStreamKey, OpusVoiceCodec.Decoder>(16, 0.75f, true)
+    private val voiceJitterBuffers = LinkedHashMap<VoiceStreamKey, VoiceJitterBuffer<PlayableFrame>>(16, 0.75f, true)
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
     private val lastFrameAt = ConcurrentHashMap<String, Long>()
     private val voiceNoteRequests = Channel<VoiceNotePlaybackRequest>(capacity = 1)
@@ -126,12 +128,20 @@ class PttAudioPlayer(
                     )
                 ) return@collect
 
-                val queueWasEmpty = speakerQueue.queuedFrameCount(packet.senderId) == 0
-                val accepted = speakerQueue.offer(packet.senderId, playable)
-                if (accepted) {
-                    val now = SystemClock.elapsedRealtime()
-                    if (queueWasEmpty) firstFrameAt[packet.senderId] = now
-                    lastFrameAt[packet.senderId] = now
+                val streamKey = VoiceStreamKey(packet.senderId, playable.sessionId)
+                synchronized(voiceJitterBuffers) {
+                    val jitterBuffer = voiceJitterBuffers[streamKey]
+                        ?: VoiceJitterBuffer<PlayableFrame>().also {
+                            voiceJitterBuffers[streamKey] = it
+                            while (voiceJitterBuffers.size > MAX_OPUS_DECODERS) {
+                                val oldest = voiceJitterBuffers.entries.iterator()
+                                if (oldest.hasNext()) {
+                                    oldest.next()
+                                    oldest.remove()
+                                }
+                            }
+                        }
+                    jitterBuffer.offer(playable.sequenceNumber, playable)
                 }
             }
         }
@@ -174,7 +184,7 @@ class PttAudioPlayer(
                 }
             } ?: return null
             if (pcm.size != frame.sampleCount) return null
-            return PlayableFrame(frame.sessionId, frame.sequenceNumber, frame.sampleRateHz, pcm)
+            return PlayableFrame(senderId, frame.sessionId, frame.sequenceNumber, frame.sampleRateHz, pcm)
         }
 
         val legacy = runCatching { VoiceFrameCodec.decode(plaintext) }.getOrNull()
@@ -182,7 +192,29 @@ class PttAudioPlayer(
         val pcm = runCatching { VoiceCodec.decode(legacy.encodedAudio) }.getOrNull()
             ?: return null
         if (pcm.size != legacy.sampleCount) return null
-        return PlayableFrame(legacy.sessionId, legacy.sequenceNumber, legacy.sampleRateHz, pcm)
+        return PlayableFrame(senderId, legacy.sessionId, legacy.sequenceNumber, legacy.sampleRateHz, pcm)
+    }
+
+    private fun drainJitterBuffers() {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(voiceJitterBuffers) {
+            voiceJitterBuffers.values.forEach { buffer ->
+                while (true) {
+                    when (val result = buffer.poll(now)) {
+                        is VoiceJitterBuffer.PollResult.Frame -> {
+                            val frame = result.value
+                            val queueWasEmpty = speakerQueue.queuedFrameCount(frame.senderId) == 0
+                            if (speakerQueue.offer(frame.senderId, frame)) {
+                                if (queueWasEmpty) firstFrameAt[frame.senderId] = now
+                                lastFrameAt[frame.senderId] = now
+                            }
+                        }
+                        is VoiceJitterBuffer.PollResult.Gap -> Unit
+                        null -> break
+                    }
+                }
+            }
+        }
     }
 
     suspend fun playVoiceNote(snapshot: VoiceNoteAssemblySnapshot): Boolean {
@@ -215,6 +247,7 @@ class PttAudioPlayer(
         speakerQueue.clear()
         frameDeduplicator.clear()
         synchronized(opusDecoders) { opusDecoders.clear() }
+        synchronized(voiceJitterBuffers) { voiceJitterBuffers.clear() }
         firstFrameAt.clear()
         lastFrameAt.clear()
         mutableActiveSpeaker.value = null
@@ -227,6 +260,7 @@ class PttAudioPlayer(
 
         try {
             while (running && kotlinx.coroutines.currentCoroutineContext().isActive) {
+                drainJitterBuffers()
                 val speaker = speakerQueue.activeSpeaker
                 mutableActiveSpeaker.value = speaker
 
@@ -416,6 +450,7 @@ class PttAudioPlayer(
     private data class VoiceStreamKey(val senderId: String, val sessionId: Long)
 
     private data class PlayableFrame(
+        val senderId: String,
         val sessionId: Long,
         val sequenceNumber: Long,
         val sampleRateHz: Int,
