@@ -9,6 +9,8 @@ import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.transport.ble.BleDiscoveredPeer
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
+import com.volnamesh.app.data.location.GroupLocationTracker
+import com.volnamesh.app.domain.mesh.GroupLocationPayloadCodec
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.mesh.SosLocationPayload
@@ -35,6 +37,15 @@ data class IncomingSos(
     val estimatedHops: Int?
 )
 
+data class GroupLocationMember(
+    val senderNodeId: String,
+    val latitude: Double,
+    val longitude: Double,
+    val speedKmh: Float,
+    val batteryPercent: Int,
+    val timestampEpochMillis: Long
+)
+
 data class RadarUiState(
     val nearbyPeers: List<BleDiscoveredPeer> = emptyList(),
     val incomingSos: IncomingSos? = null,
@@ -45,7 +56,10 @@ data class RadarUiState(
     val isSendingSos: Boolean = false,
     val ownSosActive: Boolean = false,
     val errorMessage: String? = null,
-    val infoMessage: String? = null
+    val infoMessage: String? = null,
+    val groupMembers: List<GroupLocationMember> = emptyList(),
+    val sharingLocation: Boolean = false,
+    val groupMapMode: Boolean = false
 ) {
     val hasSosTarget: Boolean get() = incomingSos != null
 }
@@ -57,7 +71,8 @@ class RadarViewModel @Inject constructor(
     private val compassSensorManager: CompassSensorManager,
     private val channelKeys: ChannelKeyProvider,
     private val packetEncryption: MeshPacketEncryption,
-    private val identityStore: NodeIdentityStore
+    private val identityStore: NodeIdentityStore,
+    private val groupLocationTracker: GroupLocationTracker
 ) : ViewModel() {
     private val localNodeId = identityStore.getOrCreateNodeId()
     private val mutableState = MutableStateFlow(RadarUiState())
@@ -94,7 +109,54 @@ class RadarViewModel @Inject constructor(
         viewModelScope.launch {
             transportManager.incomingPackets.collect { packet ->
                 acceptIncomingSos(packet)
+                acceptGroupLocation(packet)
             }
+        }
+    }
+
+    fun startGroupSharing(channelId: Int) {
+        try {
+            groupLocationTracker.start(channelId)
+            mutableState.update { it.copy(sharingLocation = true, errorMessage = null, infoMessage = "Геопозиция передаётся участникам канала.") }
+        } catch (exception: Exception) {
+            mutableState.update { it.copy(sharingLocation = false, errorMessage = exception.message ?: "Не удалось включить групповой трекинг.") }
+        }
+    }
+
+    fun stopGroupSharing() {
+        groupLocationTracker.stop()
+        mutableState.update { it.copy(sharingLocation = false, infoMessage = "Передача геопозиции остановлена.") }
+    }
+
+    fun setGroupMapMode(enabled: Boolean) {
+        mutableState.update { it.copy(groupMapMode = enabled) }
+    }
+
+    private suspend fun acceptGroupLocation(packet: MeshPacket) {
+        if (packet.payloadType != MeshPayloadType.GROUP_LOCATION || packet.senderId == localNodeId) return
+        val key = channelKeys.keyFor(packet.channelId) ?: return
+        val payload = runCatching {
+            GroupLocationPayloadCodec.decode(packetEncryption.open(packet, key))
+        }.getOrNull() ?: return
+        val now = System.currentTimeMillis()
+        if (payload.timestampEpochMillis > now + 30_000L ||
+            now - payload.timestampEpochMillis > GROUP_LOCATION_MAX_AGE_MILLIS
+        ) return
+        mutableState.update { current ->
+            val fresh = current.groupMembers.filter {
+                now - it.timestampEpochMillis <= GROUP_LOCATION_MAX_AGE_MILLIS &&
+                    it.senderNodeId != packet.senderId
+            }
+            current.copy(
+                groupMembers = (fresh + GroupLocationMember(
+                    senderNodeId = packet.senderId,
+                    latitude = payload.latitude,
+                    longitude = payload.longitude,
+                    speedKmh = payload.speedKmh,
+                    batteryPercent = payload.batteryPercentUnsigned,
+                    timestampEpochMillis = payload.timestampEpochMillis
+                )).sortedBy { it.senderNodeId }
+            )
         }
     }
 
@@ -301,6 +363,7 @@ class RadarViewModel @Inject constructor(
     }
 
     companion object {
+        private const val GROUP_LOCATION_MAX_AGE_MILLIS = 2 * 60 * 1000L
         private const val SOS_MAX_AGE_MS = 5 * 60 * 1000L
         private const val FUTURE_TIMESTAMP_TOLERANCE_MS = 30_000L
     }
