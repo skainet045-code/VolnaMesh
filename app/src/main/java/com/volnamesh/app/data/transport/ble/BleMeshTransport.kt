@@ -367,6 +367,119 @@ class BleMeshTransport(
         }
     }
 
+
+    private fun createLocalIdentityHello(): BleIdentityHello {
+        val publicKey = identityStore.getSigningPublicKeyEncoded()
+        val fullNodeId = NodeIdentityFingerprint.fullNodeIdForPublicKey(publicKey)
+        val nonce = ByteArray(BleIdentityHello.NONCE_BYTES).also(identityNonceRandom::nextBytes)
+        return BleIdentityHello(fullNodeId, publicKey, nonce)
+    }
+
+    private fun startClientIdentityHandshake(
+        address: String,
+        attemptId: Long,
+        peer: GattPeer
+    ) {
+        peer.handshakeSession = BleIdentityHandshakeSession(
+            localRole = BleHandshakeRole.INITIATOR,
+            localHello = createLocalIdentityHello(),
+            serviceUuid = SERVICE_UUID,
+            startedAtEpochMillis = SystemClock.elapsedRealtime()
+        )
+        val characteristic = peer.identityCharacteristic ?: return invalidatePeer(address, peer)
+        if (!runCatching { peer.gatt.readCharacteristic(characteristic) }.getOrDefault(false)) {
+            invalidatePeer(address, peer)
+        }
+    }
+
+    private fun handleClientIdentityRead(
+        address: String,
+        attemptId: Long,
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+        status: Int
+    ) {
+        if (!connectionAttempts.isCurrent(address, attemptId)) return
+        val peer = connectedGattPeers[address] ?: return
+        if (peer.gatt !== gatt || peer.attemptId != attemptId ||
+            peer.identityCharacteristic !== characteristic || status != BluetoothGatt.GATT_SUCCESS
+        ) return invalidatePeer(address, peer)
+
+        val session = peer.handshakeSession ?: return invalidatePeer(address, peer)
+        val now = SystemClock.elapsedRealtime()
+        if (session.expireIfTimedOut(now)) return invalidatePeer(address, peer)
+        when (peer.handshakeStage) {
+            ClientHandshakeStage.NOT_STARTED -> {
+                val remote = runCatching { BleIdentityHandshakeV2.decodeHello(value) }
+                    .getOrNull() ?: return invalidatePeer(address, peer)
+                if (!session.acceptPeerHello(value, now)) return invalidatePeer(address, peer)
+                peer.observedIdentityHello = remote
+                peer.localHandshakeProof = session.createLocalProof(
+                    identityStore::signWithDeviceKey, now
+                ) ?: return invalidatePeer(address, peer)
+                peer.handshakeStage = ClientHandshakeStage.CLIENT_HELLO_PENDING
+                writeIdentityControl(address, peer, BleIdentityHandshakeV2.encodeHello(session.localHello))
+            }
+            ClientHandshakeStage.WAITING_FOR_SERVER_PROOF -> {
+                if (!session.acceptPeerProof(value, now)) return invalidatePeer(address, peer)
+                peer.handshakeStage = ClientHandshakeStage.CLIENT_PROOF_PENDING
+                val proof = peer.localHandshakeProof ?: return invalidatePeer(address, peer)
+                writeIdentityControl(address, peer, proof)
+            }
+            else -> invalidatePeer(address, peer)
+        }
+    }
+
+    private fun writeIdentityControl(address: String, peer: GattPeer, value: ByteArray) {
+        val characteristic = peer.identityCharacteristic ?: return invalidatePeer(address, peer)
+        characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        characteristic.value = value
+        if (!runCatching { peer.gatt.writeCharacteristic(characteristic) }.getOrDefault(false)) {
+            invalidatePeer(address, peer)
+        }
+    }
+
+    private fun processServerIdentityWrite(address: String, value: ByteArray): Int {
+        if (value.size < 5) return BluetoothGatt.GATT_FAILURE
+        val magic = java.nio.ByteBuffer.wrap(value, 0, 4).int
+        val now = SystemClock.elapsedRealtime()
+        return when (magic) {
+            IDENTITY_HELLO_MAGIC -> {
+                if (serverHandshakeSessions.containsKey(address)) return BluetoothGatt.GATT_FAILURE
+                val localHello = runCatching { createLocalIdentityHello() }.getOrNull()
+                    ?: return BluetoothGatt.GATT_FAILURE
+                val session = runCatching {
+                    BleIdentityHandshakeSession(
+                        localRole = BleHandshakeRole.RESPONDER,
+                        localHello = localHello,
+                        serviceUuid = SERVICE_UUID,
+                        startedAtEpochMillis = now
+                    )
+                }.getOrNull() ?: return BluetoothGatt.GATT_FAILURE
+                if (!session.acceptPeerHello(value, now)) return BluetoothGatt.GATT_FAILURE
+                val proof = session.createLocalProof(identityStore::signWithDeviceKey, now)
+                    ?: return BluetoothGatt.GATT_FAILURE
+                serverHandshakeSessions[address] = session
+                serverHandshakeProofs[address] = proof
+                BluetoothGatt.GATT_SUCCESS
+            }
+            IDENTITY_PROOF_MAGIC -> {
+                val session = serverHandshakeSessions[address]
+                    ?: return BluetoothGatt.GATT_FAILURE
+                if (!session.acceptPeerProof(value, now) || !session.isAuthenticated) {
+                    serverHandshakeSessions.remove(address)
+                    serverHandshakeProofs.remove(address)
+                    return BluetoothGatt.GATT_FAILURE
+                }
+                serverAuthenticatedPeers.add(address)
+                updatePeerCount()
+                BluetoothGatt.GATT_SUCCESS
+            }
+            else -> BluetoothGatt.GATT_FAILURE
+        }
+    }
+
     private fun createServerIdentityHello(): ByteArray {
         val publicKey = identityStore.getSigningPublicKeyEncoded()
         val fullNodeId = NodeIdentityFingerprint.fullNodeIdForPublicKey(publicKey)
