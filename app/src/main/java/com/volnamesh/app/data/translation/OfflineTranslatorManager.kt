@@ -1,6 +1,5 @@
 package com.volnamesh.app.data.translation
 
-import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.common.model.RemoteModelManager
 import com.google.mlkit.nl.languageid.LanguageIdentification
@@ -9,7 +8,6 @@ import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
-import dagger.hilt.android.scopes.ViewModelScoped
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,11 +46,15 @@ class OfflineTranslatorManager @Inject constructor() {
         return tag.takeUnless { it == "und" }?.lowercase()
     }
 
-    suspend fun translateToRussian(text: String): String? = translate(text, "ru")
+    suspend fun translateToRussian(text: String): String? {
+        val source = detectLanguage(text) ?: return null
+        if (source == "ru") return null
+        return translateWithLanguages(text, source, "ru")
+    }
 
     suspend fun translateRussianToEnglish(text: String): String? {
         val source = detectLanguage(text) ?: return null
-        if (source != "ru") return translate(text, "en")
+        if (source != "ru") return null
         return translateWithLanguages(text, "ru", "en")
     }
 
