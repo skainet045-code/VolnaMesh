@@ -161,6 +161,27 @@ class HybridTransportManagerTest {
     }
 
     @Test
+    fun packetEmittedSynchronouslyDuringTransportStartIsNotLost() = runBlocking {
+        val earlyPacket = packet()
+        val ble = FakeTransport(MeshTransportId.BLE).apply { emitOnStart = earlyPacket }
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(),
+            internetValidated = MutableStateFlow(false),
+            batteryStatus = MutableStateFlow(BatteryStatus(90, false)),
+            bridgeEnabledByDefault = false
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        val delivered = withTimeout(2_000) { manager.incomingPackets.first() }
+        assertEquals(earlyPacket.packetId, delivered.packetId)
+        waitUntil { wifi.sentPackets.size == 1 }
+        manager.stop()
+    }
+
+    @Test
     fun incomingPacketIsReplayedWhenChatSubscriberStartsLate() = runBlocking {
         val ble = FakeTransport(MeshTransportId.BLE)
         val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
@@ -238,6 +259,7 @@ class HybridTransportManagerTest {
         var sendResult: Boolean = true
         var startFailure: Exception? = null
         var configuredTopics: Map<Int, String> = emptyMap()
+        var emitOnStart: MeshPacket? = null
 
         override fun configureChannelTopics(topicsByChannelId: Map<Int, String>) {
             configuredTopics = topicsByChannelId
@@ -249,6 +271,7 @@ class HybridTransportManagerTest {
                 throw it
             }
             mutableState.value = TransportStatus.CONNECTED
+            emitOnStart?.let { mutableIncoming.emit(MeshPacketCodec.encode(it)) }
         }
 
         override suspend fun stop() {
