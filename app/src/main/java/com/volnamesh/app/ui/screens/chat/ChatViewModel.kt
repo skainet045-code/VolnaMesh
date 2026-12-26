@@ -102,6 +102,7 @@ class ChatViewModel @Inject constructor(
     val uiState: StateFlow<ChatUiState> = mutableState.asStateFlow()
     private var messageObservationJob: Job? = null
     private var voiceNoteObservationJob: Job? = null
+    private var voiceNotePlaybackJob: Job? = null
     private val voiceNoteArchiveRestorer = VoiceNoteArchiveRestorer()
     private val voiceNoteArchiveAbortPolicy = VoiceNoteArchiveAbortPolicy(voiceNoteArchiveRestorer)
     private val sendMutex = Mutex()
@@ -249,9 +250,15 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    fun playVoiceNote(note: VoiceNoteUi) {
-        if (mutableState.value.playingVoiceNoteSessionKey != null) return
-        viewModelScope.launch {
+    fun toggleVoiceNotePlayback(note: VoiceNoteUi) {
+        if (mutableState.value.playingVoiceNoteSessionKey == note.sessionKey) {
+            voiceNotePlaybackJob?.cancel()
+            voiceNotePlaybackJob = null
+            mutableState.value = mutableState.value.copy(playingVoiceNoteSessionKey = null)
+            return
+        }
+        voiceNotePlaybackJob?.cancel()
+        voiceNotePlaybackJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
                 playingVoiceNoteSessionKey = note.sessionKey,
                 error = null
@@ -287,11 +294,14 @@ class ChatViewModel @Inject constructor(
                     error = exception.message ?: "Не удалось воспроизвести голосовую заметку"
                 )
             } finally {
-                mutableState.value = mutableState.value.copy(playingVoiceNoteSessionKey = null)
+                if (mutableState.value.playingVoiceNoteSessionKey == note.sessionKey) {
+                    mutableState.value = mutableState.value.copy(playingVoiceNoteSessionKey = null)
+                }
             }
         }
     }
 
+    fun playVoiceNote(note: VoiceNoteUi) = toggleVoiceNotePlayback(note)
 
     fun startPushToTalk() {
         if (mutableState.value.recordingPtt || mutableState.value.negotiatingPtt) return
