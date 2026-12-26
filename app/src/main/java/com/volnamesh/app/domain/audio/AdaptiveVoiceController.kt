@@ -17,6 +17,7 @@ class AdaptiveVoiceController(
 
     private var profile = Profile.HD
     private var stableWindows = 0
+    private var remoteHoldFramesRemaining = 0
 
     init {
         require(stableWindowsToUpgrade > 0)
@@ -40,6 +41,11 @@ class AdaptiveVoiceController(
                 stableWindows = 0
             }
             else -> {
+                if (remoteHoldFramesRemaining > 0) {
+                    remoteHoldFramesRemaining--
+                    stableWindows = 0
+                    return profile
+                }
                 stableWindows++
                 if (stableWindows >= stableWindowsToUpgrade) {
                     profile = when (profile) {
@@ -59,14 +65,24 @@ class AdaptiveVoiceController(
      * derived from sequence gaps and arrival jitter, not an RTT estimate.
      */
     @Synchronized
-    fun observeRemoteQuality(lossPercent: Int, jitterMillis: Int): Profile {
+    fun observeRemoteQuality(
+        lossPercent: Int,
+        jitterMillis: Int,
+        plcFrames: Int = 0,
+        decodeErrors: Int = 0
+    ): Profile {
         require(lossPercent in 0..100)
         require(jitterMillis >= 0)
+        require(plcFrames >= 0)
+        require(decodeErrors >= 0)
         profile = when {
-            lossPercent >= 8 || jitterMillis >= 80 -> Profile.RESILIENT
-            lossPercent >= 3 || jitterMillis >= 35 -> Profile.BALANCED
+            lossPercent >= 8 || jitterMillis >= 80 || plcFrames >= 2 || decodeErrors > 0 ->
+                Profile.RESILIENT
+            lossPercent >= 3 || jitterMillis >= 35 || plcFrames > 0 ->
+                if (profile == Profile.RESILIENT) Profile.RESILIENT else Profile.BALANCED
             else -> profile
         }
+        if (profile != Profile.HD) remoteHoldFramesRemaining = REMOTE_HOLD_FRAMES
         stableWindows = 0
         return profile
     }
@@ -77,5 +93,6 @@ class AdaptiveVoiceController(
     companion object {
         const val MODERATE_LATENCY_MS = 90L
         const val HIGH_LATENCY_MS = 180L
+        private const val REMOTE_HOLD_FRAMES = 50 // 1 second at 20 ms per frame
     }
 }
