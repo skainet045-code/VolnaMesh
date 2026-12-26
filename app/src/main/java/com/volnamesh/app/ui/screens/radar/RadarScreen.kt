@@ -134,7 +134,7 @@ fun RadarScreen(
                         )
                     }
                     Text(
-                        text = "BLE nodeId и SOS-маяк пока не подписаны ключом устройства. Это неподтверждённые радиосигналы, а не доказательство личности или реальной тревоги.",
+                        text = "Здесь отображаются пользователи ВолнаMesh поблизости (по Bluetooth и Wi-Fi). Нажмите на узел, чтобы написать лично",
                         color = VolnaColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
