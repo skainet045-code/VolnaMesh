@@ -50,7 +50,17 @@ class VoiceNoteArchiveRestorer {
             }
         }
 
-        return latest?.takeIf { it.isComplete }
+        val snapshot = latest ?: return null
+        if (snapshot.isComplete) return snapshot
+
+        // During archive replay every packet is processed at the same "now" instant.
+        // Use the authenticated STARTED timestamp to expire old incomplete sessions.
+        val startedAt = snapshot.startedAtEpochMillis
+        if (startedAt != null && startedAt <= nowMillis &&
+            nowMillis - startedAt >= VoiceNoteAssembler.DEFAULT_EXPIRY_MILLIS
+        ) return null
+
+        return null
     }
 
     private companion object {
