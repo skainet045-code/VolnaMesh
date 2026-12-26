@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.identity.LocalProfileStore
 import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.util.LocalApkHttpServer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -22,14 +23,16 @@ data class ProfileUiState(
     val shareUrl: String? = null,
     val error: String? = null,
     val sharing: Boolean = false,
-    val saved: Boolean = false
+    val saved: Boolean = false,
+    val bridgeEnabled: Boolean = true
 )
 
 @HiltViewModel
 class ProfileViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val profileStore: LocalProfileStore,
-    identityStore: NodeIdentityStore
+    identityStore: NodeIdentityStore,
+    private val transportManager: HybridTransportManager
 ) : ViewModel() {
     private val localServer = LocalApkHttpServer(context)
     private val mutableState = MutableStateFlow(
@@ -39,6 +42,18 @@ class ProfileViewModel @Inject constructor(
         )
     )
     val uiState: StateFlow<ProfileUiState> = mutableState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            transportManager.bridgeEnabledByUser.collect { enabled ->
+                mutableState.value = mutableState.value.copy(bridgeEnabled = enabled)
+            }
+        }
+    }
+
+    fun setBridgeEnabled(enabled: Boolean) {
+        transportManager.setBridgeEnabled(enabled)
+    }
 
     fun updateCallSign(value: String) {
         mutableState.value = mutableState.value.copy(callSign = value.take(32), saved = false)
