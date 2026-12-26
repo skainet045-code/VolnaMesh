@@ -33,7 +33,10 @@ class LocalApkHttpServer(private val context: Context) {
             isDaemon = true
             start()
         }
-        return currentUrl()
+        return runCatching { currentUrl() }.getOrElse { error ->
+            stop()
+            throw error
+        }
     }
 
     @Synchronized
@@ -48,9 +51,12 @@ class LocalApkHttpServer(private val context: Context) {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         @Suppress("DEPRECATION")
         val ip = wifi.connectionInfo.ipAddress
-        val address = if (ip == 0) "IP-АДРЕС-УСТРОЙСТВА" else {
-            listOf(ip and 0xff, ip shr 8 and 0xff, ip shr 16 and 0xff, ip shr 24 and 0xff).joinToString(".")
+        check(ip != 0) {
+            "Не удалось определить IP Wi-Fi. Подключи оба телефона к одной локальной Wi-Fi сети."
         }
+        val address = listOf(
+            ip and 0xff, ip shr 8 and 0xff, ip shr 16 and 0xff, ip shr 24 and 0xff
+        ).joinToString(".")
         val port = checkNotNull(serverSocket).localPort
         return "http://$address:$port/volnamesh.apk"
     }
