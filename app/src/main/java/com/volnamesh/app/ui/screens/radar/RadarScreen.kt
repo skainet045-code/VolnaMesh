@@ -88,6 +88,17 @@ fun RadarScreen(
             radarViewModel.startGroupSharing(radio.channelId)
         }
     }
+    val wifiPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val granted = permissions.values.all { it }
+        if (granted) {
+            ContextCompat.startForegroundService(context, MeshForegroundService.createStartIntent(context))
+            radarViewModel.discoverWifiPeers()
+        } else {
+            radarViewModel.clearWifiActionMessage()
+        }
+    }
     val batteryBeaconPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -151,7 +162,13 @@ fun RadarScreen(
                 onEnableWifi = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
                 onDiscoverWifi = {
                     ContextCompat.startForegroundService(context, MeshForegroundService.createStartIntent(context))
-                    radarViewModel.discoverWifiPeers()
+                    val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
+                    if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
+                        ContextCompat.startForegroundService(context, MeshForegroundService.createStartIntent(context))
+                        radarViewModel.discoverWifiPeers()
+                    } else {
+                        wifiPermissionLauncher.launch(arrayOf(permission))
+                    }
                 }
             )
         }
