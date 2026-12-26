@@ -15,9 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Supplies validated default-Internet state and battery policy inputs to the
- * transport manager. Wi-Fi Direct P2P reachability is deliberately not treated
- * as Internet connectivity.
+ * Supplies default-network Internet capability and battery policy inputs.
+ * MQTT connection state is the final reachability signal: Android VALIDATED is
+ * preferred but is not mandatory when a broker is actually reachable.
  */
 class MeshSystemMonitor(context: Context) {
     private val appContext = context.applicationContext
@@ -47,13 +47,13 @@ class MeshSystemMonitor(context: Context) {
             network: Network,
             networkCapabilities: NetworkCapabilities
         ) {
-            mutableInternetValidated.value = isValidatedInternet(networkCapabilities)
+            mutableInternetValidated.value = hasInternetCapability(networkCapabilities)
         }
 
         override fun onLost(network: Network) {
             val active = connectivityManager.activeNetwork
             mutableInternetValidated.value = active?.let { current ->
-                connectivityManager.getNetworkCapabilities(current)?.let(::isValidatedInternet)
+                connectivityManager.getNetworkCapabilities(current)?.let(::hasInternetCapability)
             } ?: false
         }
     }
@@ -136,7 +136,6 @@ class MeshSystemMonitor(context: Context) {
         mutableInternetValidated.value = capabilities?.let(::isValidatedInternet) ?: false
     }
 
-    private fun isValidatedInternet(capabilities: NetworkCapabilities): Boolean =
-        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    private fun hasInternetCapability(capabilities: NetworkCapabilities): Boolean =
+        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }
