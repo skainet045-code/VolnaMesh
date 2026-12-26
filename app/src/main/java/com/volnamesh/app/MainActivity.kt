@@ -11,6 +11,8 @@ import android.provider.Settings
 import android.widget.Toast
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
@@ -19,10 +21,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -33,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import android.graphics.Color as AndroidColor
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +72,10 @@ class MainActivity : ComponentActivity() {
     ) { refreshPermissionState() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#0A0C10"))
+        )
         super.onCreate(savedInstanceState)
         onboardingViewModel = ViewModelProvider(this)[OnboardingViewModel::class.java]
         pttViewModel = ViewModelProvider(this)[PttViewModel::class.java]
@@ -89,18 +99,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
             VolnaTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                    containerColor = MaterialTheme.colorScheme.background
+                ) { contentPadding ->
+                    Surface(
+                        modifier = Modifier.fillMaxSize().padding(contentPadding)
+                            .statusBarsPadding().navigationBarsPadding(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
                     if (showOnboarding) {
                         Box(Modifier.fillMaxSize()) {
                             PermissionOnboardingScreen(
                                 state = onboarding,
                                 onRequestPermission = ::requestPermission,
                                 onOpenBatterySettings = ::openBatterySettings,
-                                onOpenAppSettings = ::openAppSettings,
-                                onStartBackgroundService = { startBackgroundService(includeMicrophone = isGranted(android.Manifest.permission.RECORD_AUDIO)) }
+                                onOpenAppSettings = ::openAppSettings
                             )
                             Button(
                                 onClick = {
@@ -125,6 +140,7 @@ class MainActivity : ComponentActivity() {
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
+                    }
                     }
                 }
             }
