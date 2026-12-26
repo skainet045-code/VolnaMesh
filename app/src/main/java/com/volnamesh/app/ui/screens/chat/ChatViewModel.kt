@@ -112,7 +112,13 @@ class ChatViewModel @Inject constructor(
         // The foreground service writes encrypted wire packets to Room first.
         // Polling also retries packets whose channel key has not been entered yet.
         viewModelScope.launch {
+            var lastInboxCleanupEpochMillis = 0L
             while (true) {
+                val now = System.currentTimeMillis()
+                if (now - lastInboxCleanupEpochMillis >= INCOMING_CLEANUP_INTERVAL_MILLIS) {
+                    dao.deleteOldIncomingPackets(now - INCOMING_RETENTION_MILLIS)
+                    lastInboxCleanupEpochMillis = now
+                }
                 val rows = dao.getPendingIncomingPackets(INCOMING_BATCH_SIZE)
                 rows.forEach { row ->
                     val packet = runCatching { MeshPacketCodec.decode(row.encodedPacket) }.getOrNull()
@@ -733,6 +739,8 @@ class ChatViewModel @Inject constructor(
     companion object {
         private const val INCOMING_BATCH_SIZE = 128
         private const val INCOMING_RETRY_INTERVAL_MILLIS = 5_000L
+        private const val INCOMING_CLEANUP_INTERVAL_MILLIS = 24 * 60 * 60 * 1_000L
+        private const val INCOMING_RETENTION_MILLIS = 30L * 24 * 60 * 60 * 1_000L
         private const val NODE_ID_LENGTH = 16
         private const val MAGIC_BYTES = 4
         private const val VOICE_NOTE_SIGNAL_MAGIC = 0x564d4e31 // VMN1
