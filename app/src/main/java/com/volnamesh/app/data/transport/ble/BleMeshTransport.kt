@@ -199,23 +199,26 @@ class BleMeshTransport(
 
     override suspend fun start() {
         if (running) return
-        checkPermissions()
-
-        val currentAdapter = requireNotNull(adapter) { "Bluetooth LE is unavailable on this device" }
-        check(currentAdapter.isEnabled) { "Bluetooth must be enabled before starting Mesh" }
-
-        val bleAdvertiser = requireNotNull(currentAdapter.bluetoothLeAdvertiser) {
-            "Bluetooth LE advertising is unavailable"
-        }
-        val bleScanner = requireNotNull(currentAdapter.bluetoothLeScanner) {
-            "Bluetooth LE scanning is unavailable"
-        }
-
         mutableState.value = TransportStatus.CONNECTING
-        advertiser = bleAdvertiser
-        scanner = bleScanner
-
         try {
+            checkPermissions()
+
+            val currentAdapter = requireNotNull(adapter) {
+                "Bluetooth LE is unavailable on this device"
+            }
+            check(currentAdapter.isEnabled) {
+                "Bluetooth must be enabled before starting Mesh"
+            }
+
+            val bleAdvertiser = requireNotNull(currentAdapter.bluetoothLeAdvertiser) {
+                "Bluetooth LE advertising is unavailable"
+            }
+            val bleScanner = requireNotNull(currentAdapter.bluetoothLeScanner) {
+                "Bluetooth LE scanning is unavailable"
+            }
+            advertiser = bleAdvertiser
+            scanner = bleScanner
+
             val server = bluetoothManager.openGattServer(appContext, gattServerCallback)
             checkNotNull(server) { "Unable to open the BLE GATT server" }
             gattServer = server
