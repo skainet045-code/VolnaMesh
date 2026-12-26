@@ -1,5 +1,6 @@
 package com.volnamesh.app.data.chat
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -17,5 +18,5 @@ data class IncomingPacketEntity(
     val ingress: String,
     val receivedAtEpochMillis: Long,
     val encodedPacket: ByteArray,
-    val processed: Boolean = false
+    @ColumnInfo(defaultValue = "0") val processed: Boolean = false
 )
