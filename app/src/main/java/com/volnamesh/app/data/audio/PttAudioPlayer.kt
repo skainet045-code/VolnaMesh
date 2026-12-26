@@ -206,22 +206,25 @@ class PttAudioPlayer(
             }.getOrNull()
             VoiceCodecId.OPUS -> {
                 val key = VoiceStreamKey(frame.senderId, frame.sessionId)
-                val decoder = synchronized(opusDecoders) {
-                    opusDecoders[key] ?: OpusVoiceCodec.createDecoder().also {
-                        opusDecoders[key] = it
-                        while (opusDecoders.size > MAX_OPUS_DECODERS) {
-                            val oldest = opusDecoders.entries.iterator()
-                            if (oldest.hasNext()) {
-                                oldest.next()
-                                oldest.remove()
-                            }
-                        }
-                    }
-                }
+                val decoder = getOrCreateOpusDecoder(key)
                 runCatching { decoder.decode(frame.encodedAudio) }.getOrNull()
             }
         }?.takeIf { it.size == frame.sampleCount }
     }
+
+    private fun getOrCreateOpusDecoder(key: VoiceStreamKey): OpusVoiceCodec.Decoder =
+        synchronized(opusDecoders) {
+            opusDecoders[key] ?: OpusVoiceCodec.createDecoder().also {
+                opusDecoders[key] = it
+                while (opusDecoders.size > MAX_OPUS_DECODERS) {
+                    val oldest = opusDecoders.entries.iterator()
+                    if (oldest.hasNext()) {
+                        oldest.next()
+                        oldest.remove()
+                    }
+                }
+            }
+        }
 
     private fun drainJitterBuffers() {
         val now = SystemClock.elapsedRealtime()
@@ -233,10 +236,10 @@ class PttAudioPlayer(
                             val frame = result.value
                             val missingSequence = pendingFecRecovery.remove(streamKey)
                             if (missingSequence != null && frame.codec == VoiceCodecId.OPUS) {
-                                val decoder = synchronized(opusDecoders) { opusDecoders[streamKey] }
-                                val recovered = decoder?.let {
-                                    runCatching { it.decodeFec(frame.encodedAudio) }.getOrNull()
-                                }
+                                val decoder = getOrCreateOpusDecoder(streamKey)
+                                val recovered = runCatching {
+                                    decoder.decodeFec(frame.encodedAudio)
+                                }.getOrNull()
                                 if (recovered != null) {
                                     val recoveredFrame = frame.copy(
                                         sequenceNumber = missingSequence,
