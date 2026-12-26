@@ -495,8 +495,10 @@ class WifiDirectTransport(
     }
 
     private fun hasConnectedPeerSocket(): Boolean {
-        val clientConnected = activeSocket?.let { it.isConnected && !it.isClosed } == true
-        return clientConnected || serverPeerSockets.keys.any { it.isConnected && !it.isClosed }
+        return WifiDirectSocketState.hasConnectedPeerSocket(
+            activeSocket = activeSocket,
+            serverPeerSockets = serverPeerSockets.keys
+        )
     }
 
     private fun closeActiveSocket() {
