@@ -26,13 +26,6 @@ class MeshRouter(
         bridgeEnabled: Boolean,
         retryPreviouslyAcceptedLocalPacket: Boolean = false
     ): MeshRoutingDecision? {
-        // Only a locally originated retry may bypass replay protection. Incoming packets
-        // always pass through the durable replay store, including packets with the same ID.
-        // The retry flag is safe only for an already-persisted local outbox entry.
-        if (!(ingress == null && retryPreviouslyAcceptedLocalPacket) &&
-            !replayStore.markIfNew(packet)
-        ) return null
-
         val forwarded = packet.forwarded()
         val targets = if (forwarded == null) {
             emptySet()
@@ -43,6 +36,18 @@ class MeshRouter(
                         (bridgeEnabled && packet.payloadType != MeshPayloadType.PTT_AUDIO))
             }
         }
+
+        // Do not reserve a locally originated packet ID when no route can carry it.
+        // The caller can retry the same packet unchanged once a link becomes available.
+        // Incoming packets are still deduplicated and locally delivered without a relay.
+        if (ingress == null && targets.isEmpty()) return null
+
+        // Only a locally originated retry may bypass replay protection. Incoming packets
+        // always pass through the durable replay store, including packets with the same ID.
+        // The retry flag is safe only for an already-persisted local outbox entry.
+        if (!(ingress == null && retryPreviouslyAcceptedLocalPacket) &&
+            !replayStore.markIfNew(packet)
+        ) return null
 
         return MeshRoutingDecision(
             packetForLocalDelivery = packet,
