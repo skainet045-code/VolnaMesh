@@ -36,8 +36,9 @@ class BleIdentityFragmentCodecTest {
     }
 
     @Test
-    fun conflictingDuplicateIsRejected() {
-        val frames = BleIdentityFragmentCodec.fragment(ByteArray(80) { it.toByte() }, 23, 4)
+    fun conflictingDuplicateIsRejectedAndTransferCanRestart() {
+        val message = ByteArray(80) { it.toByte() }
+        val frames = BleIdentityFragmentCodec.fragment(message, 23, 4)
         val reassembler = BleIdentityFragmentReassembler()
         assertNull(reassembler.accept(frames.first()))
         val conflicting = frames.first().copyOf().also {
@@ -46,11 +47,15 @@ class BleIdentityFragmentCodecTest {
         assertThrows(IllegalArgumentException::class.java) {
             reassembler.accept(conflicting)
         }
+        var recovered: ByteArray? = null
+        frames.forEach { recovered = reassembler.accept(it) ?: recovered }
+        assertArrayEquals(message, recovered)
     }
 
     @Test
-    fun metadataChangeWithinTransferIsRejected() {
-        val frames = BleIdentityFragmentCodec.fragment(ByteArray(80) { it.toByte() }, 23, 5)
+    fun metadataChangeIsRejectedAndTransferCanRestart() {
+        val message = ByteArray(80) { it.toByte() }
+        val frames = BleIdentityFragmentCodec.fragment(message, 23, 5)
         val reassembler = BleIdentityFragmentReassembler()
         assertNull(reassembler.accept(frames.first()))
         val changedMetadata = frames[1].copyOf().also {
@@ -59,12 +64,15 @@ class BleIdentityFragmentCodecTest {
         assertThrows(IllegalArgumentException::class.java) {
             reassembler.accept(changedMetadata)
         }
+        var recovered: ByteArray? = null
+        frames.forEach { recovered = reassembler.accept(it) ?: recovered }
+        assertArrayEquals(message, recovered)
     }
 
     @Test
     fun corruptedPayloadFailsCrc() {
-        val frames = BleIdentityFragmentCodec.fragment(ByteArray(90) { it.toByte() }, 23, 2)
-            .map { it.copyOf() }
+        val message = ByteArray(90) { it.toByte() }
+        val frames = BleIdentityFragmentCodec.fragment(message, 23, 2).map { it.copyOf() }
         frames.last()[frames.last().lastIndex] = (frames.last().last() + 1).toByte()
         val reassembler = BleIdentityFragmentReassembler()
         assertThrows(IllegalArgumentException::class.java) {
@@ -73,10 +81,9 @@ class BleIdentityFragmentCodecTest {
 
         // A failed completed assembly must not poison this transfer ID.
         var recovered: ByteArray? = null
-        BleIdentityFragmentCodec.fragment(
-            ByteArray(90) { it.toByte() }, 23, 2
-        ).forEach { recovered = reassembler.accept(it) ?: recovered }
-        assertArrayEquals(ByteArray(90) { it.toByte() }, recovered)
+        BleIdentityFragmentCodec.fragment(message, 23, 2)
+            .forEach { recovered = reassembler.accept(it) ?: recovered }
+        assertArrayEquals(message, recovered)
     }
 
     @Test
