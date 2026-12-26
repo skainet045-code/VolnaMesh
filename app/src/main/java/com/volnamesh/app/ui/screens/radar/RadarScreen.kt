@@ -2,6 +2,8 @@ package com.volnamesh.app.ui.screens.radar
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
+import android.provider.Settings
 import android.location.Location
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +31,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -48,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.data.transport.ble.BleDiscoveredPeer
+import com.volnamesh.app.data.transport.wifi.WifiDirectPeer
 import com.volnamesh.app.service.MeshForegroundService
 import com.volnamesh.app.ui.components.CompassDial
 import com.volnamesh.app.ui.components.RadarSignalDot
@@ -131,6 +136,22 @@ fun RadarScreen(
                     color = VolnaColors.CyberCyan
                 )
             }
+        }
+        item {
+            RadioStatusCard(
+                bluetoothEnabled = radar.bluetoothEnabled,
+                bleActive = radar.bleTransportStatus != com.volnamesh.app.domain.transport.TransportStatus.STOPPED && radar.bleTransportStatus != com.volnamesh.app.domain.transport.TransportStatus.FAILED,
+                longRange = radar.bleLongRange,
+                wifiEnabled = radar.wifiP2pEnabled,
+                wifiGroupFormed = radar.wifiGroupFormed,
+                wifiConnected = radar.wifiTransportStatus == com.volnamesh.app.domain.transport.TransportStatus.CONNECTED,
+                wifiPeerCount = radar.wifiPeers.size,
+                onEnableBluetooth = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                onDiscoverWifi = {
+                    ContextCompat.startForegroundService(context, MeshForegroundService.createStartIntent(context))
+                    radarViewModel.discoverWifiPeers()
+                }
+            )
         }
         item {
             TacticalPanel {
@@ -295,30 +316,19 @@ fun RadarScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val discoveredCount = radar.nearbyPeers.size + radar.wifiPeers.size
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("НАЙДЕНО УЗЛОВ", style = MaterialTheme.typography.labelMedium)
                         Spacer(Modifier.weight(1f))
-                        Text(
-                            radar.nearbyPeers.size.toString().padStart(2, '0'),
-                            color = VolnaColors.RadarEmerald,
-                            style = MaterialTheme.typography.headlineMedium
-                        )
+                        Text(discoveredCount.toString().padStart(2, '0'), color = VolnaColors.RadarEmerald, style = MaterialTheme.typography.headlineMedium)
                     }
-                    if (radar.nearbyPeers.isEmpty()) {
-                        Text(
-                            text = "Пока нет обнаруженных узлов. Проверь Bluetooth и разрешение «Устройства поблизости».",
-                            color = VolnaColors.TextSecondary,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+                    if (discoveredCount == 0) {
+                        Text("Пока рядом не обнаружено устройств. Убедитесь, что на обоих телефонах включены Bluetooth и Wi-Fi.", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
                     }
-                    Text(
-                        text = "Здесь отображаются пользователи ВолнаMesh поблизости (по Bluetooth и Wi-Fi). Нажмите на узел, чтобы написать лично",
-                        color = VolnaColors.TextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    radar.nearbyPeers.take(12).forEach { peer ->
-                        PeerRow(peer)
-                    }
+                    radar.nearbyPeers.forEach { peer -> PeerRow(peer) }
+                    radar.wifiPeers.forEach { peer -> WifiPeerRow(peer) { radarViewModel.connectWifiPeer(peer.address) } }
+                    radar.wifiActionMessage?.let { Text(it, color = VolnaColors.CyberCyan, style = MaterialTheme.typography.bodySmall) }
+                    if (discoveredCount == 0) OfflineConnectionHelp()
                 }
             }
         }
@@ -466,6 +476,65 @@ private fun ScaleMark(label: String, tint: androidx.compose.ui.graphics.Color) {
 }
 
 @Composable
+private fun RadioStatusCard(
+    bluetoothEnabled: Boolean, bleActive: Boolean, longRange: Boolean,
+    wifiEnabled: Boolean, wifiGroupFormed: Boolean, wifiConnected: Boolean, wifiPeerCount: Int,
+    onEnableBluetooth: () -> Unit, onDiscoverWifi: () -> Unit
+) {
+    TacticalPanel {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("СОСТОЯНИЕ РАДИОМОДУЛЕЙ", style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Bluetooth LE • Маяк и Mesh", style = MaterialTheme.typography.titleSmall)
+                    Text(when { !bluetoothEnabled -> "Выключен Bluetooth"; bleActive -> "Активен • Поиск узлов"; else -> "Bluetooth включён • Mesh ожидает запуска" }, color = if (bluetoothEnabled && bleActive) VolnaColors.RadarEmerald else VolnaColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    Text(if (longRange) "Режим: Long Range" else "Режим: Стандарт", color = VolnaColors.CyberCyan, style = MaterialTheme.typography.labelSmall)
+                }
+                if (!bluetoothEnabled) OutlinedButton(onClick = onEnableBluetooth) { Text("Включить") } else Text("BLE", color = VolnaColors.RadarEmerald, style = MaterialTheme.typography.labelLarge)
+            }
+            HorizontalDivider(color = VolnaColors.TextSecondary.copy(alpha = 0.25f))
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("Wi-Fi Direct • Голос и Фото P2P", style = MaterialTheme.typography.titleSmall)
+                Text(when { !wifiEnabled -> "Выключен Wi-Fi"; wifiConnected -> "Подключено: ${wifiPeerCount.coerceAtLeast(1)} устр."; wifiGroupFormed -> "Группа создана"; else -> "Поиск пиров..." }, color = if (wifiConnected || wifiGroupFormed) VolnaColors.RadarEmerald else VolnaColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(onClick = onDiscoverWifi, modifier = Modifier.fillMaxWidth()) { Text("Найти по Wi-Fi Direct") }
+        }
+    }
+}
+
+@Composable
+private fun WifiPeerRow(peer: WifiDirectPeer, onConnect: () -> Unit) {
+    TacticalPanel {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(peer.name.ifBlank { "Устройство Wi-Fi Direct" }, style = MaterialTheme.typography.titleSmall, color = VolnaColors.TextPrimary)
+                Text("Wi-Fi P2P • Прямой контакт", style = MaterialTheme.typography.labelSmall, color = VolnaColors.CyberCyan)
+                Text("RSSI и точная дистанция Android не предоставляет • 1 переход", style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary)
+            }
+            Button(onClick = onConnect, enabled = peer.status != android.net.wifi.p2p.WifiP2pDevice.CONNECTED) { Text(if (peer.status == android.net.wifi.p2p.WifiP2pDevice.CONNECTED) "Связано" else "Соединить") }
+        }
+    }
+}
+
+@Composable
+private fun OfflineConnectionHelp() {
+    var expanded by remember { mutableStateOf(false) }
+    TacticalPanel {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Как связаться без интернета  ▴" else "Как связаться без интернета  ▾") }
+            if (expanded) {
+                Text(
+                    """1. Включите Bluetooth и Wi-Fi на обоих телефонах (подключаться к роутеру не нужно).
+2. Выберите один номер канала (например, 01) или введите одинаковый пароль закрытого канала.
+3. Телефоны найдут друг друга автоматически по Bluetooth или нажмите «Найти по Wi-Fi Direct» для прямой связи. Дальность зависит от устройств, помех и условий; 200 м не гарантируются.""",
+                    style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun PeerRow(peer: BleDiscoveredPeer) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
@@ -478,13 +547,13 @@ private fun PeerRow(peer: BleDiscoveredPeer) {
                 style = MaterialTheme.typography.labelMedium
             )
             Text(
-                text = if (peer.sosBeaconActive) "BLE • SOS МАЯК • НЕ ПОДТВЕРЖДЁН" else "BLE • СИГНАЛ • ID НЕ ПРОВЕРЕН",
+                text = if (peer.sosBeaconActive) "BLE • SOS МАЯК • НЕ ПОДТВЕРЖДЁН" else "BLE • Mesh • Прямой контакт",
                 color = if (peer.sosBeaconActive) VolnaColors.AlertCrimson else VolnaColors.TextSecondary,
                 style = MaterialTheme.typography.labelSmall
             )
         }
         Text(
-            text = "${peer.rssiDbm} dBm",
+            text = "${peer.rssiDbm} dBm • дистанция не определяется",
             color = if (peer.rssiDbm >= -65) VolnaColors.RadarEmerald else VolnaColors.CyberCyan,
             style = MaterialTheme.typography.labelMedium
         )
