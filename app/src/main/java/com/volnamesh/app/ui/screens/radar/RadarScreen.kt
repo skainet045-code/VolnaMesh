@@ -80,6 +80,9 @@ fun RadarScreen(
         radarViewModel.startSensors()
         onDispose { radarViewModel.stopSensors() }
     }
+    LaunchedEffect(radio.channelId) {
+        radarViewModel.setGroupChannel(radio.channelId)
+    }
     LaunchedEffect(radar.incomingSos?.senderNodeId) {
         if (radar.incomingSos != null) radarViewModel.refreshLocation()
     }
@@ -430,10 +433,14 @@ private fun GroupMapView(
             setTileSource(TileSourceFactory.MAPNIK)
             setMultiTouchControls(true)
             controller.setZoom(13.0)
+            onResume()
         }
     }
     DisposableEffect(mapView) {
-        onDispose { mapView.onDetach() }
+        onDispose {
+            mapView.onPause()
+            mapView.onDetach()
+        }
     }
     AndroidView(
         factory = { mapView },
@@ -452,8 +459,21 @@ private fun GroupMapView(
                 map.overlays.add(
                     Marker(map).apply {
                         position = GeoPoint(member.latitude, member.longitude)
-                        title = "${member.senderNodeId} • ${member.speedKmh.toInt()} км/ч • ${member.batteryPercent}%"
-                        snippet = "Обновлено ${secondsAgo(member.timestampEpochMillis)} сек. назад"
+                        val distance = localLocation?.let { own ->
+                            val result = FloatArray(1)
+                            Location.distanceBetween(
+                                own.latitude, own.longitude,
+                                member.latitude, member.longitude,
+                                result
+                            )
+                            result[0]
+                        }
+                        val distanceLabel = distance?.let {
+                            if (it >= 1_000f) String.format(java.util.Locale.getDefault(), "%.1f км", it / 1_000f)
+                            else "${it.toInt()} м"
+                        } ?: "дистанция неизвестна"
+                        title = "${member.senderNodeId} • ${distanceLabel}"
+                        snippet = "${member.speedKmh.toInt()} км/ч • ${member.batteryPercent}% • ${secondsAgo(member.timestampEpochMillis)} сек. назад"
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
                     }
                 )
