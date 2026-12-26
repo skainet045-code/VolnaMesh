@@ -180,7 +180,7 @@ fun RadarScreen(
                             style = MaterialTheme.typography.labelSmall
                         )
                         Text(
-                            text = "AES-GCM проверяет целостность по ключу канала, но не подтверждает уникальную личность отправителя. Участник с ключом канала может сформировать SOS-пакет.",
+                            text = "SOS-пакет проверяется AES-GCM и подписью ключа устройства. BLE-маяк остаётся неподтверждённым радиосигналом и сам по себе не доказывает наличие тревоги.",
                             color = VolnaColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -214,7 +214,7 @@ fun RadarScreen(
                 ) {
                     Text("ТРЕВОЖНЫЙ МАЯК", style = MaterialTheme.typography.labelMedium)
                     Text(
-                        text = "SOS координаты передаются зашифрованными AES-GCM. Для конфиденциальности нужен разблокированный закрытый канал (02–99). В открытом канале ключ известен всем.",
+                        text = "SOS координаты подписываются ключом устройства и шифруются AES-GCM. Для конфиденциальности нужен разблокированный закрытый канал (02–99). BLE-маяк не подписан и не считается подтверждением SOS.",
                         color = VolnaColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
