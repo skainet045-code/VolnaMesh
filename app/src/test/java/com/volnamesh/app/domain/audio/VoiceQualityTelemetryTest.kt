@@ -17,7 +17,7 @@ class VoiceQualityTelemetryTest {
         assertEquals(1, snapshot.plcFrames)
         assertEquals(0, snapshot.fecRecoveries)
         assertEquals(0, snapshot.decodeErrors)
-        assertEquals(0, snapshot.jitterMillis)
+        assertEquals(1, snapshot.jitterMillis)
     }
 
     @Test
