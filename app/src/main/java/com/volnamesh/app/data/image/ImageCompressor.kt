@@ -58,7 +58,7 @@ class ImageCompressor(
         if (bitmap !== decoded) decoded.recycle()
         try {
             var best: ByteArray? = null
-            repeat(MAX_SCALE_ATTEMPTS) {
+            for (attempt in 0 until MAX_SCALE_ATTEMPTS) {
                 for (quality in QUALITY_STEPS) {
                     val bytes = encode(bitmap, quality)
                     if (bytes.size <= TARGET_BYTES && (best == null || bytes.size > best!!.size)) {
