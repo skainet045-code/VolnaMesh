@@ -146,8 +146,13 @@ class RoomVoiceNotePacketStoreTest {
         override fun observeIncomingPackets(): Flow<List<IncomingPacketEntity>> = emptyFlow()
         override suspend fun getPendingIncomingPackets(limit: Int): List<IncomingPacketEntity> =
             incomingRows.values.take(limit)
-        override suspend fun deleteIncomingPacket(packetId: String): Int =
-            if (incomingRows.remove(packetId) != null) 1 else 0
+        override suspend fun markIncomingPacketProcessed(packetId: String): Int {
+            val row = incomingRows[packetId] ?: return 0
+            if (row.processed) return 0
+            incomingRows[packetId] = row.copy(processed = true)
+            return 1
+        }
+        override suspend fun deleteOldIncomingPackets(olderThan: Long): Int = 0
 
         override suspend fun getPendingVoiceNotePackets(limit: Int): List<ChatMessageEntity> =
             rows.filter { it.routeLabel == "voice-note-pending" }
