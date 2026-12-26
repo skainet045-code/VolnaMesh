@@ -39,3 +39,11 @@ The sender adjusts profiles using local transport-send duration and capture-queu
 The receiver reorders packets per sender/session. For one missing Opus frame it attempts in-band FEC from the following packet before normal decoding; for short multi-frame gaps it uses Opus PLC, and for longer gaps it resets decoder state. ADPCM/VMV2 compatibility remains unchanged.
 
 FEC and adaptive bitrate are implemented in the opt-in Opus path only. Since production-wide capability negotiation is still not wired, ordinary app sessions continue to use ADPCM. CI and real-device validation are still pending; these changes are not a claim of tested HD quality.
+
+## Encrypted control protocol foundation
+
+Added `VoiceControlMessageCodec` for versioned capability requests, capability acknowledgements and quality reports. The payload binds the message to a channel, random voice session ID, issue time and a maximum 60-second lifetime. Quality reports carry bounded loss, jitter and round-trip metrics. The authenticated sender identity and channel are supplied by the enclosing AES-GCM MeshPacket; the payload itself is intended for `MeshPayloadType.CONTROL`.
+
+Added `VoiceNegotiationLedger` with strict all-intended-peer acknowledgement checks. It rejects acknowledgements from unknown peers, wrong channels/sessions and expired negotiations. Incomplete or empty recipient rosters always select ADPCM.
+
+This is protocol and domain logic only at this stage. The ChatViewModel/transport CONTROL request-response flow, discovery of a complete intended-recipient roster, quality-report feedback loop and injection into the PTT recorder are not yet wired. Consequently production Opus remains disabled by default.
