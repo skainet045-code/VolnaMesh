@@ -154,12 +154,16 @@ object BleIdentityHandshakeV2 {
     }
 
     fun verifyHello(hello: BleIdentityHello): Boolean = try {
-        if (NodeIdentityFingerprint.fullNodeIdForPublicKey(hello.encodedPublicKey) !=
-            hello.fullNodeId
-        ) return false
-        val publicKey = KeyFactory.getInstance("EC")
-            .generatePublic(X509EncodedKeySpec(hello.encodedPublicKey))
-        publicKey is ECPublicKey && isP256(publicKey.params)
+        val fingerprintMatches =
+            NodeIdentityFingerprint.fullNodeIdForPublicKey(hello.encodedPublicKey) ==
+                hello.fullNodeId
+        if (!fingerprintMatches) {
+            false
+        } else {
+            val publicKey = KeyFactory.getInstance("EC")
+                .generatePublic(X509EncodedKeySpec(hello.encodedPublicKey))
+            publicKey is ECPublicKey && isP256(publicKey.params)
+        }
     } catch (_: Exception) {
         false
     }
@@ -172,16 +176,20 @@ object BleIdentityHandshakeV2 {
         responder: BleIdentityHello,
         signerPublicKey: ByteArray
     ): Boolean = try {
-        if (proof.role != expectedRole) return false
         val signerHello = if (expectedRole == BleHandshakeRole.INITIATOR) initiator else responder
-        if (!MessageDigest.isEqual(signerHello.encodedPublicKey, signerPublicKey)) return false
-        if (!verifyHello(signerHello)) return false
-        val publicKey = KeyFactory.getInstance("EC")
-            .generatePublic(X509EncodedKeySpec(signerPublicKey))
-        val verifier = Signature.getInstance("SHA256withECDSA")
-        verifier.initVerify(publicKey)
-        verifier.update(signingBytes(serviceUuid, initiator, responder, expectedRole))
-        verifier.verify(proof.signature)
+        val proofFieldsValid = proof.role == expectedRole &&
+            MessageDigest.isEqual(signerHello.encodedPublicKey, signerPublicKey) &&
+            verifyHello(signerHello)
+        if (!proofFieldsValid) {
+            false
+        } else {
+            val publicKey = KeyFactory.getInstance("EC")
+                .generatePublic(X509EncodedKeySpec(signerPublicKey))
+            val verifier = Signature.getInstance("SHA256withECDSA")
+            verifier.initVerify(publicKey)
+            verifier.update(signingBytes(serviceUuid, initiator, responder, expectedRole))
+            verifier.verify(proof.signature)
+        }
     } catch (_: Exception) {
         false
     }
