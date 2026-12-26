@@ -6,9 +6,8 @@ import org.junit.Test
 
 class MeshPacketTtlTest {
     @Test
-    fun ttlOneCanBeForwardedExactlyOnceAsTtlZero() {
-        val forwarded = packet(ttl = 1).forwarded()
-        assertEquals(0, forwarded?.ttl)
+    fun ttlOneIsTerminalAndNotForwarded() {
+        assertNull(packet(ttl = 1).forwarded())
     }
 
     @Test
@@ -19,6 +18,7 @@ class MeshPacketTtlTest {
     @Test
     fun forwardingDecrementsHigherTtlByOne() {
         assertEquals(4, packet(ttl = 5).forwarded()?.ttl)
+        assertEquals(1, packet(ttl = 2).forwarded()?.ttl)
     }
 
     private fun packet(ttl: Int) = MeshPacket(
