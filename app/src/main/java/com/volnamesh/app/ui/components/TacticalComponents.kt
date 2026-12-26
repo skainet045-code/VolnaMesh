@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,11 +67,19 @@ fun TacticalPanel(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    val shape = RoundedCornerShape(18.dp)
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(8.dp, shape, ambientColor = VolnaColors.Brass.copy(alpha = 0.08f)),
+        shape = shape,
         color = VolnaColors.SurfaceCard,
-        border = androidx.compose.foundation.BorderStroke(1.dp, VolnaColors.BorderSubtle),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(VolnaColors.BrassMuted.copy(alpha = 0.65f), VolnaColors.BorderSubtle, VolnaColors.BorderSubtle.copy(alpha = 0.55f))
+            )
+        ),
         content = content
     )
 }
@@ -169,7 +178,7 @@ fun WaveformCanvas(
             val barHeight = baseHeight + maxHeight * shape * audioEnvelope
             val x = step * index + step / 2f
             drawLine(
-                color = if (active) VolnaColors.SignalOrange else VolnaColors.CyberCyan.copy(alpha = 0.55f),
+                color = if (active) VolnaColors.Brass else VolnaColors.CyberCyan.copy(alpha = 0.55f),
                 start = Offset(x, centerY - barHeight),
                 end = Offset(x, centerY + barHeight),
                 strokeWidth = (step * 0.38f).coerceAtLeast(2.dp.toPx()),
