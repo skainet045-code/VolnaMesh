@@ -118,6 +118,7 @@ class BleMeshTransport(
     private val connectionAttempts = BleConnectionAttemptRegistry()
     private val serverPeers = ConcurrentHashMap.newKeySet<String>()
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
+    private val sosBeaconLastSeen = ConcurrentHashMap<String, Long>()
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var peerExpiryJob: Job? = null
     private var scanRecoveryJob: Job? = null
@@ -222,6 +223,8 @@ class BleMeshTransport(
         }
         serverPeers.clear()
         discoveredAddresses.clear()
+        sosBeaconLastSeen.clear()
+        mutableSosBeaconAddresses.value = emptySet()
         mutablePeerCount.value = 0
         mutableNearbyPeers.value = emptyList()
         mutableState.value = TransportStatus.STOPPED
@@ -603,8 +606,13 @@ class BleMeshTransport(
             if (serviceData != null && serviceData.isNotEmpty() &&
                 (serviceData[0].toInt() and SOS_FLAG) != 0
             ) {
+                sosBeaconLastSeen[device.address] = System.currentTimeMillis()
                 mutableSosBeaconAddresses.value =
                     mutableSosBeaconAddresses.value + device.address
+            } else {
+                sosBeaconLastSeen.remove(device.address)
+                mutableSosBeaconAddresses.value =
+                    mutableSosBeaconAddresses.value - device.address
             }
             if (discoveredAddresses.size > MAX_DISCOVERED_ADDRESSES) {
                 discoveredAddresses.clear()
@@ -646,6 +654,17 @@ class BleMeshTransport(
         ).take(MAX_VISIBLE_PEERS)
         if (fresh.size != current.size) {
             mutableNearbyPeers.value = fresh
+        }
+        val freshSosAddresses = sosBeaconLastSeen.entries
+            .asSequence()
+            .filter { (_, lastSeen) ->
+                nowEpochMillis >= lastSeen && nowEpochMillis - lastSeen <= PEER_STALE_AFTER_MS
+            }
+            .map { (address, _) -> address }
+            .toSet()
+        sosBeaconLastSeen.keys.retainAll(freshSosAddresses)
+        if (mutableSosBeaconAddresses.value != freshSosAddresses) {
+            mutableSosBeaconAddresses.value = freshSosAddresses
         }
     }
 
