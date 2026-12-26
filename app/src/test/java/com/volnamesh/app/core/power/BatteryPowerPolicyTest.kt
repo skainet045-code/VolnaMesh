@@ -9,14 +9,14 @@ class BatteryPowerPolicyTest {
     fun bridgeIsAllowedAboveLowBatteryThreshold() {
         assertTrue(BatteryPowerPolicy.isBridgeAllowed(
             userEnabled = true,
-            batteryPercent = 16,
+            batteryPercent = 21,
             systemLow = false
         ))
     }
 
     @Test
-    fun bridgeIsDisabledAtOrBelowFifteenPercent() {
-        assertFalse(BatteryPowerPolicy.isBridgeAllowed(true, 15, false))
+    fun bridgeIsDisabledAtOrBelowTwentyPercent() {
+        assertFalse(BatteryPowerPolicy.isBridgeAllowed(true, 20, false))
         assertFalse(BatteryPowerPolicy.isBridgeAllowed(true, 4, false))
     }
 
