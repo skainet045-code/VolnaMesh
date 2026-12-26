@@ -32,7 +32,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
-import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 
 enum class ChatTab { CHANNEL, PRIVATE }
@@ -163,7 +162,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun updateDraft(value: String) {
-        mutableState.value = mutableState.value.copy(draft = value.take(MAX_MESSAGE_CHARS))
+        mutableState.value = mutableState.value.copy(draft = value.take(ChatTextCodec.MAX_MESSAGE_CHARS))
     }
 
     fun startVoiceNote() {
@@ -265,7 +264,7 @@ class ChatViewModel @Inject constructor(
                     val key = channelKeys.keyFor(state.channelId)
                         ?: error("Канал закрыт: сначала введи пароль")
                     val packet = encryption.seal(
-                        plaintext = message.toByteArray(StandardCharsets.UTF_8),
+                        plaintext = ChatTextCodec.encode(message),
                         key = key,
                         senderId = localNodeId,
                         recipientId = recipient,
@@ -350,8 +349,7 @@ class ChatViewModel @Inject constructor(
         try {
             val key = channelKeys.keyFor(packet.channelId) ?: return
             val clear = encryption.open(packet, key)
-            val text = String(clear, StandardCharsets.UTF_8)
-            if (text.isBlank() || text.length > MAX_MESSAGE_CHARS) return
+            ChatTextCodec.decode(clear)
             dao.insert(packet.toEntity())
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -472,7 +470,7 @@ class ChatViewModel @Inject constructor(
         ChatMessageUi(
             packetId = row.packetId,
             senderId = row.senderId,
-            text = String(clear, StandardCharsets.UTF_8),
+            text = ChatTextCodec.decode(clear),
             timestampEpochMillis = row.timestampEpochMillis,
             outgoing = row.senderId == localNodeId,
             routeLabel = row.routeLabel
@@ -485,7 +483,6 @@ class ChatViewModel @Inject constructor(
         listOf(first, second).sorted().joinToString(":")
 
     companion object {
-        private const val MAX_MESSAGE_CHARS = 4_000
         private const val NODE_ID_LENGTH = 16
         private const val MAGIC_BYTES = 4
         private const val VOICE_NOTE_SIGNAL_MAGIC = 0x564d4e31 // VMN1
