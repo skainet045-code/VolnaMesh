@@ -126,6 +126,13 @@ fun ChatScreen(
             }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (state.incomingVoiceNoteErrors > 0) {
+            Text(
+                "ОШИБКИ ПРИЁМА ГОЛОСОВЫХ ПАКЕТОВ: ${state.incomingVoiceNoteErrors}",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
         if (state.droppedAudioFrames > 0) {
             Text(
                 "ПРЕДУПРЕЖДЕНИЕ: потеряно аудиокадров — ${state.droppedAudioFrames}",
