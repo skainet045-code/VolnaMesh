@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
@@ -91,7 +94,7 @@ fun ProfileScreen(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("ПРОФИЛЬ И ЭФИР", style = MaterialTheme.typography.headlineSmall)
+        ProfileSectionTitle("ПРОФИЛЬ И ЭФИР")
         OutlinedTextField(
             value = state.callSign,
             onValueChange = viewModel::updateCallSign,
@@ -130,7 +133,7 @@ fun ProfileScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text("УПРАВЛЕНИЕ РАЦИЕЙ", style = MaterialTheme.typography.titleMedium)
+        ProfileSectionTitle("УПРАВЛЕНИЕ РАЦИЕЙ")
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -156,7 +159,7 @@ fun ProfileScreen(
             Text("ВЫХОД ЗВУКА • $audioRouteLabel")
         }
 
-        Text("ДАЛЬНОБОЙ", style = MaterialTheme.typography.titleMedium)
+        ProfileSectionTitle("ДАЛЬНОБОЙ")
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -180,7 +183,7 @@ fun ProfileScreen(
             )
         }
 
-        Text("ЭНЕРГОПОТРЕБЛЕНИЕ", style = MaterialTheme.typography.titleMedium)
+        ProfileSectionTitle("ЭНЕРГОПОТРЕБЛЕНИЕ")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PowerProfileChoice("Турбо", PowerProfile.TURBO, selectedPowerProfile, Modifier.weight(1f), onPowerProfileChange)
             PowerProfileChoice("Баланс", PowerProfile.BALANCED, selectedPowerProfile, Modifier.weight(1f), onPowerProfileChange)
@@ -197,7 +200,7 @@ fun ProfileScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Text("ОФЛАЙН-ПЕРЕВОДЧИК ЭФИРА", style = MaterialTheme.typography.titleMedium)
+        ProfileSectionTitle("ОФЛАЙН-ПЕРЕВОДЧИК ЭФИРА")
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -258,7 +261,7 @@ fun ProfileScreen(
             }
         }
 
-        Text("АВАРИЙНЫЙ МАЯК БАТАРЕИ", style = MaterialTheme.typography.titleMedium)
+        ProfileSectionTitle("АВАРИЙНЫЙ МАЯК БАТАРЕИ")
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
@@ -298,7 +301,7 @@ fun ProfileScreen(
             )
         }
 
-        Text("ЗАЩИТА ОТ ОСТАНОВКИ В ФОНЕ", style = MaterialTheme.typography.titleMedium)
+        ProfileSectionTitle("ЗАЩИТА ОТ ОСТАНОВКИ В ФОНЕ")
         if (state.batteryOptimizationIgnored) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -350,5 +353,32 @@ private fun PowerProfileChoice(
         )
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun ProfileSectionTitle(title: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        androidx.compose.foundation.layout.Box(
+            Modifier
+                .width(3.dp)
+                .height(18.dp)
+                .background(com.volnamesh.app.ui.theme.VolnaColors.Brass, RoundedCornerShape(2.dp))
+        )
+        Text(
+            title,
+            color = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+            style = MaterialTheme.typography.titleMedium
+        )
+        androidx.compose.foundation.layout.Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(com.volnamesh.app.ui.theme.VolnaColors.BorderSubtle)
+        )
     }
 }
