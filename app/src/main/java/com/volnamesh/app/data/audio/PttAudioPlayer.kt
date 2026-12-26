@@ -125,7 +125,7 @@ class PttAudioPlayer(
                 )
                 if (accepted) {
                     val now = SystemClock.elapsedRealtime()
-                    if (queueWasEmpty) firstFrameAt.putIfAbsent(packet.senderId, now)
+                    if (queueWasEmpty) firstFrameAt[packet.senderId] = now
                     lastFrameAt[packet.senderId] = now
                 }
             }
