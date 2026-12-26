@@ -237,6 +237,8 @@ class BleMeshTransport(
         recoveryToCancel?.cancelAndJoin()
         stopRadioResources()
         connectedGattPeers.values.toList().forEach { peer ->
+            peer.handshakeTimeoutJob?.cancel()
+            peer.handshakeTimeoutJob = null
             runCatching { peer.gatt.disconnect() }
             runCatching { peer.gatt.close() }
         }
@@ -1158,6 +1160,11 @@ class BleMeshTransport(
         ) {
             if (!running) {
                 serverPeers.remove(device.address)
+                serverIdentityHellos.remove(device.address)
+                serverHandshakeSessions.remove(device.address)
+                serverHandshakeProofs.remove(device.address)
+                serverAuthenticatedPeers.remove(device.address)
+                serverHandshakeStartedAt.remove(device.address)
                 reassembler.removePeer(device.address)
                 updatePeerCount()
                 return
