@@ -1,5 +1,9 @@
 package com.volnamesh.app.ui.screens.chat
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.crypto.ChannelKeyProvider
@@ -7,6 +11,7 @@ import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.audio.PttAudioRecorder
+import com.volnamesh.app.service.MeshForegroundService
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.chat.ChatMessageEntity
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
@@ -26,6 +31,7 @@ import com.volnamesh.app.core.power.PowerProfile
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.domain.transport.MeshTransportId
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -81,7 +87,7 @@ data class ChatUiState(
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
-    private val dao: ChatMessageDao,
+    @ApplicationContext private val context: Context,\n    private val dao: ChatMessageDao,
     identity: NodeIdentityStore,
     private val channelKeys: ChannelKeyProvider,
     private val encryption: MeshPacketEncryption,
@@ -128,6 +134,11 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             audioPlayer.qualityReports.collect { report ->
                 sendVoiceQualityReport(report)
+            }
+        }
+        viewModelScope.launch {
+            recorder.sentVoiceNotePackets.collect { sent ->
+                dao.insert(sent.packet.toVoiceNoteEntity(sent.sessionId))
             }
         }
         viewModelScope.launch {
@@ -186,39 +197,54 @@ class ChatViewModel @Inject constructor(
         mutableState.value = mutableState.value.copy(draft = value.take(ChatTextCodec.MAX_MESSAGE_CHARS))
     }
 
-    fun startVoiceNote() {
+    suspend fun startVoiceNote(): Boolean {
         if (transport.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
             mutableState.value = mutableState.value.copy(
                 error = "Режим «Выживание»: исходящая передача отключена. Приём сообщений и SOS доступны."
             )
-            return
+            return false
         }
-        val channelId = mutableState.value.channelId
-        viewModelScope.launch {
-            try {
-                val started = recorder.startVoiceNote(channelId)
-                if (started) mutableState.value = mutableState.value.copy(recordingVoiceNote = true, error = null)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                mutableState.value = mutableState.value.copy(error = error.message ?: "Не удалось начать запись")
-            }
+        return try {
+            ensureMeshServiceReady(includeMicrophone = true)
+            val started = recorder.startVoiceNote(mutableState.value.channelId)
+            mutableState.value = mutableState.value.copy(
+                recordingVoiceNote = started,
+                error = if (started) null else "Запись уже активна или микрофон недоступен"
+            )
+            started
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            mutableState.value = mutableState.value.copy(
+                recordingVoiceNote = false,
+                error = error.message ?: "Не удалось начать запись"
+            )
+            false
         }
     }
 
-    fun stopVoiceNote() {
-        viewModelScope.launch {
-            try {
-                recorder.stop()
-                mutableState.value = mutableState.value.copy(recordingVoiceNote = false)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                mutableState.value = mutableState.value.copy(
-                    recordingVoiceNote = false,
-                    error = error.message ?: "Не удалось завершить голосовое сообщение"
-                )
-            }
+    suspend fun stopVoiceNote() {
+        try {
+            recorder.stop()
+            mutableState.value = mutableState.value.copy(recordingVoiceNote = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            mutableState.value = mutableState.value.copy(
+                recordingVoiceNote = false,
+                error = error.message ?: "Не удалось завершить голосовое сообщение"
+            )
+        }
+    }
+
+    private suspend fun ensureMeshServiceReady(includeMicrophone: Boolean) {
+        if (MeshForegroundService.isRunning && transport.awaitStarted(100L)) return
+        ContextCompat.startForegroundService(
+            context,
+            MeshForegroundService.createStartIntent(context, includeMicrophone)
+        )
+        check(transport.awaitStarted()) {
+            "Не удалось запустить Mesh-транспорт. Проверьте разрешения и повторите попытку."
         }
     }
 
@@ -464,6 +490,7 @@ class ChatViewModel @Inject constructor(
                         channelId = state.channelId,
                         payloadType = MeshPayloadType.TEXT
                     )
+                    ensureMeshServiceReady(includeMicrophone = false)
                     val accepted = withContext(Dispatchers.IO) { transport.send(packet) }
                     if (!accepted) error("Пакет не отправлен: нет активного транспорта")
                     dao.insert(packet.toEntity("Отправлено в Mesh"))
