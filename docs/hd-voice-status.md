@@ -20,7 +20,22 @@ Voice notes remain on their existing protocol and are not changed by the HD PTT 
 1. Add request/response semantics for encrypted Mesh CONTROL capability messages.
 2. Track capability acknowledgements with sender identity, channel, session and expiry.
 3. Define a reliable set of intended receivers before selecting Opus for a broadcast.
-4. Add Opus bitrate/FEC/loss adaptation and receiver PLC/jitter-buffer integration.
-5. Validate capture/playback on multiple physical Android devices, including BT headsets and noisy environments.
+4. Complete encrypted CONTROL capability exchange and all-receiver acknowledgement wiring.
+5. Validate adaptive Opus bitrate/FEC and receiver PLC/jitter behavior under controlled packet loss.
+6. Validate capture/playback on multiple physical Android devices, including BT headsets and noisy environments.
 
 CI compilation and device tests are required before describing HD voice as production-ready. Android platform NS, AEC and AGC availability varies by device; none can guarantee a noise-free signal.
+
+## Adaptive bitrate and packet-loss recovery
+
+The opt-in Opus encoder now has three profiles:
+
+- HD: 32 kbit/s with in-band FEC enabled (5% expected-loss tuning).
+- Balanced: 24 kbit/s with stronger FEC tuning.
+- Resilient: 16 kbit/s with stronger FEC tuning.
+
+The sender adjusts profiles using local transport-send duration and capture-queue drops. These are congestion indicators, not a measured end-to-end packet-loss rate or receiver feedback. It upgrades gradually after stable windows and downgrades immediately on congestion.
+
+The receiver reorders packets per sender/session. For one missing Opus frame it attempts in-band FEC from the following packet before normal decoding; for short multi-frame gaps it uses Opus PLC, and for longer gaps it resets decoder state. ADPCM/VMV2 compatibility remains unchanged.
+
+FEC and adaptive bitrate are implemented in the opt-in Opus path only. Since production-wide capability negotiation is still not wired, ordinary app sessions continue to use ADPCM. CI and real-device validation are still pending; these changes are not a claim of tested HD quality.
