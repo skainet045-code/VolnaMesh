@@ -49,7 +49,7 @@ class LocalApkHttpServer(private val context: Context) {
     private fun currentUrl(): String {
         val address = findLocalIpv4Address()
             ?: throw HotspotRequiredException(
-                "HOTSPOT_REQUIRED: включите точку доступа Wi-Fi и подключите к ней второй телефон."
+                "Включите точку доступа Wi-Fi и подключите к ней второй телефон."
             )
         val port = checkNotNull(serverSocket).localPort
         return "http://$address:$port/volnamesh.apk"
