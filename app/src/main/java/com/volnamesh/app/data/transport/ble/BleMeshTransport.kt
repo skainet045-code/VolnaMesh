@@ -31,6 +31,7 @@ import android.os.ParcelUuid
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.core.power.PowerProfile
 import com.volnamesh.app.domain.mesh.BleIdentityHello
 import com.volnamesh.app.domain.mesh.BleIdentityHandshakeSession
 import com.volnamesh.app.domain.mesh.BleHandshakeRole
@@ -109,6 +110,7 @@ class BleMeshTransport(
     private val mutableNearbyPeers = MutableStateFlow<List<BleDiscoveredPeer>>(emptyList())
     val nearbyPeers: StateFlow<List<BleDiscoveredPeer>> = mutableNearbyPeers.asStateFlow()
     val currentRadioMode: BleRadioMode get() = radioMode
+    val configuredRadioMode: BleRadioMode get() = configuredRadioModeValue
 
     private val mutableActualPhy = MutableStateFlow("не согласован")
     val actualPhy: StateFlow<String> = mutableActualPhy
@@ -146,7 +148,13 @@ class BleMeshTransport(
     private var running = false
 
     @Volatile
+    private var configuredRadioModeValue = initialRadioMode
+
+    @Volatile
     private var radioMode = initialRadioMode
+
+    @Volatile
+    private var powerProfile = PowerProfile.BALANCED
 
     @Volatile
     private var scanMode = BleScanMode.BALANCED
@@ -323,11 +331,30 @@ class BleMeshTransport(
         return deliveredToPeer
     }
 
-    /** Switch between long-range Turbo and lower-duty Eco advertisement modes. */
+    /** Set the user's requested radio mode; a power profile may temporarily override it. */
     fun setRadioMode(mode: BleRadioMode) {
         if (running) checkPermissions()
-        if (radioMode == mode) return
-        radioMode = mode
+        if (configuredRadioModeValue == mode) return
+        configuredRadioModeValue = mode
+        applyEffectiveRadioMode()
+    }
+
+    override fun updatePowerProfile(profile: PowerProfile) {
+        if (running) checkPermissions()
+        if (powerProfile == profile) return
+        powerProfile = profile
+        applyEffectiveRadioMode()
+        if (running) restartScanning()
+    }
+
+    private fun applyEffectiveRadioMode() {
+        val effectiveMode = when (powerProfile) {
+            PowerProfile.TURBO -> BleRadioMode.TURBO
+            PowerProfile.SURVIVAL -> BleRadioMode.ECO
+            PowerProfile.BALANCED -> configuredRadioModeValue
+        }
+        if (radioMode == effectiveMode) return
+        radioMode = effectiveMode
         if (!running) return
         stopAdvertising()
         startAdvertising()
@@ -353,7 +380,8 @@ class BleMeshTransport(
             screenInteractive = screenInteractive,
             pttActive = pttActive,
             batteryPercent = batteryPercent,
-            batteryLow = batteryLow
+            batteryLow = batteryLow,
+            powerProfile = powerProfile
         )
         if (nextMode == scanMode) return
         scanMode = nextMode
