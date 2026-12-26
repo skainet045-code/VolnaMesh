@@ -1,5 +1,7 @@
 package com.volnamesh.app.domain.audio
 
+import java.nio.ByteBuffer
+
 /**
  * Decodes authenticated VOICE_NOTE plaintext and assembles one sender/channel session.
  *
@@ -75,11 +77,7 @@ class VoiceNoteReceiver(
         return snapshot
     }
 
-    private fun readMagic(bytes: ByteArray): Int =
-        (bytes[0].toInt() and 0xff shl 24) or
-            (bytes[1].toInt() and 0xff shl 16) or
-            (bytes[2].toInt() and 0xff shl 8) or
-            (bytes[3].toInt() and 0xff)
+    private fun readMagic(bytes: ByteArray): Int = ByteBuffer.wrap(bytes, 0, MAGIC_BYTES).int
 
     companion object {
         private const val MAGIC_BYTES = 4
