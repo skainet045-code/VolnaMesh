@@ -4,6 +4,7 @@ import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -18,6 +19,8 @@ class SignedSosEnvelopeCodecTest {
 
     private fun signedEnvelope(
         keyPair: KeyPair,
+        packetId: UUID = UUID.randomUUID(),
+        channelId: Int = 7,
         payload: ByteArray = SosLocationPayloadCodec.encode(
             SosLocationPayload(
                 latitude = 50.8503,
@@ -31,10 +34,12 @@ class SignedSosEnvelopeCodecTest {
         val nodeId = NodeIdentityFingerprint.nodeIdForPublicKey(publicKey)
         val signer = Signature.getInstance("SHA256withECDSA")
         signer.initSign(keyPair.private)
-        signer.update(SignedSosEnvelopeCodec.signingBytes(nodeId, payload))
+        signer.update(SignedSosEnvelopeCodec.signingBytes(nodeId, packetId, channelId, payload))
         return SignedSosEnvelopeCodec.encode(
             SignedSosEnvelope(
                 senderNodeId = nodeId,
+                packetId = packetId,
+                channelId = channelId,
                 encodedPublicKey = publicKey,
                 encodedLocationPayload = payload,
                 signature = signer.sign()
@@ -42,12 +47,20 @@ class SignedSosEnvelopeCodecTest {
         )
     }
 
+    private fun verify(encoded: ByteArray): SosLocationPayload {
+        val envelope = SignedSosEnvelopeCodec.decode(encoded)
+        return SignedSosEnvelopeCodec.verifyAndDecode(
+            encoded = encoded,
+            expectedSenderNodeId = envelope.senderNodeId,
+            expectedPacketId = envelope.packetId,
+            expectedChannelId = envelope.channelId
+        )
+    }
+
     @Test
     fun validDeviceSignatureAndPublicKeyFingerprintAreAccepted() {
         val encoded = signedEnvelope(keyPair())
-        val envelope = SignedSosEnvelopeCodec.decode(encoded)
-
-        val decoded = SignedSosEnvelopeCodec.verifyAndDecode(encoded, envelope.senderNodeId)
+        val decoded = verify(encoded)
 
         assertEquals(50.8503, decoded.latitude, 0.000001)
         assertEquals(4.3517, decoded.longitude, 0.000001)
@@ -56,18 +69,15 @@ class SignedSosEnvelopeCodecTest {
 
     @Test
     fun changedLocationPayloadInvalidatesSignature() {
-        val original = signedEnvelope(keyPair())
-        val envelope = SignedSosEnvelopeCodec.decode(original)
+        val envelope = SignedSosEnvelopeCodec.decode(signedEnvelope(keyPair()))
         val tamperedPayload = envelope.encodedLocationPayload.copyOf().also {
             it[it.lastIndex] = (it.last().toInt() xor 1).toByte()
         }
-        val tampered = SignedSosEnvelopeCodec.encode(envelope.copy(
-            encodedLocationPayload = tamperedPayload
-        ))
+        val tampered = SignedSosEnvelopeCodec.encode(
+            envelope.copy(encodedLocationPayload = tamperedPayload)
+        )
 
-        assertThrows(IllegalArgumentException::class.java) {
-            SignedSosEnvelopeCodec.verifyAndDecode(tampered, envelope.senderNodeId)
-        }
+        assertThrows(IllegalArgumentException::class.java) { verify(tampered) }
     }
 
     @Test
@@ -81,22 +91,62 @@ class SignedSosEnvelopeCodecTest {
         }
 
         assertThrows(IllegalArgumentException::class.java) {
-            SignedSosEnvelopeCodec.verifyAndDecode(encoded, otherSender)
+            SignedSosEnvelopeCodec.verifyAndDecode(
+                encoded,
+                otherSender,
+                envelope.packetId,
+                envelope.channelId
+            )
         }
     }
 
     @Test
     fun differentPublicKeyCannotClaimExistingNodeId() {
-        val first = signedEnvelope(keyPair())
-        val firstEnvelope = SignedSosEnvelopeCodec.decode(first)
+        val firstEnvelope = SignedSosEnvelopeCodec.decode(signedEnvelope(keyPair()))
         val secondEnvelope = SignedSosEnvelopeCodec.decode(signedEnvelope(keyPair()))
-        val forged = SignedSosEnvelopeCodec.encode(firstEnvelope.copy(
-            encodedPublicKey = secondEnvelope.encodedPublicKey
-        ))
+        val forged = SignedSosEnvelopeCodec.encode(
+            firstEnvelope.copy(encodedPublicKey = secondEnvelope.encodedPublicKey)
+        )
+
+        assertThrows(IllegalArgumentException::class.java) { verify(forged) }
+    }
+
+    @Test
+    fun signatureCannotBeReusedWithAnotherPacketIdOrChannel() {
+        val encoded = signedEnvelope(keyPair())
+        val envelope = SignedSosEnvelopeCodec.decode(encoded)
 
         assertThrows(IllegalArgumentException::class.java) {
-            SignedSosEnvelopeCodec.verifyAndDecode(forged, firstEnvelope.senderNodeId)
+            SignedSosEnvelopeCodec.verifyAndDecode(
+                encoded,
+                envelope.senderNodeId,
+                UUID.randomUUID(),
+                envelope.channelId
+            )
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            SignedSosEnvelopeCodec.verifyAndDecode(
+                encoded,
+                envelope.senderNodeId,
+                envelope.packetId,
+                if (envelope.channelId == 99) 98 else envelope.channelId + 1
+            )
+        }
+    }
+
+    @Test
+    fun signatureCannotBeReusedForAnotherLocationTimestamp() {
+        val encoded = signedEnvelope(keyPair())
+        val envelope = SignedSosEnvelopeCodec.decode(encoded)
+        val decodedPayload = SosLocationPayloadCodec.decode(envelope.encodedLocationPayload)
+        val changedPayload = SosLocationPayloadCodec.encode(
+            decodedPayload.copy(createdAtEpochMillis = decodedPayload.createdAtEpochMillis + 1)
+        )
+        val reusedSignature = SignedSosEnvelopeCodec.encode(
+            envelope.copy(encodedLocationPayload = changedPayload)
+        )
+
+        assertFalse(runCatching { verify(reusedSignature) }.isSuccess)
     }
 
     @Test
@@ -110,25 +160,5 @@ class SignedSosEnvelopeCodecTest {
         assertThrows(IllegalArgumentException::class.java) {
             SignedSosEnvelopeCodec.decode(unsupportedVersion)
         }
-    }
-
-    @Test
-    fun signatureCannotBeReusedForAnotherLocationTimestamp() {
-        val keyPair = keyPair()
-        val encoded = signedEnvelope(keyPair)
-        val envelope = SignedSosEnvelopeCodec.decode(encoded)
-        val decodedPayload = SosLocationPayloadCodec.decode(envelope.encodedLocationPayload)
-        val changedPayload = SosLocationPayloadCodec.encode(
-            decodedPayload.copy(createdAtEpochMillis = decodedPayload.createdAtEpochMillis + 1)
-        )
-        val reusedSignature = SignedSosEnvelopeCodec.encode(envelope.copy(
-            encodedLocationPayload = changedPayload
-        ))
-
-        assertFalse(
-            runCatching {
-                SignedSosEnvelopeCodec.verifyAndDecode(reusedSignature, envelope.senderNodeId)
-            }.isSuccess
-        )
     }
 }
