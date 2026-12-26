@@ -146,3 +146,13 @@ The v1 legacy ID is the same 8-byte prefix, preserving the current derivation an
 - Authentication is reached only after both local proof creation and peer proof verification. A rejected/expired session cannot be retried; duplicate local proofs are refused.
 - Default handshake deadline is 10 seconds, configurable only up to 30 seconds. The caller must enforce this deadline and close the associated GATT connection on rejection/expiry.
 - This remains a domain state machine, not yet wired to Android GATT callbacks or packet routing. Until that integration is complete, existing BLE peers must be treated as unauthenticated. No production transport behavior is changed in this increment.
+
+
+## First Android GATT identity exchange increment
+
+- `BleMeshTransport` now registers a separate read-only `IDENTITY_CHARACTERISTIC_UUID` alongside the existing packet-write characteristic. Existing packet framing is unchanged.
+- For each inbound GATT server connection, the transport creates a fresh VMH2 hello using the local Android Keystore public key and a new 32-byte `SecureRandom` nonce. The hello is retained only for that connection and removed on disconnect/transport stop.
+- The GATT server serves the hello through characteristic reads, including offset reads for long values.
+- The GATT client discovers the optional identity characteristic, reads it, decodes the VMH2 frame, and verifies the 128-bit public-key fingerprint and P-256 key before storing it as an observed (not authenticated) peer identity.
+- A malformed, invalid, or self-identity hello causes that client-side GATT link to be retired. Older peers without the new characteristic can still connect as legacy peers.
+- Critical boundary: this is only server-identity observation, not mutual authentication. The packet characteristic and packet routing are not yet gated by the handshake. No UI or transport status should describe these links as cryptographically authenticated. The next increment must add client hello/proof exchange, server proof response, per-connection mutual state, and an authenticated-only packet gate before claiming authenticated BLE.
