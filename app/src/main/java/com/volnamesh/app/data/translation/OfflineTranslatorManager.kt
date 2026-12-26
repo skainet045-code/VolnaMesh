@@ -65,27 +65,24 @@ class OfflineTranslatorManager @Inject constructor() {
     }
 
     suspend fun downloadLanguageModel(languageTag: String) {
-        val language = languageCode(languageTag)
-        if (language == TranslateLanguage.ENGLISH) {
-            mutableModelStates.value = mutableModelStates.value + (languageTag to LanguageModelState(languageTag, LanguageModelStatus.READY))
-            return
-        }
-        val model = TranslateRemoteModel.Builder(language).build()
+        val normalized = languageTag.lowercase()
+        val source = if (normalized == "ru") TranslateLanguage.RUSSIAN else languageCode(normalized)
+        val target = if (normalized == "ru") TranslateLanguage.ENGLISH else TranslateLanguage.RUSSIAN
         mutableModelStates.value = mutableModelStates.value + (
-            languageTag to LanguageModelState(languageTag, LanguageModelStatus.DOWNLOADING)
+            normalized to LanguageModelState(normalized, LanguageModelStatus.DOWNLOADING)
         )
         try {
-            remoteModels.download(
-                model,
+            val translator = translatorFor(source, target)
+            translator.downloadModelIfNeeded(
                 DownloadConditions.Builder().requireWifi().build()
             ).await()
             mutableModelStates.value = mutableModelStates.value + (
-                languageTag to LanguageModelState(languageTag, LanguageModelStatus.READY)
+                normalized to LanguageModelState(normalized, LanguageModelStatus.READY)
             )
         } catch (exception: Exception) {
             mutableModelStates.value = mutableModelStates.value + (
-                languageTag to LanguageModelState(
-                    languageTag,
+                normalized to LanguageModelState(
+                    normalized,
                     LanguageModelStatus.FAILED,
                     exception.message ?: "Не удалось загрузить языковую модель"
                 )
@@ -96,12 +93,16 @@ class OfflineTranslatorManager @Inject constructor() {
 
     suspend fun refreshDownloadedModels() {
         val downloaded = remoteModels.getDownloadedModels(TranslateRemoteModel::class.java).await()
-            .map { it.language }.toSet() + TranslateLanguage.ENGLISH
+            .map { it.language }.toSet()
         mutableModelStates.value = SUPPORTED_LANGUAGES.associateWith { tag ->
+            val source = if (tag == "ru") TranslateLanguage.RUSSIAN else languageCode(tag)
+            val required = if (tag == "ru") setOf(TranslateLanguage.RUSSIAN)
+                else setOf(source, TranslateLanguage.RUSSIAN)
             LanguageModelState(
                 tag,
-                if (languageCode(tag) in downloaded) LanguageModelStatus.READY
-                else LanguageModelStatus.NOT_DOWNLOADED
+                if (required.all { it == TranslateLanguage.ENGLISH || it in downloaded }) {
+                    LanguageModelStatus.READY
+                } else LanguageModelStatus.NOT_DOWNLOADED
             )
         }
     }
@@ -113,27 +114,23 @@ class OfflineTranslatorManager @Inject constructor() {
     ): String? {
         val source = languageCode(sourceTag)
         val target = languageCode(targetTag)
-        ensureModel(sourceTag, source)
+        val translator = translatorFor(source, target)
+        // The Translator owns the complete source/target model requirement. This is
+        // safer than checking only the source language in RemoteModelManager.
+        translator.downloadModelIfNeeded(
+            DownloadConditions.Builder().requireWifi().build()
+        ).await()
+        return translator.translate(text.take(MAX_TEXT_CHARS)).await()
+    }
+
+    private fun translatorFor(source: String, target: String): Translator {
         val cacheKey = "$source:$target"
-        val translator = translators.getOrPut(cacheKey) {
+        return translators.getOrPut(cacheKey) {
             Translation.getClient(
                 TranslatorOptions.Builder()
                     .setSourceLanguage(source)
                     .setTargetLanguage(target)
                     .build()
-            )
-        }
-        return translator.translate(text.take(MAX_TEXT_CHARS)).await()
-    }
-
-    private suspend fun ensureModel(tag: String, language: String) {
-        if (language == TranslateLanguage.ENGLISH) return
-        val model = TranslateRemoteModel.Builder(language).build()
-        val downloaded = remoteModels.isModelDownloaded(model).await()
-        if (!downloaded) downloadLanguageModel(tag)
-        else {
-            mutableModelStates.value = mutableModelStates.value + (
-                tag to LanguageModelState(tag, LanguageModelStatus.READY)
             )
         }
     }
