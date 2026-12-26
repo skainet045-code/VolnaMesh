@@ -125,3 +125,13 @@ The v1 legacy ID is the same 8-byte prefix, preserving the current derivation an
 - Decoder applies strict size/length/trailing-byte checks and accepts only VMS2/version 2. V1 is not silently interpreted as V2.
 - Added tests for valid signatures, V1/V2 version separation, sender fingerprint, packet/channel binding, tampered location, truncated payload, and trailing bytes.
 - This remains an isolated codec: production RadarViewModel still sends and receives VMS1 with 64-bit IDs. No automatic fallback or downgrade is implemented. A future negotiated rollout must choose exactly one version per peer/session and must not accept V1 as a fallback after a V2 authentication failure.
+
+
+## BLE authenticated handshake primitives (isolated)
+
+- Added `BleIdentityHello` / `BleIdentityProof` and strict VMH2/VMP2 codecs.
+- A hello carries the canonical 128-bit node ID, bounded X.509 public key, and a 32-byte per-connection nonce. Verification checks the full ID fingerprint and EC P-256 key parameters; advertisement hints are not accepted as identity proof.
+- Both peers sign the same transcript with role separation. The transcript binds the BLE service UUID, protocol version, initiator and responder full IDs, both public keys, both nonces, and the signer role.
+- Proof verification checks the expected role and exact public key. Changing either nonce, service UUID, role, or signer key invalidates the proof. Fresh nonces must be generated for every GATT connection by the future transport integration.
+- Added tests for mutual proofs, identity spoofing, wrong key, wrong role, altered nonce, wrong service UUID, and malformed/truncated hello/proof frames.
+- This is protocol/domain groundwork only. `BleMeshTransport` still connects GATT peers using the legacy packet characteristic without running this handshake. Such peers remain unverified; the transport must not label them authenticated or route v2 direct messages to them until a bounded handshake state machine is integrated and tested.
