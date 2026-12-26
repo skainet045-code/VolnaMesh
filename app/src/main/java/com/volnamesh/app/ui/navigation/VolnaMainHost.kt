@@ -1,5 +1,8 @@
 package com.volnamesh.app.ui.navigation
 
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
+import com.volnamesh.app.ui.theme.VolnaColors
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,7 +68,15 @@ fun VolnaMainHost(
     var destination by remember { mutableStateOf(MainDestination.RADIO) }
     VolnaTheme {
         Column(
-            modifier = modifier.fillMaxSize().imePadding().padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(VolnaColors.ObsidianBg, VolnaColors.SurfaceDeep, VolnaColors.ObsidianBg)
+                    )
+                )
+                .imePadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             LiveStatusHeader(
