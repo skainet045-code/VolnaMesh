@@ -10,6 +10,9 @@ import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.transport.ble.BleDiscoveredPeer
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
+import com.volnamesh.app.data.transport.wifi.WifiDirectTransport
+import com.volnamesh.app.data.transport.wifi.WifiDirectPeer
+import com.volnamesh.app.domain.transport.TransportStatus
 import com.volnamesh.app.data.location.GroupLocationTracker
 import com.volnamesh.app.data.settings.AppSettingsStore
 import com.volnamesh.app.domain.mesh.GroupLocationPayloadCodec
@@ -66,7 +69,16 @@ data class RadarUiState(
     val sharingLocation: Boolean = false,
     val groupMapMode: Boolean = false,
     val groupChannelId: Int = 1,
-    val batteryBeaconEnabled: Boolean = false
+    val batteryBeaconEnabled: Boolean = false,
+    val wifiPeers: List<WifiDirectPeer> = emptyList(),
+    val wifiP2pEnabled: Boolean = false,
+    val wifiGroupFormed: Boolean = false,
+    val wifiTransportStatus: TransportStatus = TransportStatus.STOPPED,
+    val bleTransportStatus: TransportStatus = TransportStatus.STOPPED,
+    val bleLongRange: Boolean = false,
+    val bluetoothEnabled: Boolean = false,
+    val wifiActionMessage: String? = null,
+    val wifiConnectedCount: Int = 0
 ) {
     val hasSosTarget: Boolean get() = incomingSos != null
 }
@@ -75,6 +87,7 @@ data class RadarUiState(
 class RadarViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val bleTransport: BleMeshTransport,
+    private val wifiDirectTransport: WifiDirectTransport,
     private val transportManager: HybridTransportManager,
     private val compassSensorManager: CompassSensorManager,
     private val channelKeys: ChannelKeyProvider,
@@ -99,10 +112,18 @@ class RadarViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            bleTransport.nearbyPeers.collect { peers ->
-                mutableState.update { it.copy(nearbyPeers = peers) }
-            }
+            bleTransport.nearbyPeers.collect { peers -> mutableState.update { it.copy(nearbyPeers = peers) } }
         }
+        viewModelScope.launch {
+            while (true) { mutableState.update { it.copy(bluetoothEnabled = bleTransport.isBluetoothEnabled) }; delay(2_000L) }
+        }
+        viewModelScope.launch {
+            bleTransport.state.collect { status -> mutableState.update { it.copy(bleTransportStatus = status, bleLongRange = bleTransport.currentRadioMode.name.contains("LONG", ignoreCase = true)) } }
+        }
+        viewModelScope.launch { wifiDirectTransport.peers.collect { peers -> mutableState.update { it.copy(wifiPeers = peers) } } }
+        viewModelScope.launch { wifiDirectTransport.p2pEnabled.collect { enabled -> mutableState.update { it.copy(wifiP2pEnabled = enabled) } } }
+        viewModelScope.launch { wifiDirectTransport.groupFormed.collect { formed -> mutableState.update { it.copy(wifiGroupFormed = formed) } } }
+        viewModelScope.launch { wifiDirectTransport.state.collect { status -> mutableState.update { it.copy(wifiTransportStatus = status, wifiConnectedCount = wifiDirectTransport.connectedPeerCount) } } }
         viewModelScope.launch {
             compassSensorManager.headingDegrees.collect { heading ->
                 mutableState.update { current ->
@@ -140,6 +161,32 @@ class RadarViewModel @Inject constructor(
             transportManager.incomingPackets.collect { packet ->
                 acceptIncomingSos(packet)
                 acceptGroupLocation(packet)
+            }
+        }
+    }
+
+    fun discoverWifiPeers() {
+        viewModelScope.launch {
+            mutableState.update { it.copy(wifiActionMessage = "Запускаем поиск Wi-Fi Direct…", errorMessage = null) }
+            try {
+                check(transportManager.awaitStarted()) { "Mesh ещё запускается. Повторите поиск через несколько секунд." }
+                wifiDirectTransport.discoverPeersNow()
+                mutableState.update { it.copy(wifiActionMessage = "Поиск Wi-Fi Direct запущен. Список обновится автоматически.") }
+            } catch (exception: Exception) {
+                mutableState.update { it.copy(wifiActionMessage = exception.message ?: "Не удалось запустить поиск Wi-Fi Direct.") }
+            }
+        }
+    }
+
+    fun connectWifiPeer(address: String) {
+        viewModelScope.launch {
+            mutableState.update { it.copy(wifiActionMessage = "Подключаемся к устройству…", errorMessage = null) }
+            try {
+                check(transportManager.awaitStarted()) { "Mesh ещё не запущен. Откройте эфир и повторите." }
+                val accepted = wifiDirectTransport.connectTo(address)
+                mutableState.update { it.copy(wifiActionMessage = if (accepted) "Запрос соединения принят Android. Ожидаем создания группы и TCP-соединения." else "Android отклонил запрос соединения. Повторите поиск или попробуйте ещё раз.") }
+            } catch (exception: Exception) {
+                mutableState.update { it.copy(wifiActionMessage = exception.message ?: "Не удалось подключиться по Wi-Fi Direct.") }
             }
         }
     }
