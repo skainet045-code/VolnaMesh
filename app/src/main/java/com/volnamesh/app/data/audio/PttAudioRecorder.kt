@@ -39,6 +39,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -90,6 +92,12 @@ class PttAudioRecorder(
 
     private val mutableVoiceNoteMode = MutableStateFlow(false)
     val isVoiceNoteMode: StateFlow<Boolean> = mutableVoiceNoteMode.asStateFlow()
+    private val mutableSentVoiceNotePackets = MutableSharedFlow<SentVoiceNotePacket>(
+        extraBufferCapacity = 64,
+        onBufferOverflow = BufferOverflow.SUSPEND
+    )
+    val sentVoiceNotePackets: SharedFlow<SentVoiceNotePacket> =
+        mutableSentVoiceNotePackets
 
     @Volatile
     private var activeRecorder: AudioRecord? = null
@@ -318,6 +326,9 @@ class PttAudioRecorder(
                         check(transportManager.send(packet)) {
                             "Не удалось передать аудиокадр " + (frameSequence + 1)
                         }
+                        if (mode == CaptureMode.VOICE_NOTE) {
+                            mutableSentVoiceNotePackets.emit(SentVoiceNotePacket(packet, sessionId))
+                        }
                         if (useHdOpus) {
                             val sendLatency = SystemClock.elapsedRealtime() - sendStartedAt
                             val droppedNow = mutableDroppedFrameCount.value
@@ -506,7 +517,9 @@ class PttAudioRecorder(
             channelId = channelId,
             payloadType = MeshPayloadType.VOICE_NOTE
         )
-        return transportManager.send(packet)
+        val sent = transportManager.send(packet)
+        if (sent) mutableSentVoiceNotePackets.emit(SentVoiceNotePacket(packet, signal.sessionId))
+        return sent
     }
 
     private fun attachAudioEffects(recorder: AudioRecord) {
