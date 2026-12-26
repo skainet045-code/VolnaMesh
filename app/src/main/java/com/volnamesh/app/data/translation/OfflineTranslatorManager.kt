@@ -48,7 +48,12 @@ class OfflineTranslatorManager @Inject constructor() {
 
     suspend fun translateToRussian(text: String): String? {
         val source = detectLanguage(text) ?: return null
-        if (source == "ru") return null
+        return translateDetectedToRussian(text, source)
+    }
+
+    suspend fun translateDetectedToRussian(text: String, sourceLanguageTag: String): String? {
+        val source = sourceLanguageTag.lowercase()
+        if (source == "ru" || source == "und") return null
         return translateWithLanguages(text, source, "ru")
     }
 
