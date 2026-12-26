@@ -138,7 +138,7 @@ class PttAudioPlayer(
                     )
                 ) return@collect
 
-                val streamKey = VoiceStreamKey(packet.senderId, playable.sessionId)
+                val streamKey = VoiceStreamKey(packet.senderId, packet.channelId, playable.sessionId)
                 val accepted = synchronized(voiceJitterBuffers) {
                     val establishedCodec = streamCodecs[streamKey]
                     if (establishedCodec != null && establishedCodec != playable.codec) {
@@ -222,7 +222,7 @@ class PttAudioPlayer(
                 VoiceCodec.decode(frame.encodedAudio)
             }.getOrNull()
             VoiceCodecId.OPUS -> {
-                val key = VoiceStreamKey(frame.senderId, frame.sessionId)
+                val key = VoiceStreamKey(frame.senderId, frame.channelId, frame.sessionId)
                 val decoder = getOrCreateOpusDecoder(key)
                 runCatching { decoder.decode(frame.encodedAudio) }.getOrNull()
             }
@@ -618,7 +618,7 @@ class PttAudioPlayer(
         val result: CompletableDeferred<Boolean>
     )
 
-    private data class VoiceStreamKey(val senderId: String, val sessionId: Long)
+    private data class VoiceStreamKey(val senderId: String, val channelId: Int, val sessionId: Long)
 
     private data class PlayableFrame(
         val senderId: String,
