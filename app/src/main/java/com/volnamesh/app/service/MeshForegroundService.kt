@@ -37,6 +37,7 @@ import com.volnamesh.app.data.chat.VoiceNotePacketStore
 import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.chat.IncomingPacketEntity
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
+import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.domain.audio.PttKeyAction
 import com.volnamesh.app.domain.transport.HybridTransportManager
@@ -218,6 +219,9 @@ class MeshForegroundService : Service() {
         incomingInboxJob = serviceScope.launch(Dispatchers.IO) {
             transportManager.incomingDeliveries.collect { delivery ->
                 val packet = delivery.packet
+                // Location updates are ephemeral live state; persisting every 20-second heartbeat
+                // would grow the durable message inbox without adding recovery value.
+                if (packet.payloadType == MeshPayloadType.GROUP_LOCATION) return@collect
                 val row = IncomingPacketEntity(
                     packetId = packet.packetId.toString(),
                     ingress = delivery.ingress.name,
