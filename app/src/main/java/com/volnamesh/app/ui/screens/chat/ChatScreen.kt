@@ -113,6 +113,15 @@ fun ChatScreen(
                     Text("Длительность: ${note.durationMillis / 1_000} сек. • Кадров: ${note.frameCount}",
                         style = MaterialTheme.typography.bodyMedium)
                     Text("Запись восстановлена из зашифрованного архива", style = MaterialTheme.typography.labelSmall)
+                    Button(
+                        onClick = { viewModel.playVoiceNote(note) },
+                        enabled = state.playingVoiceNoteSessionKey == null
+                    ) {
+                        Text(
+                            if (state.playingVoiceNoteSessionKey == note.sessionKey) "ВОСПРОИЗВЕДЕНИЕ…"
+                            else "▶ СЛУШАТЬ"
+                        )
+                    }
                 }
             }
         }
