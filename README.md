@@ -106,6 +106,16 @@ Bluetooth Classic RFCOMM не реализован в текущей интег�
 5. Проверьте APK и AAB локальными Android SDK build-tools (например, через apksigner / bundletool) до загрузки в консоль RuStore.
 6. Загрузите APK или AAB в RuStore Console. Для AAB отдельно подготовьте и загрузите сертификат/данные подписи, которые запрашивает консоль RuStore. Следуйте актуальным подсказкам консоли по формату и сертификату.
 
+#### Важное различие подписи APK и AAB
+
+- Для APK keystore, настроенный в Gradle, подписывает сам APK. Сохраняйте один и тот же ключ для всех обновлений этого приложения; смена сертификата может лишить пользователей возможности установить обновление поверх старой версии.
+- Для AAB тот же Gradle keystore используется как **upload key** для загружаемого bundle. RuStore отдельно управляет **app signing key**, которым будут подписаны APK, выдаваемые пользователям.
+- В RuStore Console откройте страницу подписи приложения и пройдите её текущий мастер: создайте/выберите app signing key, скачайте PEPK и скопируйте сформированную консолью команду экспорта. Экспортируйте приватный app signing key в зашифрованный PEPK-архив и загрузите его в консоль.
+- Экспортируйте сертификат upload key (alias из keystore.properties) в PEM и загрузите в соответствующее поле консоли. Затем загрузите подписанный AAB. Используйте команду и encryption key, сформированные именно вашей консолью; не копируйте чужие ключи или примерные значения.
+- Сохраните backup обоих приватных ключей и их паролей. Gradle-подпись upload key и отдельная подпись приложения RuStore — разные роли.
+
+Официальные инструкции RuStore: [подписи APK/AAB](https://www.rustore.ru/help/developers/publishing-and-verifying-apps/app-publication/apk-signature) и [загрузка AAB](https://www.rustore.ru/help/developers/publishing-and-verifying-apps/app-publication/new-version-app/upload-aab).
+
 Если keystore.properties отсутствует и переменные окружения не заданы, Gradle оставляет release без release signing configuration; такой артефакт подходит для проверки сборки, но не для публикации. Подписывать production-релиз debug-ключом нельзя.
 
 ### Подпись в GitHub Actions
