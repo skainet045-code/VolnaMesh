@@ -61,11 +61,14 @@ class ImageCompressor(
             for (attempt in 0 until MAX_SCALE_ATTEMPTS) {
                 for (quality in QUALITY_STEPS) {
                     val bytes = encode(bitmap, quality)
-                    if (bytes.size <= TARGET_BYTES && (best == null || bytes.size > best!!.size)) {
+                    if (bytes.size <= TARGET_BYTES &&
+                        (best == null || best.size > TARGET_BYTES || bytes.size > best.size)
+                    ) {
+                        best = bytes
+                    } else if (bytes.size <= HARD_LIMIT_BYTES && best == null) {
                         best = bytes
                     }
                     if (bytes.size <= TARGET_BYTES) break
-                    if (bytes.size <= HARD_LIMIT_BYTES && best == null) best = bytes
                 }
                 val accepted = best
                 if (accepted != null && accepted.size <= HARD_LIMIT_BYTES) {
