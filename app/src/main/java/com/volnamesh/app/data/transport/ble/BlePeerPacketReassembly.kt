@@ -2,7 +2,6 @@ package com.volnamesh.app.data.transport.ble
 
 import com.volnamesh.app.domain.mesh.PacketFragment
 import com.volnamesh.app.domain.mesh.PacketReassembler
-import com.volnamesh.app.domain.mesh.PacketFragmenter
 
 /**
  * Keeps BLE fragment assembly isolated by the connected GATT peer.
