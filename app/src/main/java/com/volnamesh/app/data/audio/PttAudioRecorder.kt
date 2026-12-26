@@ -116,6 +116,13 @@ class PttAudioRecorder(
         require(sampleRateHz == 8_000 || sampleRateHz == 16_000)
     }
 
+    fun supportsHdCapture(): Boolean =
+        AudioRecord.getMinBufferSize(
+            OpusVoiceCodec.SAMPLE_RATE_HZ,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ) > 0
+
     suspend fun startPushToTalk(channelId: Int): Boolean =
         startCapture(channelId, CaptureMode.PUSH_TO_TALK)
 
