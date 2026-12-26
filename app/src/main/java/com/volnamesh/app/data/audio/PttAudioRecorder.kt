@@ -46,7 +46,8 @@ import javax.crypto.SecretKey
 
 /**
  * Captures mono PCM16 through VOICE_COMMUNICATION and sends IMA ADPCM Mesh frames.
- * Call startPushToTalk/startVoiceNote only from an explicit, visible user action.
+ * Start capture from an explicit screen action, or from hardware PTT while a microphone FGS
+ * was already started in an eligible foreground state with RECORD_AUDIO granted.
  */
 class PttAudioRecorder(
     context: Context,
