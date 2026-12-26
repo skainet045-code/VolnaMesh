@@ -66,7 +66,7 @@ ScanFilter по UUID повышает адресность сканирован�
 2. **Mesh-протокол** — бинарный MeshPacket, serializer, фрагментация CRC32, bounded LRU-дедупликация, TTL relay, AES-GCM.
 3. **Гибридный транспорт** — BLE Long Range/GATT, Wi-Fi Direct, optional MQTT bridge, MeshRouter, power policy, service integration.
 4. **Аудио PTT** — IMA ADPCM, VoiceFrame, AudioRecord/AudioTrack, effects, speaker queue, jitter buffer, Roger Beep.
-5. **Рация и полезные функции** — Compose PTT UI, каналы 1–99/закрытые каналы, radar, SOS-компас, офлайн-передача APK.
+5. **Рация и полезные функции** — Compose PTT UI, каналы 1–99/закрытые каналы, radar и SOS-компас.
 6. **Mesh-чат и релиз** — Room, личные/общие диалоги, голосовые сообщения, R8/ProGuard и подготовка RuStore release.
 
 Функциональные блоки этапов 1–6 собраны в единую интеграционную линию версии 1.0.0. Интеграционный PR проходит общую CI-проверку; аппаратная валидация остаётся отдельным обязательным релизным gate.
@@ -79,7 +79,7 @@ ScanFilter по UUID повышает адресность сканирован�
 2. **Mesh-протокол:** бинарный MeshPacket, CRC32 fragmentation, TTL relay, packet-ID deduplication и AES-GCM.
 3. **Гибридный транспорт:** BLE/GATT с capability-gated Long Range, Wi-Fi Direct и необязательный MQTT over TLS с тремя публичными брокерами.
 4. **PTT:** IMA ADPCM, AudioRecord/AudioTrack, аппаратные NS/AEC при наличии, Roger Beep, очередь говорящих и аудиомаршрутизация.
-5. **Рация и полезные функции:** четыре Compose-раздела Radio/Radar/Chats/Profile, SOS-компас, офлайн-передача APK, каналы и голосовые заметки.
+5. **Рация и полезные функции:** четыре Compose-раздела Radio/Radar/Chats/Profile, SOS-компас, каналы и голосовые заметки.
 6. **Чат и релизная подготовка:** Room persistence/replay protection, Hardware PTT, профили питания, OEM battery helper, ProGuard/R8, RuStore listing и CI APK/AAB.
 
 Это интеграционная ветка и PR к `main`, а не уже опубликованный релиз. Не следует считать PR слитым до review и явного merge.
