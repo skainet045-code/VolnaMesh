@@ -102,6 +102,7 @@ class MeshForegroundService : Service() {
                 microphoneForegroundEnabled = false
                 releaseAudioWakeLock()
                 ServiceCompat.stopForeground(this@MeshForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                serviceRunning = false
                 stopSelf(startId)
             }
             return START_NOT_STICKY
@@ -130,6 +131,7 @@ class MeshForegroundService : Service() {
             buildNotification(bleTransport.peerCount.value, transportManager.networkMode.value),
             foregroundTypes
         )
+        serviceRunning = true
 
         systemMonitor.start()
         audioRouteManager.start()
@@ -146,6 +148,7 @@ class MeshForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        serviceRunning = false
         hardwarePttTimeoutJob?.cancel()
         hardwarePttJob?.cancel()
         wakeLockRenewalJob?.cancel()
@@ -395,6 +398,9 @@ class MeshForegroundService : Service() {
     }
 
     companion object {
+        @Volatile private var serviceRunning = false
+        val isRunning: Boolean get() = serviceRunning
+
         private const val CHANNEL_ID = "volnamesh_active_radio"
         private const val NOTIFICATION_ID = 4101
         private const val REQUEST_OPEN_APP = 4102
