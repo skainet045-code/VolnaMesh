@@ -62,6 +62,10 @@ class PttAudioRecorder(
     val audioLevelDb: StateFlow<Float> = mutableLevelDb.asStateFlow()
 
     private val mutableRecording = MutableStateFlow(false)
+    private val mutableCaptureError = MutableStateFlow<String?>(null)
+    val captureError: StateFlow<String?> = mutableCaptureError.asStateFlow()
+    private val mutableDroppedFrameCount = MutableStateFlow(0L)
+    val droppedFrameCount: StateFlow<Long> = mutableDroppedFrameCount.asStateFlow()
     val isRecording: StateFlow<Boolean> = mutableRecording.asStateFlow()
 
     private val mutableVoiceNoteMode = MutableStateFlow(false)
@@ -163,6 +167,8 @@ class PttAudioRecorder(
             activeRecorder = recorder
             activeMode = mode
             sequenceNumber = 0L
+            mutableCaptureError.value = null
+            mutableDroppedFrameCount.value = 0L
             activeSessionId = (sessionRandom.nextLong() and Long.MAX_VALUE)
             mutableVoiceNoteMode.value = mode == CaptureMode.VOICE_NOTE
             mutableRecording.value = true
@@ -171,7 +177,8 @@ class PttAudioRecorder(
             attachAudioEffects(recorder)
             val queue = Channel<ShortArray>(
                 capacity = SEND_QUEUE_CAPACITY,
-                onBufferOverflow = BufferOverflow.DROP_OLDEST
+                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+                onUndeliveredElement = { mutableDroppedFrameCount.value += 1L }
             )
             frameChannel = queue
 
@@ -202,8 +209,9 @@ class PttAudioRecorder(
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
-                    // A temporary transport interruption must not crash microphone capture.
+                } catch (exception: Exception) {
+                    mutableCaptureError.value = exception.message
+                        ?: "Ошибка отправки аудиокадра"
                 }
             }
 
@@ -235,7 +243,9 @@ class PttAudioRecorder(
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (exception: Exception) {
+                    mutableCaptureError.value = exception.message
+                        ?: "Ошибка захвата аудио"
                     mutableRecording.value = false
                 } finally {
                     queue.close()
