@@ -133,7 +133,7 @@ class MeshSystemMonitor(context: Context) {
 
     private fun updateNetworkCapabilities(network: Network) {
         val capabilities = connectivityManager.getNetworkCapabilities(network)
-        mutableInternetValidated.value = capabilities?.let(::isValidatedInternet) ?: false
+        mutableInternetValidated.value = capabilities?.let(::hasInternetCapability) ?: false
     }
 
     private fun hasInternetCapability(capabilities: NetworkCapabilities): Boolean =
