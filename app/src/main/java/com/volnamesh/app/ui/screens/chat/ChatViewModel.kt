@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.nio.charset.StandardCharsets
@@ -73,17 +72,7 @@ class ChatViewModel @Inject constructor(
                 mutableState.value = mutableState.value.copy(conversations = ids)
             }
         }
-        viewModelScope.launch {
-            combine(
-                dao.observeChannel(1),
-                mutableState
-            ) { rows, state -> rows to state }
-                .collect { (rows, state) ->
-                    if (state.tab == ChatTab.CHANNEL && state.channelId == 1) {
-                        mutableState.value = state.copy(messages = rows.mapNotNull(::toUi))
-                    }
-                }
-        }
+        observeSelectedMessages()
     }
 
     fun selectTab(tab: ChatTab) {
@@ -183,7 +172,7 @@ class ChatViewModel @Inject constructor(
             payloadType = payloadType.wireValue,
             timestampEpochMillis = timestampEpochMillis,
             encodedPacket = MeshPacketCodec.encode(this),
-            routeLabel = if (transport.networkMode.value == NetworkMode.ONLINE_HYBRID) "через интернет / Mesh" else "Mesh • маршрут неизвестен"
+            routeLabel = "маршрут не подтверждён"
         )
     }
 
