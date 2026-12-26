@@ -71,8 +71,8 @@ class ProfileViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            settings.translateOutgoingToEnglish.collect { enabled ->
-                mutableState.value = mutableState.value.copy(translateOutgoingToEnglish = enabled)
+            settings.translateOutgoingToPeerLanguage.collect { enabled ->
+                mutableState.value = mutableState.value.copy(translateOutgoingToPeerLanguage = enabled)
             }
         }
         viewModelScope.launch {
