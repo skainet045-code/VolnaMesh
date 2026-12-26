@@ -3,6 +3,7 @@ package com.volnamesh.app.di
 import android.content.Context
 import androidx.room.Room
 import com.volnamesh.app.data.chat.ChatMessageDao
+import com.volnamesh.app.data.chat.PacketReplayDao
 import com.volnamesh.app.data.chat.VolnaDatabase
 import dagger.Module
 import dagger.Provides
@@ -18,10 +19,14 @@ object DatabaseModule {
     @Singleton
     fun provideVolnaDatabase(@ApplicationContext context: Context): VolnaDatabase =
         Room.databaseBuilder(context, VolnaDatabase::class.java, "volnamesh.db")
-            .fallbackToDestructiveMigration()
+            .addMigrations(VolnaDatabase.MIGRATION_1_2)
             .build()
 
     @Provides
     fun provideChatMessageDao(database: VolnaDatabase): ChatMessageDao =
         database.chatMessageDao()
+
+    @Provides
+    fun providePacketReplayDao(database: VolnaDatabase): PacketReplayDao =
+        database.packetReplayDao()
 }
