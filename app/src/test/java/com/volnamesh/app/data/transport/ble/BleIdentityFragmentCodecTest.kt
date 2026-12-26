@@ -36,6 +36,32 @@ class BleIdentityFragmentCodecTest {
     }
 
     @Test
+    fun conflictingDuplicateIsRejected() {
+        val frames = BleIdentityFragmentCodec.fragment(ByteArray(80) { it.toByte() }, 23, 4)
+        val reassembler = BleIdentityFragmentReassembler()
+        assertNull(reassembler.accept(frames.first()))
+        val conflicting = frames.first().copyOf().also {
+            it[it.lastIndex] = (it.last() + 1).toByte()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            reassembler.accept(conflicting)
+        }
+    }
+
+    @Test
+    fun metadataChangeWithinTransferIsRejected() {
+        val frames = BleIdentityFragmentCodec.fragment(ByteArray(80) { it.toByte() }, 23, 5)
+        val reassembler = BleIdentityFragmentReassembler()
+        assertNull(reassembler.accept(frames.first()))
+        val changedMetadata = frames[1].copyOf().also {
+            it[4] = (it[4].toInt() - 1).toByte()
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            reassembler.accept(changedMetadata)
+        }
+    }
+
+    @Test
     fun corruptedPayloadFailsCrc() {
         val frames = BleIdentityFragmentCodec.fragment(ByteArray(90) { it.toByte() }, 23, 2)
             .map { it.copyOf() }
