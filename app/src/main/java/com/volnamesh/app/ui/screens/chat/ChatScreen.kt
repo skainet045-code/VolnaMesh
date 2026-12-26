@@ -56,12 +56,27 @@ fun ChatScreen(
             }
         } else {
             Text("Твой узел: ${state.localNodeId}", style = MaterialTheme.typography.labelSmall)
-            Text("Личные диалоги появятся после получения первого сообщения.")
+            Text("Введи ID узла собеседника, чтобы открыть личный чат. ID можно получить у собеседника.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = state.peerIdDraft,
+                    onValueChange = viewModel::updatePeerIdDraft,
+                    modifier = Modifier.weight(1f),
+                    label = { Text("ID узла • 16 hex") },
+                    singleLine = true
+                )
+                Button(
+                    onClick = { viewModel.openPrivateConversation(state.peerIdDraft) },
+                    enabled = state.peerIdDraft.isNotBlank()
+                ) { Text("ОТКРЫТЬ") }
+            }
             state.conversations.forEach { id ->
-                TextButton(onClick = {
-                    val peer = id.split(":").firstOrNull { it != state.localNodeId }
-                    if (peer != null) viewModel.openPrivateConversation(peer)
-                }) { Text(id) }
+                val peer = id.split(":").firstOrNull { it != state.localNodeId }
+                if (peer != null) {
+                    TextButton(onClick = { viewModel.openPrivateConversation(peer) }) {
+                        Text("Диалог • $peer", fontFamily = FontFamily.Monospace)
+                    }
+                }
             }
             state.selectedPeerId?.let { Text("Собеседник: $it", fontFamily = FontFamily.Monospace) }
         }
