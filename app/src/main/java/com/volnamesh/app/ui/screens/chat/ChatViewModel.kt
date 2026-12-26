@@ -67,6 +67,7 @@ data class ChatUiState(
     val sending: Boolean = false,
     val recordingVoiceNote: Boolean = false,
     val droppedAudioFrames: Long = 0L,
+    val incomingVoiceNoteErrors: Long = 0L,
     val playingVoiceNoteSessionKey: String? = null
 )
 
@@ -392,7 +393,12 @@ class ChatViewModel @Inject constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            // Malformed or unauthenticated voice-note packets are not persisted.
+            // Do not expose cryptographic/parser details, but make packet loss observable.
+            val current = mutableState.value
+            mutableState.value = current.copy(
+                incomingVoiceNoteErrors = current.incomingVoiceNoteErrors + 1,
+                error = "Голосовой пакет не прошёл проверку и не был сохранён"
+            )
         }
     }
 
