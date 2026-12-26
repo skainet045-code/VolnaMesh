@@ -204,6 +204,82 @@ fun ProfileScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        Text("ОФЛАЙН-ПЕРЕВОДЧИК ЭФИРА", style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Автоперевод входящих сообщений")
+                Text("Определение языка и перевод на русский выполняются на устройстве.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(
+                checked = state.autoTranslateIncoming,
+                onCheckedChange = viewModel::setAutoTranslateIncoming
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Переводить исходящие сообщения на английский")
+                Text("Оригинал не изменяется в истории; отправляется перевод.", style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(
+                checked = state.translateOutgoingToEnglish,
+                onCheckedChange = viewModel::setTranslateOutgoingToEnglish
+            )
+        }
+        Text("ЯЗЫКОВЫЕ ПАКЕТЫ • ЗАГРУЗКА ПО WI-FI", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "После загрузки перевод работает без интернета. ML Kit не предоставляет процент загрузки модели; отображается фактический статус.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        listOf("en" to "Английский", "tr" to "Турецкий", "ar" to "Арабский", "zh" to "Китайский", "de" to "Немецкий", "fr" to "Французский", "es" to "Испанский", "ru" to "Русский").forEach { (tag, label) ->
+            val model = state.languageModels[tag]
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(label, modifier = Modifier.weight(1f))
+                Text(
+                    when (model?.status) {
+                        com.volnamesh.app.data.translation.LanguageModelStatus.READY -> "ГОТОВО"
+                        com.volnamesh.app.data.translation.LanguageModelStatus.DOWNLOADING -> "ЗАГРУЗКА…"
+                        com.volnamesh.app.data.translation.LanguageModelStatus.FAILED -> "ОШИБКА"
+                        else -> "НЕ СКАЧАНО"
+                    },
+                    style = MaterialTheme.typography.labelSmall
+                )
+                OutlinedButton(
+                    onClick = { viewModel.downloadLanguageModel(tag) },
+                    enabled = model?.status != com.volnamesh.app.data.translation.LanguageModelStatus.DOWNLOADING &&
+                        model?.status != com.volnamesh.app.data.translation.LanguageModelStatus.READY
+                ) { Text("Загрузить") }
+            }
+        }
+
+        Text("АВАРИЙНЫЙ МАЯК БАТАРЕИ", style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Контроль разряда (Маяк 5%)")
+                Text(
+                    "Однократно отправляет SOS при заряде 5% или ниже без зарядки. Повторное срабатывание — после зарядки до 10%. Требуются активный Mesh и доступная последняя геопозиция.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = state.batteryBeaconEnabled,
+                onCheckedChange = viewModel::setBatteryBeaconEnabled
+            )
+        }
+
         Text("ЗАЩИТА ОТ ОСТАНОВКИ В ФОНЕ", style = MaterialTheme.typography.titleMedium)
         if (state.batteryOptimizationIgnored) {
             Card(
