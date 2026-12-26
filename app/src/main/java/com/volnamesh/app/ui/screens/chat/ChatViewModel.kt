@@ -109,23 +109,17 @@ class ChatViewModel @Inject constructor(
     private val sendMutex = Mutex()
 
     init {
+        // The foreground service writes encrypted wire packets to Room first.
+        // The UI consumes the durable queue, not a transient transport flow.
         viewModelScope.launch {
-            transport.incomingDeliveries.collect { delivery ->
-                val packet = delivery.packet
-                val routeLabel = when (delivery.ingress) {
-                    MeshTransportId.BLE -> "Получено через BLE"
-                    MeshTransportId.WIFI_DIRECT -> "Получено через Wi-Fi Direct"
-                    MeshTransportId.INTERNET_MQTT -> "Получено через Интернет-мост"
-                }
-                if (packet.recipientId !in listOf(MeshPacket.BROADCAST_RECIPIENT, localNodeId) ||
-                    packet.senderId == localNodeId
-                ) return@collect
-
-                when (packet.payloadType) {
-                    MeshPayloadType.TEXT -> persistIncoming(packet, routeLabel)
-                    MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
-                    MeshPayloadType.CONTROL -> handleVoiceControl(packet)
-                    else -> Unit
+            dao.observeIncomingPackets().collect { rows ->
+                rows.forEach { row ->
+                    val packet = runCatching { MeshPacketCodec.decode(row.encodedPacket) }.getOrNull()
+                    val ingress = runCatching { MeshTransportId.valueOf(row.ingress) }.getOrNull()
+                    if (packet != null && ingress != null) {
+                        processIncomingPacket(packet, ingress)
+                    }
+                    dao.deleteIncomingPacket(row.packetId)
                 }
             }
         }
@@ -570,6 +564,24 @@ class ChatViewModel @Inject constructor(
                     mutableState.value = latest.copy(voiceNotes = restored)
                 }
             }
+        }
+    }
+
+    private suspend fun processIncomingPacket(packet: MeshPacket, ingress: MeshTransportId) {
+        val routeLabel = when (ingress) {
+            MeshTransportId.BLE -> "Получено через BLE"
+            MeshTransportId.WIFI_DIRECT -> "Получено через Wi-Fi Direct"
+            MeshTransportId.INTERNET_MQTT -> "Получено через Интернет-мост"
+        }
+        if (packet.recipientId !in listOf(MeshPacket.BROADCAST_RECIPIENT, localNodeId) ||
+            packet.senderId == localNodeId
+        ) return
+
+        when (packet.payloadType) {
+            MeshPayloadType.TEXT -> persistIncoming(packet, routeLabel)
+            MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
+            MeshPayloadType.CONTROL -> handleVoiceControl(packet)
+            else -> Unit
         }
     }
 
