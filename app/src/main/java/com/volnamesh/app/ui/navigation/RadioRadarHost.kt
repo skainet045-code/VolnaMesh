@@ -47,7 +47,9 @@ fun RadioRadarHost(
                 longRangeEnabled = radio.longRangeEnabled,
                 codedPhySupported = radio.codedPhySupported && radio.extendedAdvertisingSupported,
                 actualPhy = radio.actualPhy,
-                onLongRangeChange = radioViewModel::setLongRangeEnabled
+                onLongRangeChange = radioViewModel::setLongRangeEnabled,
+                bridgeEnabled = radio.bridgeEnabled,
+                onBridgeChange = radioViewModel::setBridgeEnabled
             )
             when (destination) {
                 RadioRadarDestination.RADIO -> RadioScreen(
