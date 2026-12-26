@@ -143,7 +143,9 @@ fun ChatScreen(
                     Button(
                         onClick = { viewModel.toggleVoiceNotePlayback(note) }
                     ) {
-                        Text(if (state.playingVoiceNoteSessionKey == note.sessionKey) "Ⅱ ПАУЗА" else "▶ СЛУШАТЬ")
+                        Text(if (state.playingVoiceNoteSessionKey == note.sessionKey) {
+                            if (state.voiceNotePlaybackPaused) "▶ ПРОДОЛЖИТЬ" else "Ⅱ ПАУЗА"
+                        } else "▶ СЛУШАТЬ")
                     }
                 }
             }
