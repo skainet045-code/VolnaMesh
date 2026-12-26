@@ -90,6 +90,12 @@ fun ChatScreen(
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    if (state.recordingVoiceNote) viewModel.stopVoiceNote()
+                    else viewModel.startVoiceNote()
+                }
+            ) { Text(if (state.recordingVoiceNote) "■" else "●") }
             OutlinedTextField(
                 value = state.draft,
                 onValueChange = viewModel::updateDraft,
@@ -100,6 +106,9 @@ fun ChatScreen(
             Button(onClick = viewModel::sendDraft, enabled = !state.sending && state.draft.isNotBlank()) {
                 Text("➤")
             }
+        }
+        if (state.recordingVoiceNote) {
+            Text("ЗАПИСЬ ГОЛОСОВОГО СООБЩЕНИЯ • нажми ■ для отправки", color = MaterialTheme.colorScheme.primary)
         }
     }
 }
