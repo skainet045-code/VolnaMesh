@@ -660,10 +660,15 @@ class BleMeshTransport(
     private fun createGattCallback(address: String) = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                connectingAddresses.remove(address)
                 val peer = connectedGattPeers[address] ?: GattPeer(gatt).also {
                     connectedGattPeers[address] = it
                 }
+                if (peer.gatt !== gatt) {
+                    runCatching { gatt.disconnect() }
+                    runCatching { gatt.close() }
+                    return
+                }
+                connectingAddresses.remove(address)
                 runCatching { gatt.requestMtu(REQUESTED_MTU) }
                 runCatching { gatt.discoverServices() }
                 if (capabilities?.codedPhySupported == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -725,6 +730,7 @@ class BleMeshTransport(
             status: Int
         ) {
             if (status != BluetoothGatt.GATT_SUCCESS) return
+            if (connectedGattPeers[address]?.gatt !== gatt) return
             mutableActualPhy.value = "${phyName(txPhy)} / ${phyName(rxPhy)}"
         }
 
