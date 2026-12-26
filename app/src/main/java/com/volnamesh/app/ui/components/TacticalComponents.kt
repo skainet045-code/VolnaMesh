@@ -130,7 +130,7 @@ fun LiveStatusHeader(
                     Text("ДАЛЬНОБОЙ", style = MaterialTheme.typography.labelLarge)
                     Text(
                         text = when {
-                            longRangeEnabled && codedPhySupported -> "Coded PHY доступен • $actualPhy"
+                            longRangeEnabled && codedPhySupported -> if (actualPhy.equals("не согласован", ignoreCase = true)) {\n                                "Включён • Coded PHY поддерживается • ожидает соединения"\n                            } else {\n                                "Включён • Coded PHY • $actualPhy"\n                            }
                             longRangeEnabled -> "Высокая мощность • legacy fallback"
                             else -> "Стандартный режим BLE"
                         },
