@@ -9,7 +9,7 @@ import org.junit.Test
 import java.util.UUID
 
 class RoomPacketReplayStoreTest {
-    private class FakePacketReplayDao : PacketReplayDao {
+    private class FakePacketReplayDao : PacketReplayDao() {
         private val rows = linkedMapOf<String, PacketReplayEntity>()
 
         override suspend fun insert(entry: PacketReplayEntity): Long {
