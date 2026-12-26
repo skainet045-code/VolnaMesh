@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
@@ -60,6 +61,7 @@ class ChatViewModel @Inject constructor(
     private val localNodeId = identity.getOrCreateNodeId()
     private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
     val uiState: StateFlow<ChatUiState> = mutableState.asStateFlow()
+    private var messageObservationJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -166,7 +168,8 @@ class ChatViewModel @Inject constructor(
 
     private fun observeSelectedMessages() {
         val state = mutableState.value
-        viewModelScope.launch {
+        messageObservationJob?.cancel()
+        messageObservationJob = viewModelScope.launch {
             val source = if (state.tab == ChatTab.CHANNEL) {
                 dao.observeChannel(state.channelId)
             } else {
