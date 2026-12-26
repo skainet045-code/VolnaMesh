@@ -21,7 +21,7 @@ class VoiceQualityTelemetryTest {
     }
 
     @Test
-    fun fecRecoveryReducesUnrecoveredPlcCount() {
+    fun fecAndPlcRecoveryAreCountedSeparately() {
         val telemetry = VoiceQualityTelemetry(4, "0123456789abcdef", 77L)
         telemetry.onPacketArrival(1_000)
         telemetry.onGap(1)
@@ -31,6 +31,15 @@ class VoiceQualityTelemetryTest {
         assertEquals(1, snapshot.fecRecoveries)
         assertEquals(0, snapshot.plcFrames)
         assertEquals(1, snapshot.decodeErrors)
+    }
+
+    @Test
+    fun successfulPlcConcealmentIsCounted() {
+        val telemetry = VoiceQualityTelemetry(4, "0123456789abcdef", 77L)
+        telemetry.onPacketArrival(1_000)
+        telemetry.onGap(2)
+        telemetry.onPlc(2)
+        assertEquals(2, telemetry.snapshotAndReset().plcFrames)
     }
 
     @Test
