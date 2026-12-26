@@ -124,6 +124,9 @@ class VoiceNoteAssembler(
                 if (previous != null && previous != signal) return snapshot(
                     VoiceNoteSessionKey(senderId, channelId, signal.sessionId), pending
                 )
+                if (pending.frames.values.any { it.sampleRateHz != signal.sampleRateHz }) return snapshot(
+                    VoiceNoteSessionKey(senderId, channelId, signal.sessionId), pending
+                )
                 pending.started = signal
             }
             is VoiceNoteSignal.Finished -> {
@@ -157,7 +160,9 @@ class VoiceNoteAssembler(
         if (frame.sequenceNumber >= MAX_FRAMES_PER_NOTE ||
             (finished != null && frame.sequenceNumber >= finished.totalFrames)
         ) return snapshot(key, pending)
-        if (frame.sampleRateHz !in listOf(8_000, 16_000)) return snapshot(key, pending)
+        if (frame.sampleRateHz !in listOf(8_000, 16_000) ||
+            (pending.started != null && pending.started?.sampleRateHz != frame.sampleRateHz)
+        ) return snapshot(key, pending)
         if (pending.frames.containsKey(frame.sequenceNumber)) return snapshot(key, pending)
         val nextSize = pending.encodedBytes + frame.encodedAudio.size
         if (nextSize > MAX_ENCODED_BYTES_PER_NOTE) return snapshot(key, pending)
