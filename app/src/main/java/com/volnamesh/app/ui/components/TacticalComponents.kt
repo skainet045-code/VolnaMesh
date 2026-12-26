@@ -92,7 +92,7 @@ fun LiveStatusHeader(
     val statusColor = if (networkMode == NetworkMode.ONLINE_HYBRID) {
         VolnaColors.RadarEmerald
     } else {
-        VolnaColors.CyberCyan
+        VolnaColors.SignalOrange
     }
     val statusLabel = if (networkMode == NetworkMode.ONLINE_HYBRID) {
         "ОНЛАЙН + MESH"
