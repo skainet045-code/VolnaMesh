@@ -126,9 +126,9 @@ fun ChatScreen(
             }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (state.incomingVoiceNoteErrors > 0) {
+        if (state.incomingPacketErrors > 0) {
             Text(
-                "ОШИБКИ ПРИЁМА ГОЛОСОВЫХ ПАКЕТОВ: ${state.incomingVoiceNoteErrors}",
+                "ОШИБКИ ПРИЁМА ПАКЕТОВ: ${state.incomingVoiceNoteErrors}",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.labelSmall
             )
