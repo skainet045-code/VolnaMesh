@@ -109,3 +109,5 @@ Bluetooth Classic RFCOMM пока не реализован в интеграц�
 
 
 The signed SOS envelope uses magic `VMS1` / version 1 and is intentionally not backward-compatible with unsigned SOS payloads: receivers reject packets that lack a valid device signature. Existing installations migrate from their previous random node ID to the public-key-derived ID on first access; peers must exchange the new ID. This is a protocol/security migration and requires multi-device upgrade testing before release.
+
+The current wire `nodeId` remains an 8-byte / 64-bit truncation to fit the existing BLE service-data format. It is a compact routing identifier, not a globally collision-proof identity namespace; a future protocol revision should move the full Mesh identity to at least 128 bits while keeping a separate short BLE discovery hint. Android Keystore private keys are device-local and are not portable through ordinary app-data backup; reinstall/device migration may create a new node ID and require peer re-exchange.
