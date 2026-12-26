@@ -115,6 +115,8 @@ class BleMeshTransport(
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var peerExpiryJob: Job? = null
+    private var scanRecoveryJob: Job? = null
+    private val scanRecoveryLock = Any()
 
     @Volatile
     private var running = false
@@ -191,6 +193,8 @@ class BleMeshTransport(
         running = false
         peerExpiryJob?.cancelAndJoin()
         peerExpiryJob = null
+        scanRecoveryJob?.cancelAndJoin()
+        synchronized(scanRecoveryLock) { scanRecoveryJob = null }
         stopRadioResources()
         connectedGattPeers.values.toList().forEach { peer ->
             runCatching { peer.gatt.disconnect() }
@@ -366,11 +370,50 @@ class BleMeshTransport(
         }
     }
 
+    private fun startLegacyScanning() {
+        scanUsesExtendedPhy = false
+        val filter = ScanFilter.Builder()
+            .setServiceUuid(ParcelUuid(SERVICE_UUID))
+            .build()
+        requireNotNull(scanner).startScan(
+            listOf(filter),
+            ScanSettings.Builder().setScanMode(scanMode.toAndroidScanMode()).build(),
+            scanCallback
+        )
+    }
+
+    private fun scheduleScanRecovery() {
+        mutableState.value = TransportStatus.DEGRADED
+        synchronized(scanRecoveryLock) {
+            if (!running || scanRecoveryJob?.isActive == true) return
+            scanRecoveryJob = peerExpiryScope.launch {
+                var retryDelayMs = SCAN_RETRY_INITIAL_DELAY_MS
+                try {
+                    while (running && isActive) {
+                        delay(retryDelayMs)
+                        if (!running || !isActive) break
+                        try {
+                            runCatching { scanner?.stopScan(scanCallback) }
+                            startLegacyScanning()
+                            if (running) mutableState.value = TransportStatus.CONNECTED
+                            break
+                        } catch (_: Exception) {
+                            retryDelayMs =
+                                (retryDelayMs * 2).coerceAtMost(SCAN_RETRY_MAX_DELAY_MS)
+                        }
+                    }
+                } finally {
+                    synchronized(scanRecoveryLock) { scanRecoveryJob = null }
+                }
+            }
+        }
+    }
+
     private fun restartScanning() {
         runCatching { scanner?.stopScan(scanCallback) }
         if (running) {
             runCatching { startScanning() }
-                .onFailure { mutableState.value = TransportStatus.DEGRADED }
+                .onFailure { scheduleScanRecovery() }
         }
     }
 
@@ -526,21 +569,14 @@ class BleMeshTransport(
 
         override fun onScanFailed(errorCode: Int) {
             if (scanUsesExtendedPhy) {
+                // Some controllers advertise extended support but reject a particular scan configuration.
                 scanUsesExtendedPhy = false
                 runCatching {
                     scanner?.stopScan(this)
-                    scanner?.startScan(
-                        listOf(
-                            ScanFilter.Builder()
-                                .setServiceUuid(ParcelUuid(SERVICE_UUID))
-                                .build()
-                        ),
-                        ScanSettings.Builder().setScanMode(scanMode.toAndroidScanMode()).build(),
-                        this
-                    )
-                }.onFailure { mutableState.value = TransportStatus.DEGRADED }
+                    startLegacyScanning()
+                }.onFailure { scheduleScanRecovery() }
             } else {
-                mutableState.value = TransportStatus.DEGRADED
+                scheduleScanRecovery()
             }
         }
     }
@@ -768,7 +804,7 @@ class BleMeshTransport(
 
         private const val NODE_ID_BYTES = 8
         private const val PEER_STALE_AFTER_MS = 30_000L
-        private const val PEER_EXPIRY_INTERVAL_MS = 5_000L
+        private const val SCAN_RETRY_INITIAL_DELAY_MS = 1_000L\n        private const val SCAN_RETRY_MAX_DELAY_MS = 15_000L\n        private const val PEER_EXPIRY_INTERVAL_MS = 5_000L
         private const val MAX_VISIBLE_PEERS = 64
         private const val DEFAULT_ATT_MTU = 23
         private const val REQUESTED_MTU = 512
