@@ -97,7 +97,8 @@ data class ChatUiState(
     val autoTranslateIncoming: Boolean = false,
     val translateOutgoingToEnglish: Boolean = false,
     val translatedMessages: Map<String, String> = emptyMap(),
-    val translatingMessageIds: Set<String> = emptySet()
+    val translatingMessageIds: Set<String> = emptySet(),
+    val translationNotNeededMessageIds: Set<String> = emptySet()
 )
 
 @HiltViewModel
@@ -628,6 +629,7 @@ class ChatViewModel @Inject constructor(
     fun translateMessage(message: ChatMessageUi) {
         if (message.outgoing || message.text.isBlank() ||
             mutableState.value.translatedMessages.containsKey(message.packetId) ||
+            message.packetId in mutableState.value.translationNotNeededMessageIds ||
             message.packetId in mutableState.value.translatingMessageIds
         ) return
         viewModelScope.launch {
@@ -635,14 +637,23 @@ class ChatViewModel @Inject constructor(
                 translatingMessageIds = mutableState.value.translatingMessageIds + message.packetId
             )
             try {
-                val translated = withContext(Dispatchers.IO) {
-                    translator.translateToRussian(message.text)
+                val sourceLanguage = withContext(Dispatchers.IO) {
+                    translator.detectLanguage(message.text)
                 }
-                if (!translated.isNullOrBlank()) {
+                if (sourceLanguage == null || sourceLanguage == "ru") {
                     mutableState.value = mutableState.value.copy(
-                        translatedMessages = mutableState.value.translatedMessages + (message.packetId to translated),
-                        error = null
+                        translationNotNeededMessageIds = mutableState.value.translationNotNeededMessageIds + message.packetId
                     )
+                } else {
+                    val translated = withContext(Dispatchers.IO) {
+                        translator.translateToRussian(message.text)
+                    }
+                    if (!translated.isNullOrBlank()) {
+                        mutableState.value = mutableState.value.copy(
+                            translatedMessages = mutableState.value.translatedMessages + (message.packetId to translated),
+                            error = null
+                        )
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
