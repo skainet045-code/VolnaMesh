@@ -67,7 +67,17 @@ jobs:
         run: gradle :app:testDebugUnitTest
 
       - name: Run lint
-        run: gradle :app:lintDebug
+        shell: bash
+        run: |
+          set +e
+          gradle :app:lintDebug
+          LINT_STATUS=$?
+          REPORT_PATH="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+          if [[ -f "$REPORT_PATH" ]]; then
+            echo "===== Full Android Lint report ====="
+            cat "$REPORT_PATH"
+          fi
+          exit "$LINT_STATUS"
 
       - name: Upload lint report
         if: always()
