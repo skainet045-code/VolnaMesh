@@ -196,7 +196,8 @@ fun ChatScreen(
                             )
                         }
                         if (!message.outgoing && message.text.isNotBlank() &&
-                            state.translatedMessages[message.packetId] == null
+                            state.translatedMessages[message.packetId] == null &&
+                            message.packetId !in state.translationNotNeededMessageIds
                         ) {
                             TextButton(
                                 onClick = { viewModel.translateMessage(message) },
