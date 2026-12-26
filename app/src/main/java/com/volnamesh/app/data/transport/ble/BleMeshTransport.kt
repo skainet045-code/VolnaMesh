@@ -1270,15 +1270,11 @@ class BleMeshTransport(
                 null
             }
             val validOffset = fullValue != null && offset in 0..fullValue.size
-            val maxReadBytes = ((serverPeerMtus[device.address] ?: DEFAULT_ATT_MTU) - 1).coerceAtLeast(1)
-            val responseValue = if (validOffset) {
-                fullValue!!.copyOfRange(offset, minOf(fullValue.size, offset + maxReadBytes))
-            } else {
-                null
-            }
+            // Android's GATT server API expects the complete characteristic value here;
+            // the offset is supplied separately so the stack can perform Read Blob responses.
             val status = if (validOffset) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
             runCatching {
-                gattServer?.sendResponse(device, requestId, status, offset, responseValue)
+                gattServer?.sendResponse(device, requestId, status, offset, fullValue)
             }
         }
 
