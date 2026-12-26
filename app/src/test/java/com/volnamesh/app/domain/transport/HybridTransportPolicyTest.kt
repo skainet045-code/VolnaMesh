@@ -8,14 +8,14 @@ import com.volnamesh.app.core.power.BatteryPowerPolicy
 
 class HybridTransportPolicyTest {
     @Test
-    fun bridgeRequiresUserPreferenceValidatedInternetAndBatteryBudget() {
+    fun bridgeAttemptsAreNotBlockedByDelayedNetworkValidationButRespectUserAndBattery() {
         assertTrue(HybridTransportPolicy.shouldRunInternetBridge(
             userEnabled = true,
             internetValidated = true,
             batteryPercent = 80,
             systemLow = false
         ))
-        assertFalse(HybridTransportPolicy.shouldRunInternetBridge(
+        assertTrue(HybridTransportPolicy.shouldRunInternetBridge(
             userEnabled = true,
             internetValidated = false,
             batteryPercent = 80,
