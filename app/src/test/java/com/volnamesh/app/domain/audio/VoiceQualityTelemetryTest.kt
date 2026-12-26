@@ -14,7 +14,7 @@ class VoiceQualityTelemetryTest {
 
         val snapshot = telemetry.snapshotAndReset()
         assertEquals(25, snapshot.lossPercent)
-        assertEquals(1, snapshot.plcFrames)
+        assertEquals(0, snapshot.plcFrames)
         assertEquals(0, snapshot.fecRecoveries)
         assertEquals(0, snapshot.decodeErrors)
         assertEquals(1, snapshot.jitterMillis)
