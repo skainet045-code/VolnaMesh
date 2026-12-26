@@ -393,7 +393,7 @@ class PttAudioRecorder(
             }
         }
 
-        if (completedMode == CaptureMode.PUSH_TO_TALK && downgradeForegroundService) {
+        if (completedMode == CaptureMode.PUSH_TO_TALK) {
             runCatching { rogerBeep.playAndVibrate() }
         }
     }
