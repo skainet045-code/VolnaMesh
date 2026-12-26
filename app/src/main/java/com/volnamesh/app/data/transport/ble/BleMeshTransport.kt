@@ -179,7 +179,7 @@ class BleMeshTransport(
             startPeerExpiryLoop()
             startAdvertising()
             startScanning()
-            mutableState.value = TransportStatus.CONNECTED
+            updatePeerCount()
         } catch (exception: Exception) {
             running = false
             peerExpiryJob?.cancel()
@@ -396,7 +396,7 @@ class BleMeshTransport(
                         try {
                             runCatching { scanner?.stopScan(scanCallback) }
                             startLegacyScanning()
-                            if (running) mutableState.value = TransportStatus.CONNECTED
+                            if (running) updateTransportStatusFromPeers()
                             break
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -786,6 +786,17 @@ class BleMeshTransport(
     private fun updatePeerCount() {
         val clientPeers = connectedGattPeers.values.count { it.characteristic != null }
         mutablePeerCount.value = (serverPeers.size + clientPeers).coerceAtMost(MAX_GATT_PEERS * 2)
+        updateTransportStatusFromPeers()
+    }
+
+    private fun updateTransportStatusFromPeers() {
+        if (!running) return
+        mutableState.value = if (mutablePeerCount.value > 0) {
+            TransportStatus.CONNECTED
+        } else {
+            // Advertising/scanning means the radio is active, not that a Mesh link exists.
+            TransportStatus.DEGRADED
+        }
     }
 
     private fun closeGattPeers() {
