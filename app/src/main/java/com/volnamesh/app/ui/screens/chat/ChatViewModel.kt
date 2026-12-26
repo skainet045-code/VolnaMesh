@@ -662,6 +662,9 @@ class ChatViewModel @Inject constructor(
         if (message.outgoing || message.text.isBlank() ||
             !inspectedReplyLanguageMessageIds.add(message.packetId)
         ) return
+        while (inspectedReplyLanguageMessageIds.size > MAX_INSPECTED_LANGUAGE_MESSAGES) {
+            inspectedReplyLanguageMessageIds.firstOrNull()?.let(inspectedReplyLanguageMessageIds::remove)
+        }
         viewModelScope.launch {
             try {
                 val language = withContext(Dispatchers.IO) {
@@ -699,6 +702,14 @@ class ChatViewModel @Inject constructor(
             if (peerPrevious == null || timestampEpochMillis >= peerPrevious.first) {
                 replyLanguageByPeer[senderId] = timestampEpochMillis to languageTag
             }
+        }
+        while (replyLanguageByChannel.size > MAX_REPLY_LANGUAGE_CHANNELS) {
+            val oldest = replyLanguageByChannel.minByOrNull { it.value.first }?.key ?: break
+            replyLanguageByChannel.remove(oldest)
+        }
+        while (replyLanguageByPeer.size > MAX_REPLY_LANGUAGE_PEERS) {
+            val oldest = replyLanguageByPeer.minByOrNull { it.value.first }?.key ?: break
+            replyLanguageByPeer.remove(oldest)
         }
     }
 
@@ -1091,6 +1102,9 @@ class ChatViewModel @Inject constructor(
         listOf(first, second).sorted().joinToString(":")
 
     companion object {
+        private const val MAX_INSPECTED_LANGUAGE_MESSAGES = 512
+        private const val MAX_REPLY_LANGUAGE_CHANNELS = 128
+        private const val MAX_REPLY_LANGUAGE_PEERS = 128
         private const val INCOMING_BATCH_SIZE = 128
         private const val INCOMING_RETRY_INTERVAL_MILLIS = 5_000L
         private const val INCOMING_CLEANUP_INTERVAL_MILLIS = 24 * 60 * 60 * 1_000L
