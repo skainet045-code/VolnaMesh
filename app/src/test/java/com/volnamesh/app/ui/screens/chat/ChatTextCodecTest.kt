@@ -1,5 +1,6 @@
 package com.volnamesh.app.ui.screens.chat
 
+import java.nio.charset.CharacterCodingException
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
@@ -52,4 +53,14 @@ class ChatTextCodecTest {
             // Expected strict UTF-8 decoding failure.
         }
     }
+    @Test
+    fun encodeRejectsUnpairedSurrogate() {
+        try {
+            ChatTextCodec.encode("\uD800")
+            fail("Expected malformed UTF-16 input to be rejected")
+        } catch (_: CharacterCodingException) {
+            // Expected: encoder must not silently replace malformed UTF-16.
+        }
+    }
+
 }

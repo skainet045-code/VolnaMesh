@@ -1,6 +1,7 @@
 package com.volnamesh.app.ui.screens.chat
 
 import java.nio.ByteBuffer
+import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 
@@ -14,7 +15,11 @@ internal object ChatTextCodec {
     fun encode(text: String): ByteArray {
         require(text.isNotBlank()) { "Chat message must not be blank" }
         require(text.length <= MAX_MESSAGE_CHARS) { "Chat message is too long" }
-        return text.toByteArray(StandardCharsets.UTF_8)
+        val encoded = StandardCharsets.UTF_8.newEncoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .encode(CharBuffer.wrap(text))
+        return ByteArray(encoded.remaining()).also { encoded.get(it) }
     }
 
     fun decode(bytes: ByteArray): String {
