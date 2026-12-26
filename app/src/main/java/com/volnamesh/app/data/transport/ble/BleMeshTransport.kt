@@ -173,6 +173,7 @@ class BleMeshTransport(
         @Volatile var localHandshakeProof: ByteArray? = null
         @Volatile var handshakeStage: ClientHandshakeStage = ClientHandshakeStage.NOT_STARTED
         @Volatile var authenticated: Boolean = false
+        @Volatile var handshakeTimeoutJob: Job? = null
         @Volatile var pendingWrite: CompletableDeferred<Boolean>? = null
         val writeMutex = Mutex()
     }
@@ -401,6 +402,13 @@ class BleMeshTransport(
             serviceUuid = SERVICE_UUID,
             startedAtEpochMillis = SystemClock.elapsedRealtime()
         )
+        peer.handshakeTimeoutJob?.cancel()
+        peer.handshakeTimeoutJob = peerExpiryScope.launch {
+            delay(BleIdentityHandshakeSession.DEFAULT_TIMEOUT_MILLIS)
+            if (running && !peer.authenticated &&
+                connectedGattPeers[address] === peer
+            ) invalidatePeer(address, peer)
+        }
         val characteristic = peer.identityCharacteristic ?: return invalidatePeer(address, peer)
         if (!runCatching { peer.gatt.readCharacteristic(characteristic) }.getOrDefault(false)) {
             invalidatePeer(address, peer)
@@ -1017,7 +1025,7 @@ class BleMeshTransport(
             value: ByteArray,
             status: Int
         ) {
-            acceptObservedIdentityHello(address, attemptId, gatt, characteristic, value, status)
+            handleClientIdentityRead(address, attemptId, gatt, characteristic, value, status)
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
@@ -1068,6 +1076,8 @@ class BleMeshTransport(
                         } else {
                             peer.authenticated = true
                             peer.handshakeStage = ClientHandshakeStage.COMPLETE
+                            peer.handshakeTimeoutJob?.cancel()
+                            peer.handshakeTimeoutJob = null
                             updatePeerCount()
                         }
                     }
