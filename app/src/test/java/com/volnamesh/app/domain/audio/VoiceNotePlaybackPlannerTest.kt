@@ -18,7 +18,7 @@ class VoiceNotePlaybackPlannerTest {
         assertNotNull(plan)
         assertEquals(8_000, plan?.sampleRateHz)
         assertEquals(2, plan?.frames?.size)
-        assertEquals(2L, plan?.totalSamples)
+        assertEquals(1_600L, plan?.totalSamples)
         assertEquals(200L, plan?.durationMillis)
     }
 
@@ -57,7 +57,7 @@ class VoiceNotePlaybackPlannerTest {
         sessionId = sessionId,
         sequenceNumber = sequence,
         sampleRateHz = 8_000,
-        sampleCount = 1,
-        encodedAudio = VoiceCodec.encode(shortArrayOf(100))
+        sampleCount = 800,
+        encodedAudio = VoiceCodec.encode(ShortArray(800) { 100 })
     )
 }
