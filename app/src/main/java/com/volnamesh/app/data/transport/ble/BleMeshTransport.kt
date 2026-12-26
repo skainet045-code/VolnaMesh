@@ -720,7 +720,20 @@ class BleMeshTransport(
                 updatePeerCount()
                 return
             }
-            if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                val peer = connectedGattPeers[address]
+                if (peer?.gatt === gatt && peer.attemptId == attemptId) {
+                    connectedGattPeers.remove(address, peer)
+                    peer.pendingWrite?.complete(false)
+                }
+                connectionAttempts.finish(address, attemptId)
+                connectingAddresses.remove(address)
+                runCatching { gatt.disconnect() }
+                runCatching { gatt.close() }
+                updatePeerCount()
+                return
+            }
+            if (newState == BluetoothProfile.STATE_CONNECTED) {
                 val peer = connectedGattPeers[address] ?: GattPeer(gatt, attemptId).also {
                     connectedGattPeers[address] = it
                 }
