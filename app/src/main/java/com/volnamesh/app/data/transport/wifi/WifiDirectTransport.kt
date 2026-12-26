@@ -20,6 +20,7 @@ import androidx.core.content.ContextCompat
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.transport.MeshTransport
+import com.volnamesh.app.domain.transport.MeshTransportDiagnostics
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
 import kotlinx.coroutines.CancellationException
@@ -66,7 +67,7 @@ import java.util.concurrent.ConcurrentHashMap
 class WifiDirectTransport(
     context: Context,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO
-) : MeshTransport {
+) : MeshTransport, MeshTransportDiagnostics {
     private val appContext = context.applicationContext
     private val wifiP2pManager = appContext.getSystemService(Context.WIFI_P2P_SERVICE)
         as? WifiP2pManager
@@ -74,6 +75,8 @@ class WifiDirectTransport(
     override val id: MeshTransportId = MeshTransportId.WIFI_DIRECT
 
     private val mutableState = MutableStateFlow(TransportStatus.STOPPED)
+    private val mutableDiagnosticMessage = MutableStateFlow<String?>(null)
+    override val diagnosticMessage: StateFlow<String?> = mutableDiagnosticMessage
     override val state: StateFlow<TransportStatus> = mutableState
 
     private val mutableIncoming = MutableSharedFlow<ByteArray>(
@@ -122,6 +125,7 @@ class WifiDirectTransport(
 
     override suspend fun start() {
         if (!started.compareAndSet(false, true)) return
+        mutableDiagnosticMessage.value = null
         mutableState.value = TransportStatus.CONNECTING
         try {
             checkPermissions()
@@ -153,6 +157,7 @@ class WifiDirectTransport(
             discoverPeers()
         } catch (exception: Exception) {
             started.set(false)
+            mutableDiagnosticMessage.value = exception.message?.take(240) ?: exception.javaClass.simpleName
             mutableState.value = TransportStatus.FAILED
             unregisterReceiver()
             throw exception
