@@ -139,8 +139,28 @@ class MeshForegroundService : Service() {
         audioRouteManager.start()
         if (managerStartJob?.isActive != true) {
             managerStartJob = serviceScope.launch {
-                runCatching { transportManager.start() }
-                runCatching { pttAudioPlayer.start() }
+                try {
+                    transportManager.start()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (exception: Exception) {
+                    showPttMessage(
+                        exception.message?.let { "Не удалось запустить Mesh: $it" }
+                            ?: "Не удалось запустить Mesh. Проверьте разрешения и повторите запуск."
+                    )
+                    return@launch
+                }
+
+                try {
+                    pttAudioPlayer.start()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (exception: Exception) {
+                    showPttMessage(
+                        exception.message?.let { "Mesh работает, но аудиоприём недоступен: $it" }
+                            ?: "Mesh работает, но аудиоприём недоступен."
+                    )
+                }
                 observeNotificationState()
             }
         }
