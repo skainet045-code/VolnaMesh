@@ -580,9 +580,13 @@ class ChatViewModel @Inject constructor(
         try {
             val key = channelKeys.keyFor(packet.channelId) ?: return
             val bytes = encryption.open(packet, key)
-            require(bytes.isNotEmpty() && bytes.size <= ImageCompressor.HARD_LIMIT_BYTES) {
+            require(bytes.size in 12..ImageCompressor.HARD_LIMIT_BYTES) {
                 "Изображение превышает допустимый размер"
             }
+            require(
+                bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x52, 0x49, 0x46, 0x46)) &&
+                    bytes.copyOfRange(8, 12).contentEquals(byteArrayOf(0x57, 0x45, 0x42, 0x50))
+            ) { "Пакет не содержит WebP-изображение" }
             val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
             require(options.outWidth in 1..ImageCompressor.MAX_SIDE &&
