@@ -4,11 +4,15 @@ import com.volnamesh.app.data.settings.AppSettingsStore
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Persists the one-shot claim before the network send, preventing duplicate alerts after process death. */
+/** Coordinates an atomic, process-death-safe one-shot claim for the 5% battery beacon. */
 @Singleton
 class DeadManBatteryMonitor @Inject constructor(
     private val settings: AppSettingsStore
 ) {
     suspend fun onBatteryChanged(percent: Int, charging: Boolean): Boolean =
         settings.claimBatteryBeacon(percent.coerceIn(0, 100), charging)
+
+    suspend fun markBeaconAccepted() = settings.completeBatteryBeacon()
+
+    suspend fun releaseUnsentClaim() = settings.releaseBatteryBeaconClaim()
 }
