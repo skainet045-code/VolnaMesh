@@ -108,6 +108,7 @@ class MeshForegroundService : Service() {
     private var wakeLockRenewalJob: Job? = null
     private var hardwarePttTimeoutJob: Job? = null
     private var batteryGuardReceiver: BatteryGuardReceiver? = null
+    private var batteryBeaconRetryJob: Job? = null
     private val recentSosAlertAt = mutableMapOf<String, Long>()
     private var mediaSession: MediaSession? = null
     private var audioWakeLock: PowerManager.WakeLock? = null
@@ -123,6 +124,7 @@ class MeshForegroundService : Service() {
         observeHardwarePttEvents()
         observeAudioWakeLock()
         registerBatteryGuardReceiver()
+        scheduleBatteryBeaconRetry()
     }
 
     @SuppressLint("MissingPermission")
@@ -160,6 +162,8 @@ class MeshForegroundService : Service() {
                 incomingInboxJob = null
                 incomingSosAlertJob?.cancel()
                 incomingSosAlertJob = null
+                batteryBeaconRetryJob?.cancel()
+                batteryBeaconRetryJob = null
                 runCatching { pttAudioRecorder.stop(downgradeForegroundService = false) }
                 runCatching { pttAudioPlayer.stop() }
                 runCatching { transportManager.stop() }
@@ -278,12 +282,11 @@ class MeshForegroundService : Service() {
                         throw cancelled
                     } catch (_: Exception) {
                         accepted = false
-                    } finally {
-                        runCatching {
-                            if (accepted) deadManBatteryMonitor.markBeaconAccepted()
-                            else deadManBatteryMonitor.releaseUnsentClaim()
-                        }
                     }
+                    val finalized = if (accepted) {
+                        runCatching { deadManBatteryMonitor.markBeaconAccepted() }.isSuccess
+                    } else false
+                    if (!accepted || !finalized) scheduleBatteryBeaconRetry()
                 }
             }
         }
@@ -294,6 +297,16 @@ class MeshForegroundService : Service() {
         } else {
             @Suppress("DEPRECATION")
             registerReceiver(receiver, filter)
+        }
+    }
+
+    private fun scheduleBatteryBeaconRetry() {
+        if (batteryBeaconRetryJob?.isActive == true) return
+        batteryBeaconRetryJob = serviceScope.launch(Dispatchers.IO) {
+            delay(BATTERY_BEACON_RETRY_INTERVAL_MILLIS)
+            val sticky = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            batteryGuardReceiver?.onReceive(this@MeshForegroundService, sticky)
+            batteryBeaconRetryJob = null
         }
     }
 
@@ -574,6 +587,7 @@ class MeshForegroundService : Service() {
         notificationJob?.cancel()
         incomingInboxJob?.cancel()
         incomingSosAlertJob?.cancel()
+        batteryBeaconRetryJob?.cancel()
         runCatching { mediaSession?.isActive = false }
         runCatching { mediaSession?.release() }
         mediaSession = null
@@ -839,6 +853,7 @@ class MeshForegroundService : Service() {
         private const val AUDIO_WAKE_LOCK_TIMEOUT_MILLIS = 5 * 60 * 1_000L
         private const val AUDIO_WAKE_LOCK_RENEW_INTERVAL_MILLIS = 2 * 60 * 1_000L
         private const val MAX_BATTERY_BEACON_LOCATION_AGE_MILLIS = 5 * 60 * 1_000L
+        private const val BATTERY_BEACON_RETRY_INTERVAL_MILLIS = 60_000L
         private const val SOS_ALERT_MAX_AGE_MILLIS = 5 * 60 * 1_000L
         private const val SOS_ALERT_FUTURE_TOLERANCE_MILLIS = 30_000L
         private const val SOS_ALERT_DEDUPLICATION_MILLIS = 30_000L
