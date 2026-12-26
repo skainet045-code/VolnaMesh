@@ -3,7 +3,7 @@ import java.util.Properties
 val releaseSigningProperties = Properties().apply {
     val propertiesFile = rootProject.file("keystore.properties")
     if (propertiesFile.isFile) {
-        propertiesFile.inputStream().use(::load)
+        propertiesFile.inputStream().use { input -> load(input) }
     }
 }
 val releaseStoreFile = providers.environmentVariable("RELEASE_STORE_FILE").orNull
