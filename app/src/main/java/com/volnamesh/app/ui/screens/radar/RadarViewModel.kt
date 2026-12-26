@@ -15,6 +15,7 @@ import com.volnamesh.app.domain.mesh.SosLocationPayload
 import com.volnamesh.app.domain.mesh.SosLocationPayloadCodec
 import com.volnamesh.app.domain.mesh.SignedSosEnvelope
 import com.volnamesh.app.domain.mesh.SignedSosEnvelopeCodec
+import com.volnamesh.app.domain.mesh.SosFreshnessPolicy
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -236,8 +237,12 @@ class RadarViewModel @Inject constructor(
         }.getOrNull() ?: return
 
         val now = System.currentTimeMillis()
-        if (payload.createdAtEpochMillis > now + FUTURE_TIMESTAMP_TOLERANCE_MS ||
-            now - payload.createdAtEpochMillis > SOS_MAX_AGE_MS
+        if (!SosFreshnessPolicy.isFresh(
+                createdAtEpochMillis = payload.createdAtEpochMillis,
+                nowEpochMillis = now,
+                maxAgeMillis = SOS_MAX_AGE_MS,
+                futureToleranceMillis = FUTURE_TIMESTAMP_TOLERANCE_MS
+            )
         ) return
 
         val target = Location("volnamesh-sos").apply {
