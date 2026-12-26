@@ -64,8 +64,12 @@ class PttAudioRecorder(
     private val rogerBeep: RogerBeep = RogerBeep(context),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val sampleRateHz: Int = SAMPLE_RATE_HZ,
-    /** Must return true only after a confirmed all-receiver Opus negotiation for this channel. */
-    private val isHdVoiceNegotiated: suspend (Int) -> Boolean = { false }
+    /** True only after the selected PTT recipient acknowledged Opus for this session. */
+    private val isHdVoiceNegotiated: suspend (Int) -> Boolean = { false },
+    /** Session ID shared with the peer during encrypted capability negotiation. */
+    private val negotiatedVoiceSessionId: suspend (Int) -> Long? = { null },
+    /** Null means broadcast; a negotiated private session returns its peer node ID. */
+    private val pttRecipientIdProvider: suspend (Int) -> String? = { null }
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -133,7 +137,14 @@ class PttAudioRecorder(
 
             // HD is opt-in and fail-safe: without a confirmed channel-wide negotiation,
             // keep the existing 8/16 kHz ADPCM path for every legacy receiver.
-            val useHdOpus = mode == CaptureMode.PUSH_TO_TALK && isHdVoiceNegotiated(channelId)
+            val negotiatedSessionId = if (mode == CaptureMode.PUSH_TO_TALK) {
+                negotiatedVoiceSessionId(channelId)
+            } else null
+            val pttRecipientId = if (mode == CaptureMode.PUSH_TO_TALK) {
+                pttRecipientIdProvider(channelId)
+            } else null
+            val useHdOpus = mode == CaptureMode.PUSH_TO_TALK &&
+                negotiatedSessionId != null && isHdVoiceNegotiated(channelId)
             val captureRateHz = if (useHdOpus) OpusVoiceCodec.SAMPLE_RATE_HZ else sampleRateHz
             val frameSamples = when {
                 useHdOpus -> OpusVoiceCodec.SAMPLES_PER_FRAME
@@ -195,7 +206,9 @@ class PttAudioRecorder(
             sequenceNumber = 0L
             mutableCaptureError.value = null
             mutableDroppedFrameCount.value = 0L
-            activeSessionId = (sessionRandom.nextLong() and Long.MAX_VALUE)
+            activeSessionId = negotiatedSessionId ?: (sessionRandom.nextLong() and Long.MAX_VALUE).let {
+                if (it == 0L) 1L else it
+            }
             mutableVoiceNoteMode.value = mode == CaptureMode.VOICE_NOTE
             mutableRecording.value = true
             transportManager.setPttActive(true)
@@ -263,6 +276,7 @@ class PttAudioRecorder(
                             plaintext = plaintext,
                             key = key,
                             senderId = nodeId,
+                            recipientId = pttRecipientId ?: MeshPacket.BROADCAST_RECIPIENT,
                             channelId = channelId,
                             payloadType = payloadType
                         )
