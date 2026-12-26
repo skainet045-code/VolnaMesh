@@ -176,6 +176,7 @@ class MeshForegroundService : Service() {
     private fun startVoiceNoteOutboxRetry() {
         if (voiceNoteOutboxRetryJob?.isActive == true) return
         voiceNoteOutboxRetryJob = serviceScope.launch(Dispatchers.IO) {
+            var retryDelayMillis = 5_000L
             while (true) {
                 val pending = try {
                     voiceNotePacketStore.pendingPackets()
@@ -183,6 +184,11 @@ class MeshForegroundService : Service() {
                     throw cancelled
                 } catch (_: Exception) {
                     emptyList()
+                }
+
+                if (pending.isEmpty()) {
+                    kotlinx.coroutines.delay(30_000L)
+                    continue
                 }
 
                 var acceptedCount = 0
@@ -209,7 +215,12 @@ class MeshForegroundService : Service() {
                         break
                     }
                 }
-                kotlinx.coroutines.delay(if (acceptedCount > 0) 1_000L else 10_000L)
+                retryDelayMillis = if (acceptedCount > 0) {
+                    5_000L
+                } else {
+                    (retryDelayMillis * 2L).coerceAtMost(60_000L)
+                }
+                kotlinx.coroutines.delay(retryDelayMillis)
             }
         }
     }
