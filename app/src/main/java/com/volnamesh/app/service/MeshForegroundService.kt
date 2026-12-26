@@ -51,7 +51,6 @@ import com.volnamesh.app.domain.mesh.SosLocationPayloadCodec
 import com.volnamesh.app.domain.mesh.SignedSosEnvelope
 import com.volnamesh.app.domain.mesh.SignedSosEnvelopeCodec
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
-import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.domain.audio.PttKeyAction
 import com.volnamesh.app.domain.transport.HybridTransportManager
@@ -258,7 +257,7 @@ class MeshForegroundService : Service() {
     }
 
     private suspend fun sendAutomaticBatteryBeacon(percent: Int) {
-        if (!transportManager.awaitStarted(1_000L)) {
+        if (!transportManager.awaitStarted(10_000L)) {
             showPttMessage("АВТО-МАЯК 5%: Mesh-транспорт не запущен, отправка невозможна.")
             return
         }
