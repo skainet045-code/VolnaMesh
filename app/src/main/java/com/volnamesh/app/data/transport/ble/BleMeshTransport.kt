@@ -109,6 +109,7 @@ class BleMeshTransport(
 
     private val mutableNearbyPeers = MutableStateFlow<List<BleDiscoveredPeer>>(emptyList())
     val nearbyPeers: StateFlow<List<BleDiscoveredPeer>> = mutableNearbyPeers.asStateFlow()
+    val isBluetoothEnabled: Boolean get() = runCatching { adapter?.isEnabled == true }.getOrDefault(false)
     val currentRadioMode: BleRadioMode get() = radioMode
     val configuredRadioMode: BleRadioMode get() = configuredRadioModeValue
 
