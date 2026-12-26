@@ -13,12 +13,14 @@ import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.audio.RogerBeep
 import com.volnamesh.app.data.chat.PacketReplayDao
 import com.volnamesh.app.data.chat.RoomPacketReplayStore
+import com.volnamesh.app.data.chat.RoomMeshPacketV2ReplayStore
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.data.transport.mqtt.InternetMqttTransport
 import com.volnamesh.app.data.transport.wifi.WifiDirectTransport
 import com.volnamesh.app.domain.audio.VoiceNoteReceiver
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.domain.mesh.PacketReplayStore
+import com.volnamesh.app.domain.mesh.MeshPacketV2ReplayStore
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.ui.screens.radar.CompassSensorManager
 import dagger.Module
@@ -78,6 +80,11 @@ object MeshModule {
     @Singleton
     fun providePacketReplayStore(dao: PacketReplayDao): PacketReplayStore =
         RoomPacketReplayStore(dao)
+
+    @Provides
+    @Singleton
+    fun provideMeshPacketV2ReplayStore(dao: PacketReplayDao): MeshPacketV2ReplayStore =
+        RoomMeshPacketV2ReplayStore(dao)
 
     @Provides
     @Singleton
