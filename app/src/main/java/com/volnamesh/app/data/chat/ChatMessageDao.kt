@@ -11,14 +11,20 @@ interface ChatMessageDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(message: ChatMessageEntity): Long
 
-    @Query("SELECT * FROM chat_messages WHERE channelId = :channelId AND recipientId = '*' ORDER BY timestampEpochMillis ASC")
+    @Query("SELECT * FROM chat_messages WHERE channelId = :channelId AND recipientId = '*' AND payloadType = 1 ORDER BY timestampEpochMillis ASC")
     fun observeChannel(channelId: Int): Flow<List<ChatMessageEntity>>
 
-    @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId ORDER BY timestampEpochMillis ASC")
+    @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId AND payloadType = 1 ORDER BY timestampEpochMillis ASC")
     fun observeConversation(conversationId: String): Flow<List<ChatMessageEntity>>
 
-    @Query("SELECT DISTINCT conversationId FROM chat_messages WHERE conversationId != '' ORDER BY conversationId")
+    @Query("SELECT DISTINCT conversationId FROM chat_messages WHERE conversationId != '' AND conversationId NOT LIKE 'voice-note:%' ORDER BY conversationId")
     fun observeConversationIds(): Flow<List<String>>
+
+    @Query("SELECT * FROM chat_messages WHERE conversationId = :sessionKey AND payloadType = 7 ORDER BY timestampEpochMillis ASC")
+    suspend fun getVoiceNotePackets(sessionKey: String): List<ChatMessageEntity>
+
+    @Query("DELETE FROM chat_messages WHERE conversationId = :sessionKey AND payloadType = 7")
+    suspend fun deleteVoiceNotePackets(sessionKey: String): Int
 
     @Query("DELETE FROM chat_messages WHERE timestampEpochMillis < :olderThan")
     suspend fun deleteOlderThan(olderThan: Long): Int
