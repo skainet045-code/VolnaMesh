@@ -197,7 +197,7 @@ class HybridTransportManager(
 
             jobs += scope.launch(dispatcher) {
                 combine(
-                    internetValidated,
+                    mutableInternetAvailable,
                     batteryStatus,
                     mutableRequestedBridge,
                     mutableEffectivePowerProfile
