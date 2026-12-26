@@ -30,7 +30,10 @@ data class VoiceControlMessage(
     val supportsOpus48Khz: Boolean = false,
     val lossPercent: Int = 0,
     val jitterMillis: Int = 0,
-    val roundTripMillis: Int = 0
+    val roundTripMillis: Int = 0,
+    val fecRecoveries: Int = 0,
+    val plcFrames: Int = 0,
+    val decodeErrors: Int = 0
 ) {
     init {
         require(channelId in 1..99)
@@ -42,9 +45,15 @@ data class VoiceControlMessage(
         require(lossPercent in 0..100)
         require(jitterMillis in 0..MAX_METRIC_MS)
         require(roundTripMillis in 0..MAX_METRIC_MS)
+        require(fecRecoveries in 0..MAX_COUNTER)
+        require(plcFrames in 0..MAX_COUNTER)
+        require(decodeErrors in 0..MAX_COUNTER)
         when (type) {
             VoiceControlType.CAPABILITY_REQUEST, VoiceControlType.CAPABILITY_ACK -> {
-                require(lossPercent == 0 && jitterMillis == 0 && roundTripMillis == 0)
+                require(
+                    lossPercent == 0 && jitterMillis == 0 && roundTripMillis == 0 &&
+                        fecRecoveries == 0 && plcFrames == 0 && decodeErrors == 0
+                )
             }
             VoiceControlType.QUALITY_REPORT -> Unit
         }
@@ -56,13 +65,14 @@ data class VoiceControlMessage(
     companion object {
         const val MAX_LIFETIME_MS = 60_000L
         const val MAX_METRIC_MS = 60_000
+        const val MAX_COUNTER = 65_535
     }
 }
 
 object VoiceControlMessageCodec {
     private const val MAGIC = 0x5643544c // VCTL
     private const val VERSION = 1
-    const val ENCODED_BYTES = 35
+    const val ENCODED_BYTES = 41
 
     fun encode(message: VoiceControlMessage): ByteArray {
         val flags = (if (message.supportsAdpcm) 1 else 0) or
@@ -79,6 +89,9 @@ object VoiceControlMessageCodec {
             .put(message.lossPercent.toByte())
             .putShort(message.jitterMillis.toShort())
             .putShort(message.roundTripMillis.toShort())
+            .putShort(message.fecRecoveries.toShort())
+            .putShort(message.plcFrames.toShort())
+            .putShort(message.decodeErrors.toShort())
             .putShort(0) // reserved; must remain zero in version 1
             .array()
     }
@@ -98,6 +111,9 @@ object VoiceControlMessageCodec {
         val loss = input.get().toInt() and 0xff
         val jitter = input.short.toInt() and 0xffff
         val rtt = input.short.toInt() and 0xffff
+        val fec = input.short.toInt() and 0xffff
+        val plc = input.short.toInt() and 0xffff
+        val decodeErrors = input.short.toInt() and 0xffff
         require(input.short.toInt() == 0) { "Unknown voice control reserved bits" }
         require(lifetime in 1..VoiceControlMessage.MAX_LIFETIME_MS.toInt())
         return VoiceControlMessage(
@@ -110,7 +126,10 @@ object VoiceControlMessageCodec {
             supportsOpus48Khz = flags and 2 != 0,
             lossPercent = loss,
             jitterMillis = jitter,
-            roundTripMillis = rtt
+            roundTripMillis = rtt,
+            fecRecoveries = fec,
+            plcFrames = plc,
+            decodeErrors = decodeErrors
         )
     }
 }
