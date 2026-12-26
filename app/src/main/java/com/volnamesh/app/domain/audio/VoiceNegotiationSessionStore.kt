@@ -76,6 +76,18 @@ class VoiceNegotiationSessionStore(
             ledger.selectedCodec(channelId, nowEpochMillis) == VoiceCodecId.OPUS
 
     @Synchronized
+    fun isCurrentPeerSession(
+        peerId: String,
+        channelId: Int,
+        sessionId: Long,
+        nowEpochMillis: Long = System.currentTimeMillis()
+    ): Boolean =
+        activePeerId == peerId.lowercase() &&
+            activeChannelId == channelId &&
+            activeSessionId == sessionId &&
+            nowEpochMillis <= expiresAtEpochMillis
+
+    @Synchronized
     fun sessionIdFor(channelId: Int): Long? =
         if (activeChannelId == channelId && System.currentTimeMillis() <= expiresAtEpochMillis) {
             activeSessionId
