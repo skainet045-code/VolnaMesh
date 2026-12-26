@@ -654,7 +654,23 @@ class BleMeshTransport(
                 connectingAddresses.remove(device.address)
                 return
             }
-            connectedGattPeers[device.address] = GattPeer(gatt)
+            val peer = GattPeer(gatt)
+            val existingPeer = connectedGattPeers.putIfAbsent(device.address, peer)
+            if (existingPeer != null && existingPeer.gatt !== gatt) {
+                runCatching { gatt.disconnect() }
+                runCatching { gatt.close() }
+                connectingAddresses.remove(device.address)
+                return
+            }
+            // stop() may race with connectGatt() returning. Do not leave a GATT
+            // handle in the peer map after shutdown, even if its callback arrived early.
+            if (!running && connectedGattPeers.remove(device.address, peer)) {
+                connectingAddresses.remove(device.address)
+                runCatching { gatt.disconnect() }
+                runCatching { gatt.close() }
+                updatePeerCount()
+                return
+            }
             updatePeerCount()
         } catch (_: SecurityException) {
             connectingAddresses.remove(device.address)
