@@ -27,6 +27,7 @@ import org.eclipse.paho.client.mqttv3.MqttCallback
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.MqttMessage
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -37,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap
  * test infrastructure and do not provide private topics, ACLs or delivery SLA.
  */
 class InternetMqttTransport(
-    private val clientId: String,
+    private val clientId: String = newAnonymousMqttClientId(),
     private val brokerPool: PublicBrokerPool = PublicBrokerPool(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : MeshTransport {
@@ -238,3 +239,8 @@ class InternetMqttTransport(
         private const val MAX_BACKOFF_MS = 30_000L
     }
 }
+
+
+/** 23-character anonymous MQTT identifier; no phone number or account data. */
+private fun newAnonymousMqttClientId(): String =
+    "volna_" + UUID.randomUUID().toString().replace("-", "").take(17)
