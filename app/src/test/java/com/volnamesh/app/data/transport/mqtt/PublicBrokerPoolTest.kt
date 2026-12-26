@@ -39,5 +39,7 @@ class PublicBrokerPoolTest {
         assertEquals(3, withFallback.brokers.count { it.scheme == "tcp" })
         assertTrue(withFallback.brokers.take(3).all { it.scheme == "ssl" })
         assertTrue(withFallback.brokers.drop(3).all { it.port == 1883 })
+        assertTrue(withFallback.failoverOrder(3).take(3).all { it.scheme == "ssl" })
+        assertTrue(withFallback.failoverOrder(3).drop(3).all { it.scheme == "tcp" })
     }
 }
