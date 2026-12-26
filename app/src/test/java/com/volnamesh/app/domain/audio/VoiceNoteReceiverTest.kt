@@ -48,6 +48,24 @@ class VoiceNoteReceiverTest {
         assertEquals(3, receiver.pendingSessionCount())
     }
 
+
+    @Test
+    fun recoversAfterMissingFrameArrivesLateAfterTransportReconnect() {
+        val receiver = VoiceNoteReceiver()
+        assertNull(receiver.accept("peer", 7, signal(VoiceNoteSignal.Started(91, 8_000, 1_000)), 1))
+        assertNull(receiver.accept("peer", 7, signal(VoiceNoteSignal.Finished(91, 3, 600)), 2))
+        assertNull(receiver.accept("peer", 7, frame(91, 0), 3))
+        assertNull(receiver.accept("peer", 7, frame(91, 2), 4))
+        assertEquals(1, receiver.pendingSessionCount())
+
+        // A delayed packet arrives after the transport reconnects.
+        val completed = receiver.accept("peer", 7, frame(91, 1), 5)
+        assertNotNull(completed)
+        assertTrue(completed!!.isComplete)
+        assertEquals(listOf(0L, 1L, 2L), completed.frames.map { it.sequenceNumber })
+        assertEquals(0, receiver.pendingSessionCount())
+    }
+
     private fun signal(value: VoiceNoteSignal): ByteArray = VoiceNoteSignalCodec.encode(value)
 
     private fun frame(session: Long, sequence: Long): ByteArray = VoiceFrameCodec.encode(
