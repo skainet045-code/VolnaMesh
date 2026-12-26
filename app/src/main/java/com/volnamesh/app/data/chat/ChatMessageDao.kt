@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -31,6 +32,15 @@ interface ChatMessageDao {
 
     @Query("DELETE FROM chat_messages WHERE conversationId = :sessionKey AND payloadType = 7")
     suspend fun deleteVoiceNotePackets(sessionKey: String): Int
+
+    @Transaction
+    suspend fun replaceVoiceNoteArchiveWithAbortTombstone(
+        sessionKey: String,
+        tombstone: ChatMessageEntity
+    ) {
+        deleteVoiceNotePackets(sessionKey)
+        insert(tombstone)
+    }
 
     @Query("DELETE FROM chat_messages WHERE timestampEpochMillis < :olderThan")
     suspend fun deleteOlderThan(olderThan: Long): Int
