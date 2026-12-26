@@ -46,6 +46,20 @@ class PacketDeduplicatorTest {
     }
 
     @Test
+    fun fingerprintExcludesMutableTtlButBindsAllImmutablePacketFields() {
+        val original = packet()
+        val fingerprint = MeshPacketFingerprint.compute(original)
+
+        assertTrue(fingerprint == MeshPacketFingerprint.compute(original.copy(ttl = 4)))
+        assertTrue(fingerprint != MeshPacketFingerprint.compute(original.copy(senderId = "fedcba9876543210")))
+        assertTrue(fingerprint != MeshPacketFingerprint.compute(original.copy(recipientId = "fedcba9876543210")))
+        assertTrue(fingerprint != MeshPacketFingerprint.compute(original.copy(channelId = 8)))
+        assertTrue(fingerprint != MeshPacketFingerprint.compute(original.copy(timestampEpochMillis = 1_001L)))
+        assertTrue(fingerprint != MeshPacketFingerprint.compute(original.copy(nonce = ByteArray(12) { 6 })))
+        assertTrue(fingerprint != MeshPacketFingerprint.compute(original.copy(encryptedPayload = byteArrayOf(3, 2, 1))))
+    }
+
+    @Test
     fun lruEvictionAllowsOldestFingerprintAfterCapacityIsExceeded() = runBlocking {
         val deduplicator = PacketDeduplicator(capacity = 2)
         val first = packet()
