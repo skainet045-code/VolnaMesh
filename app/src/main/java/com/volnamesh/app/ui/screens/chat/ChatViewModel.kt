@@ -120,7 +120,7 @@ class ChatViewModel @Inject constructor(
                     val processed = if (packet != null && ingress != null) {
                         processIncomingPacket(packet, ingress)
                     } else true
-                    if (processed) dao.deleteIncomingPacket(row.packetId)
+                    if (processed) dao.markIncomingPacketProcessed(row.packetId)
                 }
                 kotlinx.coroutines.delay(INCOMING_RETRY_INTERVAL_MILLIS)
             }
