@@ -5,6 +5,7 @@ import com.volnamesh.app.core.settings.MqttIdentityFactory
 import com.volnamesh.app.core.settings.MqttIdentityStore
 import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
+import com.volnamesh.app.domain.transport.MeshTransportDiagnostics
 import com.volnamesh.app.domain.transport.TransportStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -30,6 +31,9 @@ import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.MqttMessage
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import java.util.concurrent.ConcurrentHashMap
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 /**
  * Optional Internet bridge using public TLS MQTT brokers.
@@ -44,7 +48,7 @@ class InternetMqttTransport(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val identityStore: MqttIdentityStore? = null,
     initialNodeId: String? = null
-) : MeshTransport {
+) : MeshTransport, MeshTransportDiagnostics {
     init {
         require(clientId.matches(Regex("[A-Za-z0-9_-]{1,23}"))) {
             "MQTT clientId must contain 1–23 safe ASCII characters"
@@ -55,6 +59,9 @@ class InternetMqttTransport(
 
     private val mutableState = MutableStateFlow(TransportStatus.STOPPED)
     override val state: StateFlow<TransportStatus> = mutableState
+
+    private val mutableDiagnosticMessage = MutableStateFlow<String?>(null)
+    override val diagnosticMessage: StateFlow<String?> = mutableDiagnosticMessage
 
     private val mutableIncoming = MutableSharedFlow<ByteArray>(
         replay = 0,
@@ -92,6 +99,7 @@ class InternetMqttTransport(
 
     override suspend fun start() {
         if (running) return
+        mutableDiagnosticMessage.value = null
         activeClientId = identityStore?.getOrCreateClientId() ?: clientId
         localNodeId = localNodeId?.let { nodeId ->
             identityStore?.getOrCreateSenderId(nodeId) ?: MqttIdentityFactory.validateSenderId(nodeId)
@@ -142,6 +150,7 @@ class InternetMqttTransport(
             mutableState.value = TransportStatus.CONNECTING
 
             if (connectUsingBrokerPool()) {
+                mutableDiagnosticMessage.value = null
                 mutableState.value = TransportStatus.CONNECTED
                 backoffMs = INITIAL_BACKOFF_MS
                 reconnectSignals.receive()
@@ -158,8 +167,9 @@ class InternetMqttTransport(
     private suspend fun connectUsingBrokerPool(): Boolean {
         val startIndex = nextBrokerIndex
         val ordered = brokerPool.failoverOrder(startIndex)
+        val failures = mutableListOf<String>()
 
-        ordered.forEachIndexed { offset, endpoint ->
+        ordered.forEach { endpoint ->
             if (!running) return false
             val endpointIndex = brokerPool.brokers.indexOf(endpoint)
             val candidate = MqttAsyncClient(endpoint.serverUri, activeClientId, MemoryPersistence())
@@ -184,7 +194,8 @@ class InternetMqttTransport(
             } catch (cancelled: CancellationException) {
                 withContext(dispatcher) { runCatching { candidate.close() } }
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (exception: Exception) {
+                failures += describeConnectionFailure(endpoint.host, exception)
                 withContext(dispatcher) {
                     runCatching { candidate.disconnectForcibly(0L, 500L) }
                     runCatching { candidate.close() }
@@ -192,6 +203,7 @@ class InternetMqttTransport(
             }
         }
 
+        mutableDiagnosticMessage.value = failures.distinct().joinToString("; ").take(MAX_DIAGNOSTIC_LENGTH)
         nextBrokerIndex = (startIndex + 1) % brokerPool.brokers.size
         return false
     }
@@ -211,6 +223,19 @@ class InternetMqttTransport(
         }
     }
 
+    private fun describeConnectionFailure(host: String, error: Throwable): String {
+        val cause = generateSequence(error) { it.cause }.firstOrNull {
+            it is UnknownHostException || it is SocketTimeoutException || it is SSLException
+        } ?: error
+        val reason = when (cause) {
+            is UnknownHostException -> "ошибка DNS (имя брокера не найдено)"
+            is SocketTimeoutException -> "тайм-аут TCP/TLS-соединения"
+            is SSLException -> "ошибка TLS-сертификата или рукопожатия"
+            else -> "ошибка MQTT${(cause as? org.eclipse.paho.client.mqttv3.MqttException)?.let { " (код ${it.reasonCode})" } ?: ""}"
+        }
+        return "$host: $reason"
+    }
+
     private fun createConnectOptions() = MqttConnectOptions().apply {
         isCleanSession = true
         isAutomaticReconnect = false
@@ -223,6 +248,8 @@ class InternetMqttTransport(
         override fun connectionLost(cause: Throwable?) {
             if (!running) return
             mutableState.value = TransportStatus.DEGRADED
+            mutableDiagnosticMessage.value = cause?.let { describeConnectionFailure("активный брокер", it) }
+                ?: "Соединение с MQTT-брокером потеряно. Повторяем подключение."
             reconnectSignals.trySend(Unit)
         }
 
@@ -256,6 +283,7 @@ class InternetMqttTransport(
         private const val CONNECT_TIMEOUT_MS = 12_000L
         private const val SUBSCRIBE_TIMEOUT_MS = 5_000L
         private const val DISCONNECT_TIMEOUT_MS = 1_000L
+        private const val MAX_DIAGNOSTIC_LENGTH = 500
         private const val INITIAL_BACKOFF_MS = 1_000L
         private const val MAX_BACKOFF_MS = 30_000L
     }
