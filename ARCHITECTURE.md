@@ -2,6 +2,8 @@
 
 Проект использует **Clean Architecture + MVVM**. Экраны не зависят от конкретных сетевых API, транспортные ошибки не проникают в UI, а Mesh-маршрутизация не знает о физическом канале доставки.
 
+BLE service advertisement currently carries an 8-byte random node ID and an SOS flag without a device signature. Radar therefore labels these values as unverified beacon claims; they must not be treated as authenticated identity or proof of a real SOS. Mesh SOS location packets are AES-GCM protected with the channel key, which verifies integrity only for holders of that shared key; it does not uniquely authenticate the sending device because any channel member can construct a valid packet. A production identity layer still needs a device-key-bound node ID, signature verification, key rotation/revocation policy, and authenticated SOS envelope.
+
 ## Слои и пакеты
 
 - **presentation** — Compose UI, Material 3, navigation, ViewModel и UI-state.
