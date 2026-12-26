@@ -198,13 +198,10 @@ class PttAudioPlayer(
                                     break
                                 }
                                 if (track == null || trackRate != request.plan.sampleRateHz) {
-                                    runCatching { track?.pause() }
-                                    runCatching { track?.flush() }
-                                    runCatching { track?.release() }
-                                    track = createTrack(request.plan.sampleRateHz)
+                                    track = replaceTrack(track, request.plan.sampleRateHz)
                                     trackRate = request.plan.sampleRateHz
                                     val created = track
-                                    if (created == null || runCatching { created.play() }.isFailure) {
+                                    if (created == null) {
                                         completed = false
                                         break
                                     }
@@ -223,6 +220,8 @@ class PttAudioPlayer(
                                     }.getOrNull()
                                     if (written == null || written <= 0) {
                                         completed = false
+                                        track = replaceTrack(track, null)
+                                        trackRate = 0
                                         break
                                     }
                                     offset += written
