@@ -6,6 +6,7 @@ import com.volnamesh.app.core.crypto.ChannelKeyProvider
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.chat.ChatMessageDao
+import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.chat.ChatMessageEntity
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
@@ -43,7 +44,8 @@ data class ChatUiState(
     val draft: String = "",
     val localNodeId: String = "",
     val error: String? = null,
-    val sending: Boolean = false
+    val sending: Boolean = false,
+    val recordingVoiceNote: Boolean = false
 )
 
 @HiltViewModel
@@ -52,7 +54,8 @@ class ChatViewModel @Inject constructor(
     private val identity: NodeIdentityStore,
     private val channelKeys: ChannelKeyProvider,
     private val encryption: MeshPacketEncryption,
-    private val transport: HybridTransportManager
+    private val transport: HybridTransportManager,
+    private val recorder: PttAudioRecorder
 ) : ViewModel() {
     private val localNodeId = identity.getOrCreateNodeId()
     private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
@@ -98,6 +101,34 @@ class ChatViewModel @Inject constructor(
 
     fun updateDraft(value: String) {
         mutableState.value = mutableState.value.copy(draft = value.take(MAX_MESSAGE_CHARS))
+    }
+
+    fun startVoiceNote() {
+        val channelId = mutableState.value.channelId
+        viewModelScope.launch {
+            runCatching { recorder.startVoiceNote(channelId) }
+                .onSuccess { started ->
+                    if (started) mutableState.value = mutableState.value.copy(recordingVoiceNote = true, error = null)
+                }
+                .onFailure { error ->
+                    mutableState.value = mutableState.value.copy(error = error.message ?: "Не удалось начать запись")
+                }
+        }
+    }
+
+    fun stopVoiceNote() {
+        viewModelScope.launch {
+            runCatching { recorder.stop() }
+                .onSuccess {
+                    mutableState.value = mutableState.value.copy(recordingVoiceNote = false)
+                }
+                .onFailure { error ->
+                    mutableState.value = mutableState.value.copy(
+                        recordingVoiceNote = false,
+                        error = error.message ?: "Не удалось завершить голосовое сообщение"
+                    )
+                }
+        }
     }
 
     fun sendDraft() {
