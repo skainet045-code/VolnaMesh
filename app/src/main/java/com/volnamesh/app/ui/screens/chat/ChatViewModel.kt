@@ -401,7 +401,7 @@ class ChatViewModel @Inject constructor(
             // Do not expose cryptographic/parser details, but make packet loss observable.
             val current = mutableState.value
             mutableState.value = current.copy(
-                incomingVoiceNoteErrors = current.incomingVoiceNoteErrors + 1,
+                incomingPacketErrors = current.incomingPacketErrors + 1,
                 error = "Голосовой пакет не прошёл проверку и не был сохранён"
             )
         }
