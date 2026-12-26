@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import android.view.KeyEvent
+import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.volnamesh.app.core.power.BatteryOptimizationHelper
 import com.volnamesh.app.presentation.onboarding.OnboardingPermissionPolicy
 import com.volnamesh.app.presentation.onboarding.OnboardingViewModel
 import com.volnamesh.app.presentation.onboarding.PermissionFeature
@@ -38,14 +41,19 @@ import com.volnamesh.app.ui.navigation.VolnaMainHost
 import com.volnamesh.app.ui.screens.chat.ChatViewModel
 import com.volnamesh.app.ui.screens.radar.RadarViewModel
 import com.volnamesh.app.ui.screens.radio.RadioViewModel
+import com.volnamesh.app.ui.screens.radio.PttViewModel
 import com.volnamesh.app.ui.screens.settings.ProfileViewModel
 import com.volnamesh.app.ui.theme.VolnaTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import android.content.pm.PackageManager
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private lateinit var onboardingViewModel: OnboardingViewModel
+    private lateinit var pttViewModel: PttViewModel
+
+    @Inject lateinit var batteryOptimizationHelper: BatteryOptimizationHelper
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -54,6 +62,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         onboardingViewModel = ViewModelProvider(this)[OnboardingViewModel::class.java]
+        pttViewModel = ViewModelProvider(this)[PttViewModel::class.java]
         val radioViewModel = ViewModelProvider(this)[RadioViewModel::class.java]
         val radarViewModel = ViewModelProvider(this)[RadarViewModel::class.java]
         val chatViewModel = ViewModelProvider(this)[ChatViewModel::class.java]
@@ -75,11 +84,11 @@ class MainActivity : ComponentActivity() {
                                 onRequestPermission = ::requestPermission,
                                 onOpenBatterySettings = ::openBatterySettings,
                                 onOpenAppSettings = ::openAppSettings,
-                                onStartBackgroundService = ::startBackgroundService
+                                onStartBackgroundService = { startBackgroundService(includeMicrophone = hasPermission(android.Manifest.permission.RECORD_AUDIO)) }
                             )
                             Button(
                                 onClick = {
-                                    startBackgroundService()
+                                    startBackgroundService(includeMicrophone = hasPermission(android.Manifest.permission.RECORD_AUDIO))
                                     showOnboarding = false
                                 },
                                 modifier = Modifier.align(Alignment.BottomCenter).padding(18.dp)
@@ -91,12 +100,31 @@ class MainActivity : ComponentActivity() {
                             radarViewModel = radarViewModel,
                             chatViewModel = chatViewModel,
                             profileViewModel = profileViewModel,
-                            onOpenBatterySettings = ::openBatterySettings
+                            onOpenBatterySettings = ::openBatterySettings,
+                            pttViewModel = pttViewModel,
+                            onOpenAutostartSettings = ::openAutostartSettings
                         )
                     }
                 }
             }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (::pttViewModel.isInitialized &&
+            pttViewModel.onHardwareKeyEvent(event.keyCode, event.action, event.repeatCount)
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onPause() {
+        if (::pttViewModel.isInitialized) pttViewModel.releaseActivePress()
+        super.onPause()
     }
 
     override fun onResume() {
@@ -126,13 +154,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openBatterySettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        } catch (_: ActivityNotFoundException) {
-            openAppSettings()
-        } catch (_: SecurityException) {
-            openAppSettings()
+        val result = batteryOptimizationHelper.requestIgnoreBatteryOptimizations(this)
+        val message = when (result) {
+            com.volnamesh.app.core.power.BatteryHelperResult.ALREADY_EXEMPT -> "Оптимизация батареи уже отключена для ВолнаMesh."
+            com.volnamesh.app.core.power.BatteryHelperResult.OPENED_REQUEST_DIALOG -> "Подтвердите исключение из оптимизации батареи."
+            com.volnamesh.app.core.power.BatteryHelperResult.OPENED_SYSTEM_SETTINGS,
+            com.volnamesh.app.core.power.BatteryHelperResult.OPENED_FALLBACK -> "Найдите ВолнаMesh и выберите режим без ограничений, если он доступен."
+            com.volnamesh.app.core.power.BatteryHelperResult.OPENED_OEM_AUTOSTART -> batteryOptimizationHelper.userGuidance
+            com.volnamesh.app.core.power.BatteryHelperResult.UNAVAILABLE -> "Откройте настройки приложения вручную. " + batteryOptimizationHelper.userGuidance
         }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun openAutostartSettings() {
+        val result = batteryOptimizationHelper.openAutostartSettings(this)
+        val message = batteryOptimizationHelper.userGuidance +
+            if (result == com.volnamesh.app.core.power.BatteryHelperResult.OPENED_OEM_AUTOSTART) {
+                " Разрешите автозапуск ВолнаMesh."
+            } else {
+                " Системная страница автозапуска не найдена; следуйте инструкции выше вручную."
+            }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     private fun openAppSettings() {
@@ -148,11 +190,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startBackgroundService() {
+    private fun startBackgroundService(includeMicrophone: Boolean = false) {
         try {
             ContextCompat.startForegroundService(
                 this,
-                MeshForegroundService.createStartIntent(this)
+                MeshForegroundService.createStartIntent(this, includeMicrophone = includeMicrophone)
             )
         } catch (exception: RuntimeException) {
             Toast.makeText(
