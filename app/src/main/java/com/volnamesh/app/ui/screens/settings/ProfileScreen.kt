@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -26,6 +28,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -33,6 +37,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -63,6 +70,15 @@ fun ProfileScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel) { viewModel.refreshBatteryOptimizationStatus() }
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refreshBatteryOptimizationStatus()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     Column(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -102,7 +118,7 @@ fun ProfileScreen(
             )
         }
         Text(
-            "Публичные брокеры — best effort: они видят IP, время и объём трафика. TLS защищает канал до брокера, но не скрывает эти метаданные.",
+            "Когда у вас есть интернет, телефон автоматически помогает передавать сообщения друзей без сети в общий канал. Соединение с брокером защищено TLS, а содержимое сообщений — AES-256-GCM. Публичный брокер всё ещё видит сетевые метаданные.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -157,8 +173,8 @@ fun ProfileScreen(
                 Text(
                     when {
                         !longRangeControlEnabled -> "Радиорежим управляется профилем энергопотребления"
-                        longRangeEnabled && codedPhySupported -> "Coded PHY доступен • фактически: $actualPhy"
-                        longRangeEnabled -> "Высокая мощность • совместимый режим BLE"
+                        longRangeEnabled && codedPhySupported -> "Поддерживается вашим смартфоном (увеличенная дальность Bluetooth 5.0+)"
+                        longRangeEnabled -> "Работает в стандартном режиме Bluetooth"
                         else -> "Стандартный режим BLE"
                     },
                     style = MaterialTheme.typography.bodySmall
@@ -189,8 +205,23 @@ fun ProfileScreen(
         )
 
         Text("ЗАЩИТА ОТ ОСТАНОВКИ В ФОНЕ", style = MaterialTheme.typography.titleMedium)
-        Button(onClick = onOpenBatterySettings, modifier = Modifier.fillMaxWidth()) {
-            Text("Запросить исключение из оптимизации батареи")
+        if (state.batteryOptimizationIgnored) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF123A2B)),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    "✓ Работа в фоне разрешена (оптимизация отключена)",
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    color = Color(0xFF00E676),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        } else {
+            Button(onClick = onOpenBatterySettings, modifier = Modifier.fillMaxWidth()) {
+                Text("Запросить исключение из оптимизации батареи")
+            }
         }
         OutlinedButton(onClick = onOpenAutostartSettings, modifier = Modifier.fillMaxWidth()) {
             Text("Открыть настройки автозапуска")
