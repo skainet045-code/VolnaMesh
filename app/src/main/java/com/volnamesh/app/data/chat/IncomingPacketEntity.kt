@@ -16,5 +16,6 @@ data class IncomingPacketEntity(
     @PrimaryKey val packetId: String,
     val ingress: String,
     val receivedAtEpochMillis: Long,
-    val encodedPacket: ByteArray
+    val encodedPacket: ByteArray,
+    val processed: Boolean = false
 )
