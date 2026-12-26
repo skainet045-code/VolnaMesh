@@ -68,12 +68,18 @@ fun RadarScreen(
     val context = LocalContext.current
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        ContextCompat.startForegroundService(
-            context,
-            MeshForegroundService.createStartIntent(context, includeLocation = true)
-        )
-        radarViewModel.startGroupSharing(radio.channelId)
+    ) { permissions ->
+        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            ContextCompat.startForegroundService(
+                context,
+                MeshForegroundService.createStartIntent(context, includeLocation = true)
+            )
+            radarViewModel.startGroupSharing(radio.channelId)
+        } else {
+            radarViewModel.startGroupSharing(radio.channelId)
+        }
     }
 
     DisposableEffect(radarViewModel) {
