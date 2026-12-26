@@ -31,6 +31,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -178,7 +179,7 @@ class PttAudioRecorder(
             val queue = Channel<ShortArray>(
                 capacity = SEND_QUEUE_CAPACITY,
                 onBufferOverflow = BufferOverflow.DROP_OLDEST,
-                onUndeliveredElement = { mutableDroppedFrameCount.value += 1L }
+                onUndeliveredElement = { mutableDroppedFrameCount.update { count -> count + 1L } }
             )
             frameChannel = queue
 
