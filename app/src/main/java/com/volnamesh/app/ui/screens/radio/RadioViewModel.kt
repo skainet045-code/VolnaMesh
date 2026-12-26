@@ -8,6 +8,12 @@ import com.volnamesh.app.core.crypto.ChannelKeyDerivation
 import com.volnamesh.app.core.crypto.InMemoryChannelKeyProvider
 import com.volnamesh.app.core.identity.LocalProfileStore
 import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.core.audio.AudioRouteManager
+import com.volnamesh.app.core.audio.AudioRoutePreference
+import com.volnamesh.app.core.audio.AudioRouteDevice
+import com.volnamesh.app.core.audio.PttChannelStore
+import com.volnamesh.app.core.power.PowerProfile
+import com.volnamesh.app.core.power.PowerProfileStore
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
@@ -55,7 +61,13 @@ data class RadioUiState(
     val passwordDialogVisible: Boolean = false,
     val pendingChannelId: Int? = null,
     val errorMessage: String? = null,
-    val infoMessage: String? = null
+    val infoMessage: String? = null,
+    val selectedPowerProfile: PowerProfile = PowerProfile.BALANCED,
+    val effectivePowerProfile: PowerProfile = PowerProfile.BALANCED,
+    val powerProfileAutomatic: Boolean = false,
+    val audioRoutePreference: AudioRoutePreference = AudioRoutePreference.AUTO,
+    val audioRouteDevice: AudioRouteDevice? = null,
+    val audioRouteLabel: String = "Автовыбор"
 )
 
 @HiltViewModel
@@ -67,17 +79,26 @@ class RadioViewModel @Inject constructor(
     private val player: PttAudioPlayer,
     private val channelKeys: InMemoryChannelKeyProvider,
     private val identityStore: NodeIdentityStore,
-    private val profileStore: LocalProfileStore
+    private val profileStore: LocalProfileStore,
+    private val powerProfileStore: PowerProfileStore,
+    private val pttChannelStore: PttChannelStore,
+    private val audioRouteManager: AudioRouteManager
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
         RadioUiState(
-            longRangeEnabled = bleTransport.currentRadioMode == BleRadioMode.TURBO,
+            longRangeEnabled = bleTransport.configuredRadioMode == BleRadioMode.TURBO,
             codedPhySupported = bleTransport.hardwareCapabilities?.codedPhySupported == true,
             extendedAdvertisingSupported =
                 bleTransport.hardwareCapabilities?.extendedAdvertisingSupported == true,
             actualPhy = bleTransport.actualPhy.value,
             nodeId = identityStore.getOrCreateNodeId(),
-            callSign = profileStore.callSign().orEmpty()
+            callSign = profileStore.callSign().orEmpty(),
+            selectedPowerProfile = powerProfileStore.selected.value,
+            effectivePowerProfile = transportManager.effectivePowerProfile.value.effective,
+            powerProfileAutomatic = transportManager.effectivePowerProfile.value.automatic,
+            audioRoutePreference = audioRouteManager.state.value.preference,
+            audioRouteDevice = audioRouteManager.state.value.selectedDevice,
+            audioRouteLabel = audioRouteManager.state.value.label
         )
     )
     val uiState: StateFlow<RadioUiState> = mutableState.asStateFlow()
@@ -127,6 +148,30 @@ class RadioViewModel @Inject constructor(
                 mutableState.update { it.copy(actualPhy = phy) }
             }
         }
+        viewModelScope.launch {
+            combine(powerProfileStore.selected, transportManager.effectivePowerProfile) { selected, effective ->
+                selected to effective
+            }.collect { (selected, effective) ->
+                mutableState.update {
+                    it.copy(
+                        selectedPowerProfile = selected,
+                        effectivePowerProfile = effective.effective,
+                        powerProfileAutomatic = effective.automatic
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            audioRouteManager.state.collect { route ->
+                mutableState.update {
+                    it.copy(
+                        audioRoutePreference = route.preference,
+                        audioRouteDevice = route.selectedDevice,
+                        audioRouteLabel = route.label
+                    )
+                }
+            }
+        }
     }
 
     fun refreshProfile() {
@@ -172,6 +217,7 @@ class RadioViewModel @Inject constructor(
                     passphrase = passphrase.toCharArray()
                 )
                 transportManager.updateChannelTopics(mapOf(channelId to privateTopic(channelId)))
+                pttChannelStore.setChannelId(channelId)
                 mutableState.update {
                     it.copy(
                         channelId = channelId,
@@ -197,6 +243,7 @@ class RadioViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 transportManager.updateChannelTopics(mapOf(channelId to topic))
+                pttChannelStore.setChannelId(channelId)
                 mutableState.update {
                     it.copy(
                         channelId = channelId,
@@ -228,6 +275,19 @@ class RadioViewModel @Inject constructor(
         transportManager.setBridgeEnabled(enabled)
     }
 
+    fun setPowerProfile(profile: PowerProfile) {
+        if (profile == PowerProfile.TURBO) transportManager.setBridgeEnabled(true)
+        powerProfileStore.select(profile)
+    }
+
+    fun toggleAudioRoute() {
+        audioRouteManager.toggleSpeakerHeadset()
+    }
+
+    fun setAudioRoutePreference(preference: AudioRoutePreference) {
+        audioRouteManager.setPreference(preference)
+    }
+
     fun startMeshService() {
         runCatching {
             ContextCompat.startForegroundService(
@@ -246,6 +306,12 @@ class RadioViewModel @Inject constructor(
      * wait for pointer release before this method returns.
      */
     suspend fun startPushToTalk(): Boolean = pttLifecycleMutex.withLock {
+        if (transportManager.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
+            mutableState.update {
+                it.copy(errorMessage = "Режим «Выживание»: исходящая PTT-передача отключена для экономии заряда. SOS и приём остаются доступны.")
+            }
+            return@withLock false
+        }
         if (recorder.isRecording.value) return@withLock false
         runCatching { recorder.startPushToTalk(mutableState.value.channelId) }
             .onFailure { exception ->
