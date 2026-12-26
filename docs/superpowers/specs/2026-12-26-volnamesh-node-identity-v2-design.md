@@ -135,3 +135,14 @@ The v1 legacy ID is the same 8-byte prefix, preserving the current derivation an
 - Proof verification checks the expected role and exact public key. Changing either nonce, service UUID, role, or signer key invalidates the proof. Fresh nonces must be generated for every GATT connection by the future transport integration.
 - Added tests for mutual proofs, identity spoofing, wrong key, wrong role, altered nonce, wrong service UUID, and malformed/truncated hello/proof frames.
 - This is protocol/domain groundwork only. `BleMeshTransport` still connects GATT peers using the legacy packet characteristic without running this handshake. Such peers remain unverified; the transport must not label them authenticated or route v2 direct messages to them until a bounded handshake state machine is integrated and tested.
+
+
+## BLE handshake session state machine
+
+- Added `BleIdentityHandshakeSession`, a transport-independent, synchronized state machine for a single GATT connection.
+- States are `WAITING_FOR_PEER_HELLO`, `WAITING_FOR_PEER_PROOF`, `AUTHENTICATED`, `REJECTED`, and `EXPIRED`.
+- A peer hello is accepted only when its full public-key fingerprint and P-256 key validate, its node ID differs from the local node, and its 32-byte nonce differs from the local nonce.
+- Each side creates exactly one role-bound local proof using a caller-supplied signer (intended to be `NodeIdentityStore.signWithDeviceKey`) and verifies the other side's proof against the remote public key.
+- Authentication is reached only after both local proof creation and peer proof verification. A rejected/expired session cannot be retried; duplicate local proofs are refused.
+- Default handshake deadline is 10 seconds, configurable only up to 30 seconds. The caller must enforce this deadline and close the associated GATT connection on rejection/expiry.
+- This remains a domain state machine, not yet wired to Android GATT callbacks or packet routing. Until that integration is complete, existing BLE peers must be treated as unauthenticated. No production transport behavior is changed in this increment.
