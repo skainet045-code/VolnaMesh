@@ -7,15 +7,15 @@ import androidx.room.Query
 import androidx.room.Transaction
 
 @Dao
-interface PacketReplayDao {
+abstract class PacketReplayDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insert(entry: PacketReplayEntity): Long
+    abstract suspend fun insert(entry: PacketReplayEntity): Long
 
     @Query("UPDATE packet_replay SET lastSeenEpochMillis = :observedAtEpochMillis WHERE fingerprint = :fingerprint")
-    suspend fun touch(fingerprint: String, observedAtEpochMillis: Long): Int
+    abstract suspend fun touch(fingerprint: String, observedAtEpochMillis: Long): Int
 
     @Query("DELETE FROM packet_replay WHERE lastSeenEpochMillis < :cutoffEpochMillis")
-    suspend fun deleteOlderThan(cutoffEpochMillis: Long): Int
+    abstract suspend fun deleteOlderThan(cutoffEpochMillis: Long): Int
 
     @Query(
         """
@@ -27,14 +27,15 @@ interface PacketReplayDao {
         )
         """
     )
-    suspend fun trimTo(maxEntries: Int): Int
+    abstract suspend fun trimTo(maxEntries: Int): Int
 
     /**
-     * The insert/check/touch/prune sequence is one SQLite transaction, so simultaneous
-     * BLE, Wi-Fi and MQTT deliveries cannot both claim first observation of one packet.
+     * Room generates an override that wraps the complete method body in one SQLite
+     * transaction. Concurrent transport callbacks therefore cannot both claim first
+     * observation of the same fingerprint.
      */
     @Transaction
-    suspend fun markIfNew(
+    open suspend fun markIfNew(
         fingerprint: String,
         observedAtEpochMillis: Long,
         retentionMillis: Long,
