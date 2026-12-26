@@ -937,7 +937,6 @@ class BleMeshTransport(
         private const val REQUESTED_MTU = 512
         private const val MAX_GATT_PEERS = 8
         private const val MAX_DISCOVERED_ADDRESSES = 128
-        private const val MAX_PENDING_TRANSFERS = 24
         private const val MAX_SOS_BEACON_PAYLOAD_BYTES = 64
         private const val SOS_FLAG = 0x01
         private const val GATT_WRITE_TIMEOUT_MS = 3_000L
