@@ -145,7 +145,7 @@ fun RadarScreen(
                 wifiEnabled = radar.wifiP2pEnabled,
                 wifiGroupFormed = radar.wifiGroupFormed,
                 wifiConnected = radar.wifiTransportStatus == com.volnamesh.app.domain.transport.TransportStatus.CONNECTED,
-                wifiPeerCount = radar.wifiPeers.size,
+                wifiPeerCount = radar.wifiConnectedCount,
                 onEnableBluetooth = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                 onDiscoverWifi = {
                     ContextCompat.startForegroundService(context, MeshForegroundService.createStartIntent(context))
