@@ -12,15 +12,17 @@ import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.transport.HybridTransportManager
-import com.volnamesh.app.domain.transport.NetworkMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
@@ -40,6 +42,7 @@ data class ChatUiState(
     val tab: ChatTab = ChatTab.CHANNEL,
     val channelId: Int = 1,
     val selectedPeerId: String? = null,
+    val peerIdDraft: String = "",
     val messages: List<ChatMessageUi> = emptyList(),
     val conversations: List<String> = emptyList(),
     val draft: String = "",
@@ -52,7 +55,7 @@ data class ChatUiState(
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     private val dao: ChatMessageDao,
-    private val identity: NodeIdentityStore,
+    identity: NodeIdentityStore,
     private val channelKeys: ChannelKeyProvider,
     private val encryption: MeshPacketEncryption,
     private val transport: HybridTransportManager,
@@ -62,6 +65,7 @@ class ChatViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
     val uiState: StateFlow<ChatUiState> = mutableState.asStateFlow()
     private var messageObservationJob: Job? = null
+    private val sendMutex = Mutex()
 
     init {
         viewModelScope.launch {
@@ -93,10 +97,27 @@ class ChatViewModel @Inject constructor(
         observeSelectedMessages()
     }
 
+    fun updatePeerIdDraft(value: String) {
+        val normalized = value.filterNot(Char::isWhitespace).take(NODE_ID_LENGTH)
+        mutableState.value = mutableState.value.copy(peerIdDraft = normalized, error = null)
+    }
+
     fun openPrivateConversation(peerId: String) {
-        if (peerId == localNodeId || peerId.isBlank()) return
+        val normalizedPeerId = peerId.trim().lowercase()
+        if (!normalizedPeerId.matches(NODE_ID_REGEX)) {
+            mutableState.value = mutableState.value.copy(error = "ID узла должен содержать 16 шестнадцатеричных символов")
+            return
+        }
+        if (normalizedPeerId == localNodeId.lowercase()) {
+            mutableState.value = mutableState.value.copy(error = "Нельзя открыть личный чат с собственным узлом")
+            return
+        }
         mutableState.value = mutableState.value.copy(
-            tab = ChatTab.PRIVATE, selectedPeerId = peerId, messages = emptyList()
+            tab = ChatTab.PRIVATE,
+            selectedPeerId = normalizedPeerId,
+            peerIdDraft = normalizedPeerId,
+            messages = emptyList(),
+            error = null
         )
         observeSelectedMessages()
     }
@@ -134,34 +155,39 @@ class ChatViewModel @Inject constructor(
     }
 
     fun sendDraft() {
-        val state = mutableState.value
-        val message = state.draft.trim()
-        if (message.isEmpty() || state.sending) return
         viewModelScope.launch {
-            mutableState.value = mutableState.value.copy(sending = true, error = null)
-            try {
-                val recipient = if (state.tab == ChatTab.PRIVATE) {
-                    state.selectedPeerId ?: error("Выбери собеседника")
-                } else MeshPacket.BROADCAST_RECIPIENT
-                val key = channelKeys.keyFor(state.channelId) ?: error("Канал закрыт: сначала введи пароль")
-                val packet = encryption.seal(
-                    plaintext = message.toByteArray(StandardCharsets.UTF_8),
-                    key = key,
-                    senderId = localNodeId,
-                    recipientId = recipient,
-                    channelId = state.channelId,
-                    payloadType = MeshPayloadType.TEXT
-                )
-                val accepted = withContext(Dispatchers.IO) { transport.send(packet) }
-                if (!accepted) error("Пакет не отправлен: нет активного транспорта")
-                dao.insert(packet.toEntity())
-                mutableState.value = mutableState.value.copy(draft = "")
-            } catch (exception: Exception) {
-                mutableState.value = mutableState.value.copy(
-                    error = exception.message ?: "Не удалось отправить сообщение"
-                )
-            } finally {
-                mutableState.value = mutableState.value.copy(sending = false)
+            sendMutex.withLock {
+                val state = mutableState.value
+                val message = state.draft.trim()
+                if (message.isEmpty()) return@withLock
+                mutableState.value = state.copy(sending = true, error = null)
+                try {
+                    val recipient = if (state.tab == ChatTab.PRIVATE) {
+                        state.selectedPeerId ?: error("Сначала укажи ID собеседника")
+                    } else MeshPacket.BROADCAST_RECIPIENT
+                    val key = channelKeys.keyFor(state.channelId)
+                        ?: error("Канал закрыт: сначала введи пароль")
+                    val packet = encryption.seal(
+                        plaintext = message.toByteArray(StandardCharsets.UTF_8),
+                        key = key,
+                        senderId = localNodeId,
+                        recipientId = recipient,
+                        channelId = state.channelId,
+                        payloadType = MeshPayloadType.TEXT
+                    )
+                    val accepted = withContext(Dispatchers.IO) { transport.send(packet) }
+                    if (!accepted) error("Пакет не отправлен: нет активного транспорта")
+                    dao.insert(packet.toEntity())
+                    mutableState.value = mutableState.value.copy(draft = "")
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (exception: Exception) {
+                    mutableState.value = mutableState.value.copy(
+                        error = exception.message ?: "Не удалось отправить сообщение"
+                    )
+                } finally {
+                    mutableState.value = mutableState.value.copy(sending = false)
+                }
             }
         }
     }
@@ -186,17 +212,24 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun persistIncoming(packet: MeshPacket) {
-        runCatching {
+        try {
             val key = channelKeys.keyFor(packet.channelId) ?: return
             val clear = encryption.open(packet, key)
             val text = String(clear, StandardCharsets.UTF_8)
             if (text.isBlank() || text.length > MAX_MESSAGE_CHARS) return
-            dao.insert(packet.toEntity(text))
+            dao.insert(packet.toEntity())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Invalid ciphertext or an unavailable local key must not terminate packet collection.
+            // Authentication failures are intentionally not exposed as message content.
         }
     }
 
-    private fun MeshPacket.toEntity(clearText: String? = null): ChatMessageEntity {
-        val conversation = if (recipientId == MeshPacket.BROADCAST_RECIPIENT) "" else conversationId(senderId, recipientId)
+    private fun MeshPacket.toEntity(): ChatMessageEntity {
+        val conversation = if (recipientId == MeshPacket.BROADCAST_RECIPIENT) {
+            ""
+        } else conversationId(senderId, recipientId)
         return ChatMessageEntity(
             packetId = packetId.toString(),
             channelId = channelId,
@@ -210,7 +243,7 @@ class ChatViewModel @Inject constructor(
         )
     }
 
-    private fun toUi(row: ChatMessageEntity): ChatMessageUi? = runCatching {
+    private fun toUi(row: ChatMessageEntity): ChatMessageUi? = try {
         val packet = MeshPacketCodec.decode(row.encodedPacket)
         val key = channelKeys.keyFor(packet.channelId) ?: return null
         val clear = encryption.open(packet, key)
@@ -222,10 +255,16 @@ class ChatViewModel @Inject constructor(
             outgoing = row.senderId == localNodeId,
             routeLabel = row.routeLabel
         )
-    }.getOrNull()
+    } catch (_: Exception) {
+        null
+    }
 
     private fun conversationId(first: String, second: String): String =
         listOf(first, second).sorted().joinToString(":")
 
-    companion object { private const val MAX_MESSAGE_CHARS = 4_000 }
+    companion object {
+        private const val MAX_MESSAGE_CHARS = 4_000
+        private const val NODE_ID_LENGTH = 16
+        private val NODE_ID_REGEX = Regex("[a-f0-9]{16}")
+    }
 }
