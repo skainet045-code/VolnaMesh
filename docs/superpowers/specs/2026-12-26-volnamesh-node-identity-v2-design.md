@@ -1,0 +1,105 @@
+# VolnaMesh Node Identity v2 — Design
+
+Status: proposed protocol migration; not yet implemented.
+Branch: `stage-5a-ptt-radar-ui`.
+Current wire protocol remains MeshPacket v1 with 64-bit hexadecimal node IDs.
+
+## Goals
+
+- Increase the cryptographic node fingerprint from 64 to 128 bits.
+- Preserve the compact 8-byte BLE discovery payload where the legacy advertising budget requires it.
+- Avoid silently treating a short BLE hint as an authenticated identity.
+- Permit mixed-version networks during migration without truncating a v2 identity into an ambiguous v1 identity.
+- Keep existing packet encryption, replay protection, Room history, and direct-message routing coherent.
+
+## Identity representation
+
+Derive one canonical 128-bit identity:
+
+`fullNodeId = lowercaseHex(SHA-256(X.509-encoded EC P-256 public key)[0..15])`
+
+The canonical v2 ID is exactly 32 lowercase hexadecimal characters (16 bytes).
+
+The BLE discovery hint remains 8 bytes and is defined as the first 8 bytes of the canonical v2 ID. It is a lossy discovery hint only. It MUST NOT be used as a unique database key, a recipient address, a signature identity, or an authorization decision.
+
+The v1 legacy ID is the same 8-byte prefix, preserving the current derivation and allowing a device to expose its legacy address while negotiating with v1 peers. A collision between two full IDs with the same prefix must be treated as an ambiguous hint, never resolved by selecting the first peer.
+
+## Wire protocol
+
+### MeshPacket v1
+
+- Keep the existing VMSH version 1 encoding and 8-byte node IDs unchanged.
+- Continue to accept v1 packets during the compatibility window.
+- Never put a 32-character v2 ID into a v1 sender/recipient field by truncation.
+
+### MeshPacket v2
+
+- Use the existing VMSH magic with version byte 2.
+- Encode sender and recipient as fixed 16-byte binary IDs; reserve a distinct recipient-kind byte for broadcast rather than the string `*`.
+- Preserve packet UUID, channel, TTL, payload type, timestamp, nonce, ciphertext bounds, and strict trailing-byte rejection.
+- Version 2 must be rejected by v1 decoders; no silent downgrade or reinterpretation.
+- Packet encryption AAD must bind the wire protocol version and the complete 128-bit sender/recipient identities. TTL remains excluded because relay decrements it.
+
+### Signed SOS
+
+- Introduce VMS2 signed SOS envelope version 2 with 16-byte sender identity and the same packet UUID/channel/location/time binding.
+- Verify that the embedded P-256 public key hashes to the full 128-bit ID.
+- Keep VMS1 verification only for explicitly negotiated v1 peers during migration; never accept VMS1 as proof of a v2 identity.
+- Apply the existing SOS freshness policy after signature verification.
+
+## BLE discovery and authenticated peer resolution
+
+- Keep the legacy 8-byte hint in the BLE service-data payload to fit the legacy advertising/scan-response budget.
+- The hint is explicitly untrusted and may collide or be spoofed.
+- On GATT connection, exchange protocol capabilities and full public-key-derived identity using a bounded, versioned handshake.
+- Require a challenge/response signed by the peer's Android Keystore P-256 key before binding the GATT connection to a full node ID.
+- Bind the handshake transcript to both nonces, both full node IDs, negotiated protocol version, and the GATT service UUID.
+- Apply strict handshake timeout, maximum frame size, replay protection, and per-connection state. A failed or unsupported handshake must not be surfaced as an authenticated peer.
+- Legacy peers can remain visible as unverified v1 peers; they must not be promoted to verified v2 identity based on the 8-byte hint.
+
+## Persistence and migration
+
+- Add a Room schema migration before persisting v2 identity references.
+- Store canonical full IDs in new columns/tables; do not overwrite historical v1 sender/recipient strings in place.
+- Add an explicit protocol-version field to persisted packet metadata or derive it from the encoded packet version.
+- Keep packet UUID uniqueness and replay fingerprints version-aware. Replay fingerprints must include the complete encoded authenticated packet identity but ignore mutable TTL as the current store does.
+- Direct conversations must use canonical full IDs for v2. Historical v1 conversations remain addressable and visibly marked legacy until the user rebinds a verified peer.
+- Never automatically merge two v1 contacts solely because their short IDs collide with a v2 prefix.
+- On reinstall or device migration, Android Keystore may generate a new key and therefore a new identity. Provide a peer re-verification / re-invite flow; do not promise cloud-restored identity continuity.
+
+## Mixed-version policy
+
+- Capability negotiation occurs before selecting packet format.
+- Use v2 only when the remote peer has completed the authenticated v2 handshake.
+- Use v1 only for explicitly identified legacy peers and only with the legacy 64-bit address.
+- Broadcast routing may carry both protocol encodings during the transition only if duplicate delivery is prevented by a shared logical message ID and replay policy.
+- Never downgrade an authenticated v2 session after a handshake failure without surfacing the downgrade and re-establishing a fresh legacy session.
+
+## Rollout sequence
+
+1. Add pure domain types and tests for 128-bit canonical IDs and 64-bit BLE hints; no production wire changes.
+2. Add MeshPacket v2 codec with strict v1/v2 golden vectors and malformed-input tests.
+3. Add v2 AES-GCM AAD binding and Room migration/replay-store tests.
+4. Add signed SOS VMS2 codec and mixed VMS1/VMS2 policy tests.
+5. Implement BLE authenticated GATT capability/key challenge handshake.
+6. Implement peer directory, collision handling, private-chat rebind, and legacy UI labels.
+7. Enable v2 behind a capability gate; observe CI and conduct multi-device testing before defaulting to v2.
+
+## Explicit non-goals for the first migration
+
+- No claim that BLE advertisements are authenticated.
+- No automatic key rotation, revocation, or global trust directory.
+- No silent migration of legacy contacts to full IDs.
+- No truncation-based fallback for direct messages.
+- No claim of physical range guarantees from BLE Coded PHY.
+
+## Acceptance criteria
+
+- Existing v1 codec vectors remain byte-for-byte unchanged.
+- A v2 full ID has 128 bits and its BLE hint has exactly 64 bits.
+- Two different full IDs sharing the same BLE hint are represented as ambiguous, not merged.
+- V1 decoders reject v2 packets and v2 decoders reject malformed/unknown versions.
+- Signatures cannot be moved across sender IDs, packet UUIDs, channels, or protocol versions.
+- Room migration preserves existing history and replay protection.
+- Authenticated GATT identity is based on a challenge signed by the corresponding private key, never on advertisement data.
+- Unit tests, lint, debug/release builds, and multi-device interoperability checks pass before release.
