@@ -273,7 +273,7 @@ class WifiDirectTransport(
                         WifiP2pManager.WIFI_P2P_STATE_DISABLED
                     )
                     mutableState.value = if (
-                        false
+                        started.get() && activeSocket?.isConnected == true && activeSocket?.isClosed == false
                     ) TransportStatus.CONNECTED else TransportStatus.DEGRADED
                 }
 
