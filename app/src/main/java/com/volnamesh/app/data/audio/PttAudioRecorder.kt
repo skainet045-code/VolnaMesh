@@ -247,7 +247,7 @@ class PttAudioRecorder(
                                 )
                             }
                         } else {
-                            val duration = (SystemClock.elapsedRealtime() - startedAtElapsed)
+                            val duration = (sentFrames.toLong() * frameSamples * 1_000L / sampleRateHz)
                                 .coerceIn(1L, VoiceNoteAssembler.MAX_DURATION_MILLIS)
                             check(
                                 sendVoiceNoteSignal(
@@ -343,7 +343,7 @@ class PttAudioRecorder(
         }
 
     suspend fun stop(downgradeForegroundService: Boolean = true) = lifecycleMutex.withLock {
-        if (!mutableRecording.value && activeRecorder == null) return@withLock
+        if (!mutableRecording.value && activeRecorder == null && sendJob?.isActive != true) return@withLock
         val completedMode = activeMode
         downgradeForegroundServiceOnStop = downgradeForegroundService
         mutableRecording.value = false
