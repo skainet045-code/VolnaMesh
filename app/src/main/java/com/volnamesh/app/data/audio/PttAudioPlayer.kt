@@ -204,11 +204,8 @@ class PttAudioPlayer(
                                 ) {
                                     val written = runCatching {
                                         output.write(pcm, offset, pcm.size - offset, WRITE_BLOCKING)
-                                    }.getOrElse {
-                                        completed = false
-                                        break
-                                    }
-                                    if (written <= 0) {
+                                    }.getOrNull()
+                                    if (written == null || written <= 0) {
                                         completed = false
                                         break
                                     }
