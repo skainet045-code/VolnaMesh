@@ -70,6 +70,7 @@ class HybridTransportManager(
     private val mutablePttActive = MutableStateFlow(false)
     private val mutableEffectiveBridge = MutableStateFlow(false)
     private val mutableNetworkMode = MutableStateFlow(NetworkMode.OFFLINE_MESH)
+    private val mutableInternetAvailable = MutableStateFlow(internetValidated.value)
     private val mutableEffectivePowerProfile = MutableStateFlow(
         PowerProfilePolicy.resolve(
             selectedPowerProfile.value,
@@ -111,6 +112,16 @@ class HybridTransportManager(
         settingsStore?.let { store ->
             scope.launch(dispatcher) {
                 store.bridgeEnabled.collect { mutableRequestedBridge.value = it }
+            }
+        }
+        scope.launch(dispatcher) {
+            internetValidated.collect { available ->
+                if (available) {
+                    mutableInternetAvailable.value = true
+                } else {
+                    delay(INTERNET_DISCONNECT_DEBOUNCE_MILLIS)
+                    if (!internetValidated.value) mutableInternetAvailable.value = false
+                }
             }
         }
         scope.launch(dispatcher) {
@@ -211,11 +222,10 @@ class HybridTransportManager(
                 combine(
                     bleTransport.state,
                     wifiTransport.state,
-                    mqttTransport.state
-                ) { bleState, wifiState, mqttState ->
+                    mutableInternetAvailable
+                ) { bleState, wifiState, internetAvailable ->
                     HybridTransportPolicy.resolveNetworkMode(
-                        mqttConnected = mqttState == TransportStatus.CONNECTED &&
-                            mutableEffectiveBridge.value,
+                        mqttConnected = internetAvailable,
                         localMeshConnected = bleState == TransportStatus.CONNECTED ||
                             wifiState == TransportStatus.CONNECTED
                     )
@@ -381,6 +391,7 @@ class HybridTransportManager(
 
     companion object {
         private const val INCOMING_PACKET_CAPACITY = 64
+        private const val INTERNET_DISCONNECT_DEBOUNCE_MILLIS = 5_000L
         private const val MAX_ENCODED_PACKET_BYTES = 300 * 1024
         private const val DEFAULT_CHANNEL_ID = 1
         private const val PUBLIC_CHANNEL_TOPIC = "volnamesh/v1/ch/public"
