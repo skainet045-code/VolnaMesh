@@ -1298,6 +1298,8 @@ class BleMeshTransport(
     }
 
     companion object {
+        private const val IDENTITY_HELLO_MAGIC = 0x564D4832 // VMH2
+        private const val IDENTITY_PROOF_MAGIC = 0x564D5032 // VMP2
         val SERVICE_UUID: UUID = UUID.fromString("c6c4a1e0-5e0b-4c5a-9b91-2e3b2c7e4101")
         val PACKET_CHARACTERISTIC_UUID: UUID =
             UUID.fromString("c6c4a1e1-5e0b-4c5a-9b91-2e3b2c7e4101")
