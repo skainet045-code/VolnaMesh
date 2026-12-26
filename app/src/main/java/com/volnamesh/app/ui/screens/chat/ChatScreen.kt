@@ -83,7 +83,11 @@ fun ChatScreen(
     ) { saved ->
         val uri = cameraUri
         cameraUri = null
-        if (saved && uri != null) viewModel.sendPhoto(uri)
+        if (saved && uri != null) {
+            viewModel.sendPhoto(uri)
+        } else if (!saved) {
+            viewModel.reportUiError("Съёмка отменена. Фото не отправлено.")
+        }
     }
     val galleryPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -298,14 +302,30 @@ fun ChatScreen(
                         onClick = {
                             photoMenuExpanded = false
                             runCatching {
-                                val file = File.createTempFile("volnamesh-camera-", ".jpg", context.cacheDir)
+                                // file_paths.xml exposes only cacheDir/camera/, not the cache root.
+                                // Keeping the capture file inside this directory is required by FileProvider.
+                                val cameraDirectory = File(context.cacheDir, "camera")
+                                if (!cameraDirectory.exists() && !cameraDirectory.mkdirs()) {
+                                    error("Не удалось создать каталог временных снимков.")
+                                }
+                                // Remove abandoned captures left by a canceled camera activity.
+                                cameraDirectory.listFiles()
+                                    ?.filter { it.isFile && it.name.startsWith("volnamesh-camera-") }
+                                    ?.forEach { stale ->
+                                        if (System.currentTimeMillis() - stale.lastModified() > 24L * 60L * 60L * 1_000L) {
+                                            stale.delete()
+                                        }
+                                    }
+                                val file = File.createTempFile("volnamesh-camera-", ".jpg", cameraDirectory)
                                 FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                             }.onSuccess { uri ->
                                 cameraUri = uri
                                 cameraCapture.launch(uri)
                             }.onFailure { error ->
-                                // Surface camera setup errors in the same chat status line.
-                                viewModel.reportUiError(error.message ?: "Не удалось открыть камеру")
+                                cameraUri = null
+                                viewModel.reportUiError(
+                                    error.message ?: "Не удалось подготовить снимок с камеры."
+                                )
                             }
                         }
                     )
