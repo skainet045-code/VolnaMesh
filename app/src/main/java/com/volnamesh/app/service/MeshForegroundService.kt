@@ -108,7 +108,7 @@ class MeshForegroundService : Service() {
     private var wakeLockRenewalJob: Job? = null
     private var hardwarePttTimeoutJob: Job? = null
     private var batteryGuardReceiver: BatteryGuardReceiver? = null
-    private var batteryBeaconRetryJob: Job? = null
+    @Volatile private var batteryBeaconRetryJob: Job? = null
     private val recentSosAlertAt = mutableMapOf<String, Long>()
     private var mediaSession: MediaSession? = null
     private var audioWakeLock: PowerManager.WakeLock? = null
