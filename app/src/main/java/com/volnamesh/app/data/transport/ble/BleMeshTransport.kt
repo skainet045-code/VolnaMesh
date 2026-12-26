@@ -109,6 +109,7 @@ class BleMeshTransport(
     val hardwareCapabilities: BleCapabilities? get() = capabilities
     val currentScanMode: BleScanMode get() = scanMode
     private val reassembler = BlePeerPacketReassembly()
+    private val inboundPacketLock = Any()
     private val connectedGattPeers = ConcurrentHashMap<String, GattPeer>()
     private val connectingAddresses = ConcurrentHashMap.newKeySet<String>()
     private val connectionAttempts = BleConnectionAttemptRegistry()
@@ -181,7 +182,10 @@ class BleMeshTransport(
             startScanning()
             updatePeerCount()
         } catch (exception: Exception) {
-            running = false
+            synchronized(inboundPacketLock) {
+                running = false
+                reassembler.clear()
+            }
             peerExpiryJob?.cancel()
             peerExpiryJob = null
             stopRadioResources()
@@ -191,7 +195,10 @@ class BleMeshTransport(
     }
 
     override suspend fun stop() {
-        running = false
+        synchronized(inboundPacketLock) {
+            running = false
+            reassembler.clear()
+        }
         peerExpiryJob?.cancelAndJoin()
         peerExpiryJob = null
         scanRecoveryJob?.cancelAndJoin()
@@ -205,7 +212,6 @@ class BleMeshTransport(
         connectingAddresses.clear()
         connectionAttempts.clear()
         serverPeers.clear()
-        reassembler.clear()
         discoveredAddresses.clear()
         mutablePeerCount.value = 0
         mutableNearbyPeers.value = emptyList()
@@ -847,24 +853,26 @@ class BleMeshTransport(
             offset: Int,
             value: ByteArray
         ) {
-            var responseStatus = BluetoothGatt.GATT_SUCCESS
-            if (characteristic.uuid != PACKET_CHARACTERISTIC_UUID ||
-                preparedWrite ||
-                offset != 0
-            ) {
-                responseStatus = BluetoothGatt.GATT_FAILURE
-            } else {
-                val packet = runCatching {
-                    val fragment = BlePacketFragmentCodec.decode(value)
-                    reassembler.accept(device.address, fragment)
-                }.getOrElse {
-                    responseStatus = BluetoothGatt.GATT_FAILURE
-                    null
-                }
-                if (packet != null && !mutableIncoming.tryEmit(packet)) {
-                    // Do not acknowledge the final fragment if the bounded inbound
-                    // queue cannot accept the completed packet.
-                    responseStatus = BluetoothGatt.GATT_FAILURE
+            val responseStatus = synchronized(inboundPacketLock) {
+                if (!running || characteristic.uuid != PACKET_CHARACTERISTIC_UUID ||
+                    preparedWrite || offset != 0
+                ) {
+                    BluetoothGatt.GATT_FAILURE
+                } else {
+                    var status = BluetoothGatt.GATT_SUCCESS
+                    val packet = runCatching {
+                        val fragment = BlePacketFragmentCodec.decode(value)
+                        reassembler.accept(device.address, fragment)
+                    }.getOrElse {
+                        status = BluetoothGatt.GATT_FAILURE
+                        null
+                    }
+                    if (packet != null && !mutableIncoming.tryEmit(packet)) {
+                        // Do not acknowledge the final fragment if the bounded inbound
+                        // queue cannot accept the completed packet.
+                        status = BluetoothGatt.GATT_FAILURE
+                    }
+                    status
                 }
             }
 
