@@ -156,25 +156,31 @@ fun ChatScreen(
                 style = MaterialTheme.typography.labelSmall
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             Button(
                 onClick = {
                     if (state.recordingPtt) viewModel.stopPushToTalk()
                     else viewModel.startPushToTalk()
                 },
-                enabled = !state.recordingVoiceNote && !state.negotiatingPtt
+                enabled = !state.recordingVoiceNote && !state.negotiatingPtt,
+                modifier = Modifier.weight(1f)
             ) {
                 Text(
                     when {
                         state.negotiatingPtt -> "HD…"
                         state.recordingPtt -> "■ PTT"
                         else -> "🎙 PTT"
-                    }
+                    },
+                    maxLines = 1
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(width = 92.dp, height = 52.dp)
+                    .weight(1.35f)
+                    .height(52.dp)
                     .pointerInput(viewModel) {
                         detectTapGestures(onPress = {
                             var started = false
@@ -196,17 +202,26 @@ fun ChatScreen(
                     enabled = !state.recordingPtt && !state.negotiatingPtt,
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    Text(if (state.recordingVoiceNote) "■ ОТПУСТИ" else "🎙 УДЕРЖИВАЙ")
+                    Text(if (state.recordingVoiceNote) "■ ОТПУСТИ" else "🎙 УДЕРЖИВАЙ", maxLines = 1)
                 }
             }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
             OutlinedTextField(
                 value = state.draft,
                 onValueChange = viewModel::updateDraft,
                 modifier = Modifier.weight(1f),
                 label = { Text("Сообщение") },
-                maxLines = 4
+                maxLines = 2
             )
-            Button(onClick = viewModel::sendDraft, enabled = !state.sending && state.draft.isNotBlank()) {
+            Button(
+                onClick = viewModel::sendDraft,
+                enabled = !state.sending && state.draft.isNotBlank()
+            ) {
                 Text("➤")
             }
         }
