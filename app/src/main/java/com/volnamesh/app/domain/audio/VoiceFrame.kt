@@ -16,7 +16,7 @@ object VoiceFrameCodec {
     const val HEADER_BYTES = 30
     const val MAX_ENCODED_AUDIO_BYTES = 8 * 1024
 
-    private const val MAGIC = 0x564d5631 // "VMV1"
+    private const val MAGIC = 0x564d5632 // "VMV2" (session-aware frame header)
     private const val MIN_SAMPLE_RATE = 8_000
     private const val MAX_SAMPLE_RATE = 16_000
 
