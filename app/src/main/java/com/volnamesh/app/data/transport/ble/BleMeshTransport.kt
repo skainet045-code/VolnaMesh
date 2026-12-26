@@ -669,15 +669,18 @@ class BleMeshTransport(
             val peer = GattPeer(gatt, attemptId)
             val registeredPeer = connectedGattPeers.putIfAbsent(device.address, peer) ?: peer
             if (registeredPeer.gatt !== gatt) {
-                connectionAttempts.finish(device.address, attemptId)
+                if (connectionAttempts.finish(device.address, attemptId)) {
+                    connectingAddresses.remove(device.address)
+                }
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
-                connectingAddresses.remove(device.address)
                 return
             }
             if (!running || !connectionAttempts.isCurrent(device.address, attemptId)) {
                 if (connectedGattPeers.remove(device.address, registeredPeer)) {
-                    connectingAddresses.remove(device.address)
+                    if (connectionAttempts.finish(device.address, attemptId)) {
+                        connectingAddresses.remove(device.address)
+                    }
                 }
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
@@ -685,11 +688,7 @@ class BleMeshTransport(
                 return
             }
             updatePeerCount()
-        } catch (_: SecurityException) {
-            if (connectionAttempts.finish(device.address, attemptId)) {
-                connectingAddresses.remove(device.address)
-            }
-        } catch (_: IllegalArgumentException) {
+        } catch (_: Exception) {
             if (connectionAttempts.finish(device.address, attemptId)) {
                 connectingAddresses.remove(device.address)
             }
@@ -883,12 +882,13 @@ class BleMeshTransport(
 
     private fun invalidatePeer(address: String, peer: GattPeer) {
         if (!connectedGattPeers.remove(address, peer)) return
-        connectionAttempts.finish(address, peer.attemptId)
+        if (connectionAttempts.finish(address, peer.attemptId)) {
+            connectingAddresses.remove(address)
+        }
         peer.pendingWrite?.complete(false)
         peer.pendingWrite = null
         runCatching { peer.gatt.disconnect() }
         runCatching { peer.gatt.close() }
-        connectingAddresses.remove(address)
         updatePeerCount()
     }
 
