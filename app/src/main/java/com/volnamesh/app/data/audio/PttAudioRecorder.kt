@@ -212,6 +212,9 @@ class PttAudioRecorder(
                         MeshForegroundService.createStartIntent(appContext, includeMicrophone = true)
                     )
                 }
+                check(transportManager.awaitStarted()) {
+                    "Mesh-служба запущена, но транспорт ещё не готов. Повторите запись через секунду."
+                }
                 recorder.startRecording()
                 check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
                     "AudioRecord did not enter recording state"
