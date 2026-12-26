@@ -14,5 +14,28 @@ class VoiceNoteArchiveAbortPolicy(
         channelId: Int,
         authenticatedPayloads: Iterable<ByteArray>,
         nowMillis: Long
-    ): Boolean = restorer.restore(senderId, channelId, authenticatedPayloads, nowMillis) == null
+    ): Boolean {
+        val payloads = authenticatedPayloads.toList()
+        val startedAt = payloads.asSequence().mapNotNull { payload ->
+            try {
+                if (payload.size >= 4 &&
+                    java.nio.ByteBuffer.wrap(payload, 0, 4).int == 0x564d4e31
+                ) {
+                    VoiceNoteSignalCodec.decode(payload)
+                        .let { it as? VoiceNoteSignal.Started }
+                        ?.startedAtEpochMillis
+                } else null
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IndexOutOfBoundsException) {
+                null
+            }
+        }.firstOrNull()
+
+        if (startedAt != null && startedAt <= nowMillis &&
+            nowMillis - startedAt >= VoiceNoteAssembler.DEFAULT_EXPIRY_MILLIS
+        ) return true
+
+        return restorer.restore(senderId, channelId, payloads, nowMillis) == null
+    }
 }
