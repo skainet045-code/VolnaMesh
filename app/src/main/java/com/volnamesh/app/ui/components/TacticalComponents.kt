@@ -101,38 +101,49 @@ fun LiveStatusHeader(
     }
 
     TacticalPanel(modifier = modifier) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Box(
-                modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor)
-            )
-            Text(
-                text = statusLabel,
-                modifier = Modifier.weight(1f),
-                color = statusColor,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1
-            )
-            Text(
-                text = "НАЙДЕНО: ${nearbyPeerCount.toString().padStart(2, '0')}",
-                color = VolnaColors.TextPrimary,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1
-            )
-            Text("Шлюз", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
-            Switch(
-                checked = bridgeEnabled,
-                onCheckedChange = onBridgeChange,
-                modifier = Modifier.defaultMinSize(minWidth = 38.dp)
-            )
-            IconButton(onClick = onOpenProfile, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = Icons.Outlined.Settings,
-                    contentDescription = "Профиль и дальность",
-                    tint = VolnaColors.CyberCyan
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor)
+                )
+                Text(
+                    text = statusLabel,
+                    modifier = Modifier.weight(1f),
+                    color = statusColor,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
+                Text(
+                    text = "НАЙДЕНО: ${nearbyPeerCount.toString().padStart(2, '0')}",
+                    color = VolnaColors.TextPrimary,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
+                IconButton(onClick = onOpenProfile, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = "Профиль и дальность",
+                        tint = VolnaColors.CyberCyan
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Шлюз", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                Switch(
+                    checked = bridgeEnabled,
+                    onCheckedChange = onBridgeChange,
+                    modifier = Modifier.size(width = 46.dp, height = 28.dp)
                 )
             }
         }
