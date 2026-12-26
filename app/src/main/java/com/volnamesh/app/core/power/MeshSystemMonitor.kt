@@ -95,7 +95,7 @@ class MeshSystemMonitor(context: Context) {
             connectivityManager.registerDefaultNetworkCallback(networkCallback)
             val active = connectivityManager.activeNetwork
             mutableInternetValidated.value = active?.let { network ->
-                connectivityManager.getNetworkCapabilities(network)?.let(::isValidatedInternet)
+                connectivityManager.getNetworkCapabilities(network)?.let(::hasInternetCapability)
             } ?: false
         }.onFailure {
             mutableInternetValidated.value = false
