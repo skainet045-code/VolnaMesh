@@ -380,10 +380,16 @@ class WifiDirectTransport(
                             val socket = server.accept().apply {
                                 tcpNoDelay = true
                             }
-                            serverPeerSockets[socket] = Unit
-                            mutableState.value = TransportStatus.CONNECTED
-                            // Keep accepting while each peer has its own independent reader.
-                            scope.launch { readSocketLoop(socket) }
+                            if (serverPeerSockets.size >= MAX_SERVER_PEERS) {
+                                // Bound peer sockets so a noisy or hostile local client
+                                // cannot exhaust this service's resources.
+                                runCatching { socket.close() }
+                            } else {
+                                serverPeerSockets[socket] = Unit
+                                mutableState.value = TransportStatus.CONNECTED
+                                // Keep accepting while each peer has its own independent reader.
+                                scope.launch { readSocketLoop(socket) }
+                            }
                         } catch (_: SocketTimeoutException) {
                             // Poll cancellation and service lifecycle.
                         } catch (_: SocketException) {
@@ -512,6 +518,7 @@ class WifiDirectTransport(
 
     companion object {
         private const val SERVER_PORT = 43_821
+        private const val MAX_SERVER_PEERS = 8
         private const val INCOMING_CAPACITY = 64
         private const val CONNECT_ACTION_TIMEOUT_MS = 12_000L
         private const val SOCKET_CONNECT_TIMEOUT_MS = 3_000
