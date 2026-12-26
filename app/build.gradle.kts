@@ -1,3 +1,26 @@
+import java.util.Properties
+
+val releaseSigningProperties = Properties().apply {
+    val propertiesFile = rootProject.file("keystore.properties")
+    if (propertiesFile.isFile) {
+        propertiesFile.inputStream().use(::load)
+    }
+}
+val releaseStoreFile = providers.environmentVariable("RELEASE_STORE_FILE").orNull
+    ?: releaseSigningProperties.getProperty("storeFile")
+val releaseStorePassword = providers.environmentVariable("RELEASE_STORE_PASSWORD").orNull
+    ?: releaseSigningProperties.getProperty("storePassword")
+val releaseKeyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").orNull
+    ?: releaseSigningProperties.getProperty("keyAlias")
+val releaseKeyPassword = providers.environmentVariable("RELEASE_KEY_PASSWORD").orNull
+    ?: releaseSigningProperties.getProperty("keyPassword")
+val hasReleaseSigning = listOf(
+    releaseStoreFile,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword
+).all { !it.isNullOrBlank() }
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,6 +30,17 @@ plugins {
 }
 
 android {
+    signingConfigs {
+        create("release") {
+            if (hasReleaseSigning) {
+                storeFile = rootProject.file(requireNotNull(releaseStoreFile))
+                storePassword = requireNotNull(releaseStorePassword)
+                keyAlias = requireNotNull(releaseKeyAlias)
+                keyPassword = requireNotNull(releaseKeyPassword)
+            }
+        }
+    }
+
     namespace = "com.volnamesh.app"
     compileSdk = 35
 
@@ -25,6 +59,7 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
