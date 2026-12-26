@@ -161,7 +161,6 @@ fun RadarScreen(
                 onEnableBluetooth = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
                 onEnableWifi = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
                 onDiscoverWifi = {
-                    ContextCompat.startForegroundService(context, MeshForegroundService.createStartIntent(context))
                     val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
                     if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) {
                         ContextCompat.startForegroundService(context, MeshForegroundService.createStartIntent(context))
