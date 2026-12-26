@@ -17,6 +17,7 @@ import com.volnamesh.app.domain.audio.VoiceNoteSignalCodec
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
+import com.volnamesh.app.core.power.PowerProfile
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
@@ -166,6 +167,12 @@ class ChatViewModel @Inject constructor(
     }
 
     fun startVoiceNote() {
+        if (transport.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
+            mutableState.value = mutableState.value.copy(
+                error = "Режим «Выживание»: исходящая передача отключена. Приём сообщений и SOS доступны."
+            )
+            return
+        }
         val channelId = mutableState.value.channelId
         viewModelScope.launch {
             try {
@@ -244,6 +251,12 @@ class ChatViewModel @Inject constructor(
                 val state = mutableState.value
                 val message = state.draft.trim()
                 if (message.isEmpty()) return@withLock
+                if (transport.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
+                    mutableState.value = mutableState.value.copy(
+                        error = "Режим «Выживание»: исходящая передача отключена. Приём сообщений и SOS доступны."
+                    )
+                    return@withLock
+                }
                 mutableState.value = state.copy(sending = true, error = null)
                 try {
                     val recipient = if (state.tab == ChatTab.PRIVATE) {
