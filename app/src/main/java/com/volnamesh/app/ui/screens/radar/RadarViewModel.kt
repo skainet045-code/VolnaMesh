@@ -13,6 +13,8 @@ import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.mesh.SosLocationPayload
 import com.volnamesh.app.domain.mesh.SosLocationPayloadCodec
+import com.volnamesh.app.domain.mesh.SignedSosEnvelope
+import com.volnamesh.app.domain.mesh.SignedSosEnvelopeCodec
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -131,7 +133,7 @@ class RadarViewModel @Inject constructor(
                     "Сначала разблокируй закрытый канал с паролем."
                 }
                 val location = compassSensorManager.refreshCurrentLocation()
-                val payload = SosLocationPayloadCodec.encode(
+                val locationPayload = SosLocationPayloadCodec.encode(
                     SosLocationPayload(
                         latitude = location.latitude,
                         longitude = location.longitude,
@@ -139,8 +141,20 @@ class RadarViewModel @Inject constructor(
                         createdAtEpochMillis = System.currentTimeMillis()
                     )
                 )
+                val publicKey = identityStore.getSigningPublicKeyEncoded()
+                val signature = identityStore.signWithDeviceKey(
+                    SignedSosEnvelopeCodec.signingBytes(localNodeId, locationPayload)
+                )
+                val signedEnvelope = SignedSosEnvelopeCodec.encode(
+                    SignedSosEnvelope(
+                        senderNodeId = localNodeId,
+                        encodedPublicKey = publicKey,
+                        encodedLocationPayload = locationPayload,
+                        signature = signature
+                    )
+                )
                 val packet = packetEncryption.seal(
-                    plaintext = payload,
+                    plaintext = signedEnvelope,
                     key = key,
                     senderId = localNodeId,
                     channelId = channelId,
@@ -153,7 +167,7 @@ class RadarViewModel @Inject constructor(
                 mutableState.update {
                     it.copy(
                         ownSosActive = true,
-                        infoMessage = "SOS отправлен через Mesh. Координаты зашифрованы ключом закрытого канала."
+                        infoMessage = "SOS отправлен через Mesh: координаты зашифрованы, подпись устройства добавлена."
                     )
                 }
             } catch (exception: Exception) {
@@ -203,7 +217,10 @@ class RadarViewModel @Inject constructor(
         ) return
         val key = channelKeys.keyFor(packet.channelId) ?: return
         val payload = runCatching {
-            SosLocationPayloadCodec.decode(packetEncryption.open(packet, key))
+            SignedSosEnvelopeCodec.verifyAndDecode(
+                encoded = packetEncryption.open(packet, key),
+                expectedSenderNodeId = packet.senderId
+            )
         }.getOrNull() ?: return
 
         val now = System.currentTimeMillis()
@@ -228,7 +245,7 @@ class RadarViewModel @Inject constructor(
                     estimatedHops = hops.takeIf { it > 0 }
                 ),
                 errorMessage = null,
-                infoMessage = "Получен SOS. Для расчёта расстояния и направления обновляем координаты устройства."
+                infoMessage = "Получен SOS с действительной подписью ключа устройства. Для расчёта направления обновляем координаты."
             ).withNavigation(
                 current.localLocation,
                 current.headingDegrees,
