@@ -218,13 +218,13 @@ class WifiDirectTransport(
         runCatching { MeshPacketCodec.decode(encodedPacket) }.getOrNull() ?: return false
         return sendMutex.withLock {
             withContext(dispatcher) {
-                val targets = serverPeerSockets.keys.toList().ifEmpty {
-                    listOfNotNull(activeSocket)
-                }
+                val groupOwnerTargets = serverPeerSockets.keys.toList()
+                val sendingToGroupPeers = groupOwnerTargets.isNotEmpty()
+                val targets = groupOwnerTargets.ifEmpty { listOfNotNull(activeSocket) }
                 var delivered = false
                 targets.forEach { socket ->
                     if (!socket.isConnected || socket.isClosed ||
-                        (serverPeerSockets.isEmpty() && activeSocket !== socket)
+                        (!sendingToGroupPeers && activeSocket !== socket)
                     ) {
                         if (serverPeerSockets.containsKey(socket)) {
                             serverPeerSockets.remove(socket)
