@@ -5,24 +5,23 @@ import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.crypto.ChannelKeyProvider
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
-import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.audio.PttAudioRecorder
+import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.chat.ChatMessageEntity
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.transport.HybridTransportManager
-import com.volnamesh.app.domain.transport.NetworkMode
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
-import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 
 enum class ChatTab { CHANNEL, PRIVATE }
@@ -102,7 +101,9 @@ class ChatViewModel @Inject constructor(
     }
 
     fun updateDraft(value: String) {
-        mutableState.value = mutableState.value.copy(draft = value.take(MAX_MESSAGE_CHARS))
+        mutableState.value = mutableState.value.copy(
+            draft = value.take(ChatTextCodec.MAX_MESSAGE_CHARS)
+        )
     }
 
     fun startVoiceNote() {
@@ -143,9 +144,10 @@ class ChatViewModel @Inject constructor(
                 val recipient = if (state.tab == ChatTab.PRIVATE) {
                     state.selectedPeerId ?: error("Выбери собеседника")
                 } else MeshPacket.BROADCAST_RECIPIENT
-                val key = channelKeys.keyFor(state.channelId) ?: error("Канал закрыт: сначала введи пароль")
+                val key = channelKeys.keyFor(state.channelId)
+                    ?: error("Канал закрыт: сначала введи пароль")
                 val packet = encryption.seal(
-                    plaintext = message.toByteArray(StandardCharsets.UTF_8),
+                    plaintext = ChatTextCodec.encode(message),
                     key = key,
                     senderId = localNodeId,
                     recipientId = recipient,
@@ -156,6 +158,8 @@ class ChatViewModel @Inject constructor(
                 if (!accepted) error("Пакет не отправлен: нет активного транспорта")
                 dao.insert(packet.toEntity())
                 mutableState.value = mutableState.value.copy(draft = "")
+            } catch (exception: CancellationException) {
+                throw exception
             } catch (exception: Exception) {
                 mutableState.value = mutableState.value.copy(
                     error = exception.message ?: "Не удалось отправить сообщение"
@@ -186,17 +190,27 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun persistIncoming(packet: MeshPacket) {
-        runCatching {
+        try {
             val key = channelKeys.keyFor(packet.channelId) ?: return
-            val clear = encryption.open(packet, key)
-            val text = String(clear, StandardCharsets.UTF_8)
-            if (text.isBlank() || text.length > MAX_MESSAGE_CHARS) return
-            dao.insert(packet.toEntity(text))
+            val text = ChatTextCodec.decode(encryption.open(packet, key))
+            dao.insert(packet.toEntity())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Do not silently discard an authenticated/decode/persistence failure.
+            // Keep the reason generic so key and cryptographic details are not exposed.
+            mutableState.value = mutableState.value.copy(
+                error = "Не удалось проверить или сохранить входящее сообщение. Пакет пропущен."
+            )
         }
     }
 
-    private fun MeshPacket.toEntity(clearText: String? = null): ChatMessageEntity {
-        val conversation = if (recipientId == MeshPacket.BROADCAST_RECIPIENT) "" else conversationId(senderId, recipientId)
+    private fun MeshPacket.toEntity(): ChatMessageEntity {
+        val conversation = if (recipientId == MeshPacket.BROADCAST_RECIPIENT) {
+            ""
+        } else {
+            conversationId(senderId, recipientId)
+        }
         return ChatMessageEntity(
             packetId = packetId.toString(),
             channelId = channelId,
@@ -213,11 +227,11 @@ class ChatViewModel @Inject constructor(
     private fun toUi(row: ChatMessageEntity): ChatMessageUi? = runCatching {
         val packet = MeshPacketCodec.decode(row.encodedPacket)
         val key = channelKeys.keyFor(packet.channelId) ?: return null
-        val clear = encryption.open(packet, key)
+        val clear = ChatTextCodec.decode(encryption.open(packet, key))
         ChatMessageUi(
             packetId = row.packetId,
             senderId = row.senderId,
-            text = String(clear, StandardCharsets.UTF_8),
+            text = clear,
             timestampEpochMillis = row.timestampEpochMillis,
             outgoing = row.senderId == localNodeId,
             routeLabel = row.routeLabel
@@ -227,5 +241,4 @@ class ChatViewModel @Inject constructor(
     private fun conversationId(first: String, second: String): String =
         listOf(first, second).sorted().joinToString(":")
 
-    companion object { private const val MAX_MESSAGE_CHARS = 4_000 }
 }
