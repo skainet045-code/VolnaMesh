@@ -32,7 +32,7 @@ class RoomVoiceNotePacketStoreTest {
         assertEquals("voice-note:7:0123456789abcdef:42", saved.conversationId)
         assertEquals(packet.packetId.toString(), saved.packetId)
         assertEquals(MeshPayloadType.VOICE_NOTE.wireValue, saved.payloadType)
-        assertEquals("voice-note", saved.routeLabel)
+        assertEquals("voice-note-pending", saved.routeLabel)
         val restored = MeshPacketCodec.decode(saved.encodedPacket)
         assertEquals(packet.packetId, restored.packetId)
         assertEquals(packet.senderId, restored.senderId)
@@ -40,6 +40,9 @@ class RoomVoiceNotePacketStoreTest {
         assertEquals(packet.payloadType, restored.payloadType)
         assertArrayEquals(packet.nonce, restored.nonce)
         assertArrayEquals(packet.encryptedPayload, restored.encryptedPayload)
+        assertEquals(1, store.pendingPackets().size)
+        store.markTransportAccepted(packet.packetId)
+        assertEquals(0, store.pendingPackets().size)
     }
 
     @Test
@@ -62,9 +65,11 @@ class RoomVoiceNotePacketStoreTest {
 
     private class RecordingChatMessageDao : ChatMessageDao {
         var inserted: ChatMessageEntity? = null
+        private val rows = mutableListOf<ChatMessageEntity>()
 
         override suspend fun insert(message: ChatMessageEntity): Long {
             inserted = message
+            rows += message
             return 1L
         }
 
@@ -76,5 +81,16 @@ class RoomVoiceNotePacketStoreTest {
         override suspend fun hasVoiceNoteAbortTombstone(sessionKey: String): Boolean = false
         override suspend fun deleteVoiceNotePackets(sessionKey: String): Int = 0
         override suspend fun deleteOlderThan(olderThan: Long): Int = 0
+
+        override suspend fun getPendingVoiceNotePackets(limit: Int): List<ChatMessageEntity> =
+            rows.filter { it.routeLabel == "voice-note-pending" }.take(limit)
+
+        override suspend fun markVoiceNotePacketAccepted(packetId: String): Int {
+            val index = rows.indexOfFirst { it.packetId == packetId && it.routeLabel == "voice-note-pending" }
+            if (index < 0) return 0
+            rows[index] = rows[index].copy(routeLabel = "voice-note")
+            inserted = rows[index]
+            return 1
+        }
     }
 }
