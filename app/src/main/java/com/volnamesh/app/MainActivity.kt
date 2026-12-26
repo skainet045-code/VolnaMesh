@@ -9,7 +9,6 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import android.view.KeyEvent
-import android.view.HapticFeedbackConstants
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -118,9 +117,6 @@ class MainActivity : ComponentActivity() {
             (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
             pttViewModel.onHardwareKeyEvent(event.keyCode, event.action, event.repeatCount)
         ) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-                window.decorView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            }
             return true
         }
         return super.dispatchKeyEvent(event)
