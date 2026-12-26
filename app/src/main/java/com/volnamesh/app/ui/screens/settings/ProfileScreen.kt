@@ -2,15 +2,10 @@ package com.volnamesh.app.ui.screens.settings
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.content.ClipData
-import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.service.MeshForegroundService
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,26 +25,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
-import com.volnamesh.app.util.ApkSharer
 import com.volnamesh.app.core.power.PowerProfile
 
 @Composable
@@ -145,21 +133,6 @@ fun ProfileScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text("ПЕРЕДАТЬ ПРИЛОЖЕНИЕ БЕЗ ИНТЕРНЕТА", style = MaterialTheme.typography.titleMedium)
-        Button(
-            onClick = { shareInstalledApk(context) },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Отправить APK по Bluetooth / Nearby") }
-        Button(
-            onClick = viewModel::startLocalApkShare,
-            enabled = !state.sharing,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (state.sharing) "Запуск сервера…" else "Раздать по локальному Wi-Fi (QR)") }
-        state.shareUrl?.let { url ->
-            QrCode(url, Modifier.size(220.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp))
-            Text(url, style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = viewModel::stopLocalApkShare) { Text("Остановить сервер") }
-        }
         Text("УПРАВЛЕНИЕ РАЦИЕЙ", style = MaterialTheme.typography.titleMedium)
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -356,73 +329,9 @@ fun ProfileScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (state.hotspotRequired) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissHotspotDialog,
-            title = { Text("Нужна точка доступа Wi-Fi") },
-            text = {
-                Text("На этом телефоне не найден активный адрес Wi-Fi или точки доступа. Включите раздачу Wi-Fi, подключите к ней второй телефон и покажите ему QR-код.")
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.dismissHotspotDialog()
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
-                    }.onFailure {
-                        context.startActivity(Intent(Settings.ACTION_SETTINGS))
-                    }
-                }) { Text("Открыть настройки точки доступа") }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::dismissHotspotDialog) { Text("Позже") }
-            }
-        )
-    }
-    state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Text(
-            "Локальный сервер доступен только устройствам в одной Wi-Fi сети. Установка APK может потребовать разрешения Android на установку неизвестных приложений.",
-            style = MaterialTheme.typography.bodySmall
-        )
+        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
-
-private fun shareInstalledApk(context: Context) {
-    runCatching {
-        val uri = ApkSharer.prepareInstallableApk(context)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/vnd.android.package-archive"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newUri(context.contentResolver, "VolnaMesh APK", uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "Передать ВолнаMesh"))
-    }.onFailure {
-        android.widget.Toast.makeText(context, it.message ?: "Не удалось подготовить APK", android.widget.Toast.LENGTH_LONG).show()
-    }
-}
-
-@Composable
-private fun QrCode(value: String, modifier: Modifier = Modifier) {
-    val matrix = remember(value) {
-        QRCodeWriter().encode(value, BarcodeFormat.QR_CODE, 256, 256)
-    }
-    Canvas(modifier = modifier) {
-        val cellWidth = size.width / matrix.width
-        val cellHeight = size.height / matrix.height
-        for (x in 0 until matrix.width) {
-            for (y in 0 until matrix.height) {
-                if (matrix[x, y]) {
-                    drawRect(
-                        color = Color.Black,
-                        topLeft = androidx.compose.ui.geometry.Offset(x * cellWidth, y * cellHeight),
-                        size = androidx.compose.ui.geometry.Size(cellWidth, cellHeight)
-                    )
-                }
-            }
-        }
-    }
-}
-
 
 @Composable
 private fun PowerProfileChoice(
