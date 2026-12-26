@@ -39,6 +39,9 @@ interface ChatMessageDao {
     @Query("UPDATE chat_messages SET routeLabel = 'voice-note' WHERE packetId = :packetId AND routeLabel = 'voice-note-pending'")
     suspend fun markVoiceNotePacketAccepted(packetId: String): Int
 
+    @Query("UPDATE chat_messages SET routeLabel = 'voice-note-corrupt' WHERE packetId = :packetId AND routeLabel = 'voice-note-pending'")
+    suspend fun markVoiceNotePacketCorrupt(packetId: String): Int
+
     @Transaction
     suspend fun replaceVoiceNoteArchiveWithAbortTombstone(
         sessionKey: String,
