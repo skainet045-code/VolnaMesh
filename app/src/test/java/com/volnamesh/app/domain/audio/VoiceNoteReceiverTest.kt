@@ -87,6 +87,29 @@ class VoiceNoteReceiverTest {
         assertEquals(0, receiver.pendingSessionCount())
     }
 
+    @Test
+    fun delayedAbortCannotClearCompletedSessionReplayProtection() {
+        val receiver = VoiceNoteReceiver()
+        val started = signal(VoiceNoteSignal.Started(93, 8_000, 1_000))
+        val finished = signal(VoiceNoteSignal.Finished(93, 2, 400))
+        val frame0 = frame(93, 0)
+        val frame1 = frame(93, 1)
+
+        assertNull(receiver.accept("peer", 7, started, 1))
+        assertNull(receiver.accept("peer", 7, finished, 2))
+        assertNull(receiver.accept("peer", 7, frame0, 3))
+        assertNotNull(receiver.accept("peer", 7, frame1, 4))
+        assertEquals(0, receiver.pendingSessionCount())
+
+        // A delayed ABORTED packet must not reopen an already completed session.
+        assertNull(receiver.accept("peer", 7, signal(VoiceNoteSignal.Aborted(93, 1)), 5))
+        assertNull(receiver.accept("peer", 7, started, 6))
+        assertNull(receiver.accept("peer", 7, finished, 7))
+        assertNull(receiver.accept("peer", 7, frame0, 8))
+        assertNull(receiver.accept("peer", 7, frame1, 9))
+        assertEquals(0, receiver.pendingSessionCount())
+    }
+
     private fun signal(value: VoiceNoteSignal): ByteArray = VoiceNoteSignalCodec.encode(value)
 
     private fun frame(session: Long, sequence: Long): ByteArray = VoiceFrameCodec.encode(
