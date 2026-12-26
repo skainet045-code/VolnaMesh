@@ -30,7 +30,7 @@ class HybridTransportPolicyTest {
     }
 
     @Test
-    fun onlineHybridRequiresBothLocalMeshAndConnectedMqtt() {
+    fun onlineHybridIsReportedWhenMqttBrokerIsConnectedWithoutNearbyPeers() {
         assertEquals(
             NetworkMode.ONLINE_HYBRID,
             HybridTransportPolicy.resolveNetworkMode(
@@ -39,7 +39,7 @@ class HybridTransportPolicyTest {
             )
         )
         assertEquals(
-            NetworkMode.OFFLINE_MESH,
+            NetworkMode.ONLINE_HYBRID,
             HybridTransportPolicy.resolveNetworkMode(
                 mqttConnected = true,
                 localMeshConnected = false
