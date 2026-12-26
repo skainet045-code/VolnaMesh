@@ -47,6 +47,8 @@ class GroupLocationTracker @Inject constructor(
     private val fusedClient = LocationServices.getFusedLocationProviderClient(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val active = AtomicBoolean(false)
+    private val mutableSharing = MutableStateFlow(false)
+    val sharing: StateFlow<Boolean> = mutableSharing.asStateFlow()
     private val publishMutex = Mutex()
     @Volatile private var activeChannelId: Int? = null
     @Volatile private var lastSentLocation: Location? = null
@@ -80,13 +82,18 @@ class GroupLocationTracker @Inject constructor(
             .build()
         try {
             fusedClient.requestLocationUpdates(request, callback, Looper.getMainLooper())
-                .addOnSuccessListener { active.set(true) }
+                .addOnSuccessListener {
+                    active.set(true)
+                    mutableSharing.value = true
+                }
                 .addOnFailureListener {
                     active.set(false)
+                    mutableSharing.value = false
                     activeChannelId = null
                 }
         } catch (security: SecurityException) {
             active.set(false)
+            mutableSharing.value = false
             activeChannelId = null
             throw IllegalStateException("Нет разрешения на геолокацию.", security)
         }
@@ -95,6 +102,7 @@ class GroupLocationTracker @Inject constructor(
     @Synchronized
     fun stop() {
         active.set(false)
+        mutableSharing.value = false
         activeChannelId = null
         lastSentLocation = null
         lastSentAtMillis = 0L
