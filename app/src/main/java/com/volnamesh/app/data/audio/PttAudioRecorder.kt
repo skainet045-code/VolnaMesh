@@ -9,6 +9,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.SystemClock
 import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.core.crypto.ChannelKeyProvider
@@ -93,6 +94,7 @@ class PttAudioRecorder(
     private var frameChannel: Channel<ShortArray>? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var echoCanceler: AcousticEchoCanceler? = null
+    private var automaticGainControl: AutomaticGainControl? = null
     private var sequenceNumber = 0L
     private var activeSessionId = 0L
 
@@ -429,6 +431,13 @@ class PttAudioRecorder(
                 AcousticEchoCanceler.create(recorder.audioSessionId)?.apply { enabled = true }
             }.getOrNull()
         }
+        // AGC availability is device/firmware dependent, just like NS and AEC.
+        // Do not fail microphone capture if the platform effect cannot be created.
+        if (AutomaticGainControl.isAvailable()) {
+            automaticGainControl = runCatching {
+                AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
+            }.getOrNull()
+        }
     }
 
     private fun releaseAudioEffects() {
@@ -438,6 +447,9 @@ class PttAudioRecorder(
         runCatching { echoCanceler?.enabled = false }
         runCatching { echoCanceler?.release() }
         echoCanceler = null
+        runCatching { automaticGainControl?.enabled = false }
+        runCatching { automaticGainControl?.release() }
+        automaticGainControl = null
     }
 
     private fun calculateRms(samples: ShortArray): Float {
