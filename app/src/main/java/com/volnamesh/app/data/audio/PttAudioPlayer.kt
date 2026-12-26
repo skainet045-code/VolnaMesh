@@ -134,9 +134,15 @@ class PttAudioPlayer(
      */
     suspend fun playVoiceNote(snapshot: VoiceNoteAssemblySnapshot): Boolean {
         val plan = VoiceNotePlaybackPlanner.create(snapshot) ?: return false
-        if (!running || speakerQueue.activeSpeaker != null) return false
         val result = CompletableDeferred<Boolean>()
-        if (voiceNoteRequests.trySend(VoiceNotePlaybackRequest(plan, result)).isFailure) return false
+        val accepted = lifecycleMutex.withLock {
+            if (!running || speakerQueue.activeSpeaker != null) {
+                false
+            } else {
+                voiceNoteRequests.trySend(VoiceNotePlaybackRequest(plan, result)).isSuccess
+            }
+        }
+        if (!accepted) return false
         return try {
             result.await()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
