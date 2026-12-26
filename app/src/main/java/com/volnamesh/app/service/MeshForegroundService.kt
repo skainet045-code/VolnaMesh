@@ -32,6 +32,7 @@ import com.volnamesh.app.core.power.PowerProfile
 import com.volnamesh.app.data.audio.HardwarePttController
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.audio.PttAudioRecorder
+import com.volnamesh.app.data.chat.VoiceNotePacketStore
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.domain.audio.PttKeyAction
 import com.volnamesh.app.domain.transport.HybridTransportManager
@@ -61,12 +62,14 @@ class MeshForegroundService : Service() {
     @Inject lateinit var bleTransport: BleMeshTransport
     @Inject lateinit var pttAudioPlayer: PttAudioPlayer
     @Inject lateinit var pttAudioRecorder: PttAudioRecorder
+    @Inject lateinit var voiceNotePacketStore: VoiceNotePacketStore
     @Inject lateinit var hardwarePttController: HardwarePttController
     @Inject lateinit var pttChannelStore: PttChannelStore
     @Inject lateinit var audioRouteManager: AudioRouteManager
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var managerStartJob: Job? = null
+    private var voiceNoteOutboxRetryJob: Job? = null
     private var notificationJob: Job? = null
     private var hardwarePttJob: Job? = null
     private var wakeLockObserverJob: Job? = null
@@ -94,6 +97,8 @@ class MeshForegroundService : Service() {
                 hardwarePttActive = false
                 hardwarePttController.releaseActivePress()
                 notificationJob?.cancel()
+                voiceNoteOutboxRetryJob?.cancel()
+                voiceNoteOutboxRetryJob = null
                 runCatching { pttAudioRecorder.stop(downgradeForegroundService = false) }
                 runCatching { pttAudioPlayer.stop() }
                 runCatching { transportManager.stop() }
@@ -151,6 +156,7 @@ class MeshForegroundService : Service() {
                     return@launch
                 }
 
+                startVoiceNoteOutboxRetry()
                 try {
                     pttAudioPlayer.start()
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -165,6 +171,47 @@ class MeshForegroundService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    private fun startVoiceNoteOutboxRetry() {
+        if (voiceNoteOutboxRetryJob?.isActive == true) return
+        voiceNoteOutboxRetryJob = serviceScope.launch(Dispatchers.IO) {
+            while (true) {
+                val pending = try {
+                    voiceNotePacketStore.pendingPackets()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+
+                var acceptedCount = 0
+                for (packet in pending) {
+                    val accepted = try {
+                        transportManager.send(
+                            packet,
+                            retryPreviouslyAcceptedPacket = true
+                        )
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!accepted) break
+
+                    try {
+                        voiceNotePacketStore.markTransportAccepted(packet.packetId)
+                        acceptedCount++
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Leave it pending. A later retry is safe because receivers deduplicate packet IDs.
+                        break
+                    }
+                }
+                kotlinx.coroutines.delay(if (acceptedCount > 0) 1_000L else 10_000L)
+            }
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
