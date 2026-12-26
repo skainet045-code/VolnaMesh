@@ -10,6 +10,7 @@ import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.transport.ble.BleDiscoveredPeer
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.data.location.GroupLocationTracker
+import com.volnamesh.app.data.settings.AppSettingsStore
 import com.volnamesh.app.domain.mesh.GroupLocationPayloadCodec
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPayloadType
@@ -61,7 +62,8 @@ data class RadarUiState(
     val groupMembers: List<GroupLocationMember> = emptyList(),
     val sharingLocation: Boolean = false,
     val groupMapMode: Boolean = false,
-    val groupChannelId: Int = 1
+    val groupChannelId: Int = 1,
+    val batteryBeaconEnabled: Boolean = false
 ) {
     val hasSosTarget: Boolean get() = incomingSos != null
 }
@@ -74,13 +76,19 @@ class RadarViewModel @Inject constructor(
     private val channelKeys: ChannelKeyProvider,
     private val packetEncryption: MeshPacketEncryption,
     private val identityStore: NodeIdentityStore,
-    private val groupLocationTracker: GroupLocationTracker
+    private val groupLocationTracker: GroupLocationTracker,
+    private val settings: AppSettingsStore
 ) : ViewModel() {
     private val localNodeId = identityStore.getOrCreateNodeId()
     private val mutableState = MutableStateFlow(RadarUiState())
     val uiState: StateFlow<RadarUiState> = mutableState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            settings.batteryBeaconEnabled.collect { enabled ->
+                mutableState.update { it.copy(batteryBeaconEnabled = enabled) }
+            }
+        }
         viewModelScope.launch {
             groupLocationTracker.sharing.collect { enabled ->
                 mutableState.update { it.copy(sharingLocation = enabled) }
@@ -158,6 +166,10 @@ class RadarViewModel @Inject constructor(
     fun stopGroupSharing() {
         groupLocationTracker.stop()
         mutableState.update { it.copy(sharingLocation = false, infoMessage = "Передача геопозиции остановлена.") }
+    }
+
+    fun setBatteryBeaconEnabled(enabled: Boolean) {
+        viewModelScope.launch { settings.setBatteryBeaconEnabled(enabled) }
     }
 
     fun setGroupMapMode(enabled: Boolean) {
@@ -319,7 +331,7 @@ class RadarViewModel @Inject constructor(
 
     private suspend fun acceptIncomingSos(packet: MeshPacket) {
         if (packet.senderId == localNodeId ||
-            packet.payloadType != MeshPayloadType.SOS ||
+            packet.payloadType !in setOf(MeshPayloadType.SOS, MeshPayloadType.SOS_BEACON) ||
             packet.channelId == 1
         ) return
         val key = channelKeys.keyFor(packet.channelId) ?: return
