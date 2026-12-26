@@ -37,6 +37,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -79,9 +81,10 @@ class PttAudioPlayer(
     private var receiveJob: Job? = null
     private var playbackJob: Job? = null
     @Volatile private var running = false
+    private val lifecycleMutex = Mutex()
 
-    suspend fun start() {
-        if (running) return
+    suspend fun start() = lifecycleMutex.withLock {
+        if (running) return@withLock
         running = true
         receiveJob = scope.launch(dispatcher) {
             transportManager.incomingPackets.collect { packet ->
@@ -142,8 +145,8 @@ class PttAudioPlayer(
         }
     }
 
-    suspend fun stop() {
-        if (!running) return
+    suspend fun stop() = lifecycleMutex.withLock {
+        if (!running) return@withLock
         running = false
         voiceNoteRequests.tryReceive().getOrNull()?.result?.complete(false)
         receiveJob?.cancelAndJoin()
