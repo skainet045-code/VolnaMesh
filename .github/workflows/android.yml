@@ -2,9 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui ]
+    branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui, stage-5b-chat-hardening ]
   pull_request:
-    branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt ]
+    branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui ]
   workflow_dispatch:
 
 permissions:
