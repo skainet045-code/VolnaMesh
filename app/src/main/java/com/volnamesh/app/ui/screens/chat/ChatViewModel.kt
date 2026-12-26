@@ -667,7 +667,14 @@ class ChatViewModel @Inject constructor(
                 val language = withContext(Dispatchers.IO) {
                     translator.detectLanguage(message.text)
                 }
-                if (language != null) rememberReplyLanguage(message.senderId, channelId, message.timestampEpochMillis, language)
+                if (language == null || language == "ru") {
+                    mutableState.value = mutableState.value.copy(
+                        translationNotNeededMessageIds =
+                            mutableState.value.translationNotNeededMessageIds + message.packetId
+                    )
+                } else {
+                    rememberReplyLanguage(message.senderId, channelId, message.timestampEpochMillis, language)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
