@@ -343,7 +343,9 @@ class PttAudioRecorder(
         }
 
     suspend fun stop(downgradeForegroundService: Boolean = true) = lifecycleMutex.withLock {
-        if (!mutableRecording.value && activeRecorder == null && sendJob?.isActive != true) return@withLock
+        if (!mutableRecording.value && activeRecorder == null && sendJob?.isActive != true &&
+            activeMode == null
+        ) return@withLock
         val completedMode = activeMode
         downgradeForegroundServiceOnStop = downgradeForegroundService
         mutableRecording.value = false
