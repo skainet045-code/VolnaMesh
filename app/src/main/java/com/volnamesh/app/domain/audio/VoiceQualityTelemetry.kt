@@ -55,13 +55,17 @@ class VoiceQualityTelemetry(
     fun onGap(missingFrames: Int) {
         require(missingFrames >= 0)
         lost += missingFrames
-        plc += missingFrames
     }
 
     @Synchronized
     fun onFecRecovery() {
         fec++
-        if (plc > 0) plc--
+    }
+
+    @Synchronized
+    fun onPlc(frames: Int = 1) {
+        require(frames >= 0)
+        plc += frames
     }
 
     @Synchronized
