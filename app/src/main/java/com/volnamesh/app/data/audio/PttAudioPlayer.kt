@@ -158,7 +158,7 @@ class PttAudioPlayer(
                                     oldest.remove()
                                     streamCodecs.remove(removedKey)
                                     pendingFecRecovery.remove(removedKey)
-                                    qualityTelemetry.remove(removedKey)
+                                    synchronized(qualityTelemetry) { qualityTelemetry.remove(removedKey) }
                                     synchronized(opusDecoders) { opusDecoders.remove(removedKey) }
                                 }
                             }
@@ -255,7 +255,7 @@ class PttAudioPlayer(
                                     decoder.decodeFec(frame.encodedAudio)
                                 }.getOrNull()
                                 if (recovered != null) {
-                                    qualityTelemetry[streamKey]?.onFecRecovery()
+                                    qualityTelemetryFor(streamKey)?.onFecRecovery()
                                     val recoveredFrame = frame.copy(
                                         sequenceNumber = missingSequence,
                                         sampleCount = recovered.size,
@@ -280,12 +280,12 @@ class PttAudioPlayer(
                             if (pcm != null) {
                                 enqueueDecodedFrame(frame, pcm, now)
                             } else {
-                                qualityTelemetry[streamKey]?.onDecodeError()
+                                qualityTelemetryFor(streamKey)?.onDecodeError()
                             }
-                            qualityTelemetry[streamKey]?.let { emitQualityReportIfReady(streamKey, it) }
+                            qualityTelemetryFor(streamKey)?.let { emitQualityReportIfReady(streamKey, it) }
                         }
                         is VoiceJitterBuffer.PollResult.Gap -> {
-                            qualityTelemetry[streamKey]?.onGap(result.missingFrames)
+                            qualityTelemetryFor(streamKey)?.onGap(result.missingFrames)
                             if (streamCodecs[streamKey] == VoiceCodecId.OPUS) {
                                 if (result.missingFrames == 1) {
                                     // The next queued Opus packet may carry FEC for this one lost frame.
@@ -304,7 +304,7 @@ class PttAudioPlayer(
                                                 ?: return@repeat
                                             val concealed = PlayableFrame(
                                                 senderId = streamKey.senderId,
-                                                channelId = qualityTelemetry[streamKey]?.let { frame.channelId } ?: frame.channelId,
+                                                channelId = frame.channelId,
                                                 sessionId = streamKey.sessionId,
                                                 sequenceNumber = firstMissing + index,
                                                 sampleRateHz = OpusVoiceCodec.SAMPLE_RATE_HZ,
@@ -345,6 +345,9 @@ class PttAudioPlayer(
             }
         }
     }
+
+    private fun qualityTelemetryFor(key: VoiceStreamKey): VoiceQualityTelemetry? =
+        synchronized(qualityTelemetry) { qualityTelemetry[key] }
 
     private fun emitQualityReportIfReady(key: VoiceStreamKey, telemetry: VoiceQualityTelemetry) {
         if (telemetry.shouldReport()) {
