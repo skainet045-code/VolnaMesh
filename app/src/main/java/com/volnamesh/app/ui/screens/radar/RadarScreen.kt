@@ -442,8 +442,10 @@ private fun GroupMapView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var hasCenteredMap by remember { mutableStateOf(false) }
     val mapView = remember {
-        val base = File(context.getExternalFilesDir(null), "osmdroid").apply { mkdirs() }
+        val baseDirectory = context.getExternalFilesDir(null) ?: context.filesDir
+        val base = File(baseDirectory, "osmdroid").apply { mkdirs() }
         val tiles = File(base, "tiles").apply { mkdirs() }
         Configuration.getInstance().apply {
             userAgentValue = context.packageName
@@ -501,7 +503,10 @@ private fun GroupMapView(
             }
             val center = localLocation?.let { GeoPoint(it.latitude, it.longitude) }
                 ?: members.firstOrNull()?.let { GeoPoint(it.latitude, it.longitude) }
-            if (center != null) map.controller.setCenter(center)
+            if (center != null && !hasCenteredMap) {
+                map.controller.setCenter(center)
+                hasCenteredMap = true
+            }
             map.invalidate()
         }
     )
