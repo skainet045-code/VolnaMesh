@@ -289,8 +289,11 @@ fun RadioScreen(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 10.dp)
             ) {
                 Text(
-                    if (state.audioRouteLabel.contains("динамик", ignoreCase = true)) "Динамик"
-                    else "Гарнитура",
+                    when {
+                        state.audioRouteLabel.contains("динамик", ignoreCase = true) -> "Динамик"
+                        state.audioRouteLabel.contains("гарнитура", ignoreCase = true) -> "Гарнитура"
+                        else -> "Автовыбор"
+                    },
                     maxLines = 1,
                     style = MaterialTheme.typography.labelMedium
                 )
