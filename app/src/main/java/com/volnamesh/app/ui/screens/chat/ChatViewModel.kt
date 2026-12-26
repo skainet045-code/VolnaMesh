@@ -95,7 +95,7 @@ data class ChatUiState(
     val playingVoiceNoteSessionKey: String? = null,
     val voiceNotePlaybackPaused: Boolean = false,
     val autoTranslateIncoming: Boolean = false,
-    val translateOutgoingToEnglish: Boolean = false,
+    val translateOutgoingToPeerLanguage: Boolean = false,
     val translatedMessages: Map<String, String> = emptyMap(),
     val translatingMessageIds: Set<String> = emptySet(),
     val translationNotNeededMessageIds: Set<String> = emptySet()
@@ -125,6 +125,9 @@ class ChatViewModel @Inject constructor(
     private val voiceNoteArchiveRestorer = VoiceNoteArchiveRestorer()
     private val voiceNoteArchiveAbortPolicy = VoiceNoteArchiveAbortPolicy(voiceNoteArchiveRestorer)
     private val sendMutex = Mutex()
+    private val replyLanguageByChannel = mutableMapOf<Int, String>()
+    private val replyLanguageByPeer = mutableMapOf<String, String>()
+    private val inspectedReplyLanguageMessageIds = mutableSetOf<String>()
 
     init {
         // The foreground service writes encrypted wire packets to Room first.
@@ -199,8 +202,8 @@ class ChatViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            settings.translateOutgoingToEnglish.collect { enabled ->
-                mutableState.value = mutableState.value.copy(translateOutgoingToEnglish = enabled)
+            settings.translateOutgoingToPeerLanguage.collect { enabled ->
+                mutableState.value = mutableState.value.copy(translateOutgoingToPeerLanguage = enabled)
             }
         }
         observeSelectedMessages()
@@ -655,6 +658,30 @@ class ChatViewModel @Inject constructor(
             false
         }
     }
+    private fun inspectReplyLanguage(message: ChatMessageUi, channelId: Int) {
+        if (message.outgoing || message.text.isBlank() ||
+            !inspectedReplyLanguageMessageIds.add(message.packetId)
+        ) return
+        viewModelScope.launch {
+            try {
+                val language = withContext(Dispatchers.IO) {
+                    translator.detectLanguage(message.text)
+                }
+                if (language != null) rememberReplyLanguage(message.senderId, channelId, language)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                inspectedReplyLanguageMessageIds.remove(message.packetId)
+            }
+        }
+    }
+
+    private fun rememberReplyLanguage(senderId: String, channelId: Int, languageTag: String) {
+        if (languageTag.isBlank() || languageTag == "und") return
+        replyLanguageByChannel[channelId] = languageTag
+        if (senderId != localNodeId) replyLanguageByPeer[senderId] = languageTag
+    }
+
     fun translateMessage(message: ChatMessageUi) {
         if (message.outgoing || message.text.isBlank() ||
             mutableState.value.translatedMessages.containsKey(message.packetId) ||
@@ -674,6 +701,7 @@ class ChatViewModel @Inject constructor(
                         translationNotNeededMessageIds = mutableState.value.translationNotNeededMessageIds + message.packetId
                     )
                 } else {
+                    rememberReplyLanguage(message.senderId, mutableState.value.channelId, sourceLanguage)
                     val translated = withContext(Dispatchers.IO) {
                         translator.translateDetectedToRussian(message.text, sourceLanguage)
                     }
@@ -717,9 +745,14 @@ class ChatViewModel @Inject constructor(
                     } else MeshPacket.BROADCAST_RECIPIENT
                     val key = channelKeys.keyFor(state.channelId)
                         ?: error("Канал закрыт: сначала введи пароль")
-                    val outgoingText = if (state.translateOutgoingToEnglish) {
+                    val outgoingText = if (state.translateOutgoingToPeerLanguage) {
+                        val targetLanguage = if (state.tab == ChatTab.PRIVATE) {
+                            state.selectedPeerId?.let(replyLanguageByPeer::get)
+                        } else {
+                            replyLanguageByChannel[state.channelId]
+                        } ?: error("Пока нет определённого языка собеседника. Дождись входящего сообщения на нужном языке.")
                         withContext(Dispatchers.IO) {
-                            translator.translateRussianToEnglish(message)
+                            translator.translate(message, targetLanguage)
                         } ?: message
                     } else message
                     val packet = encryption.seal(
@@ -768,6 +801,8 @@ class ChatViewModel @Inject constructor(
                 ) {
                     val messages = rows.mapNotNull(::toUi)
                     mutableState.value = latest.copy(messages = messages)
+                    messages.filter { !it.outgoing && it.text.isNotBlank() }
+                        .forEach { inspectReplyLanguage(it, state.channelId) }
                     if (latest.autoTranslateIncoming) {
                         messages.filter { !it.outgoing && it.text.isNotBlank() }
                             .forEach(::translateMessage)
