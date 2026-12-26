@@ -57,6 +57,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * BLE discovery + GATT packet transport. Screen-off scanning is balanced/best-effort;
@@ -112,6 +113,8 @@ class BleMeshTransport(
     private val reassembler = PacketReassembler(maxPendingTransfers = MAX_PENDING_TRANSFERS)
     private val connectedGattPeers = ConcurrentHashMap<String, GattPeer>()
     private val connectingAddresses = ConcurrentHashMap.newKeySet<String>()
+    private val connectionAttemptSequence = AtomicLong(0L)
+    private val connectionAttempts = ConcurrentHashMap<String, Long>()
     private val serverPeers = ConcurrentHashMap.newKeySet<String>()
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -142,7 +145,7 @@ class BleMeshTransport(
     private var scanner: BluetoothLeScanner? = null
     private var advertisingSet: AdvertisingSet? = null
 
-    private class GattPeer(val gatt: BluetoothGatt) {
+    private class GattPeer(val gatt: BluetoothGatt, val attemptId: Long) {
         @Volatile var mtu: Int = DEFAULT_ATT_MTU
         @Volatile var characteristic: BluetoothGattCharacteristic? = null
         @Volatile var pendingWrite: CompletableDeferred<Boolean>? = null
@@ -203,6 +206,7 @@ class BleMeshTransport(
         }
         connectedGattPeers.clear()
         connectingAddresses.clear()
+        connectionAttempts.clear()
         serverPeers.clear()
         discoveredAddresses.clear()
         mutablePeerCount.value = 0
@@ -643,29 +647,41 @@ class BleMeshTransport(
             !connectingAddresses.add(device.address)
         ) return
 
+        val attemptId = connectionAttemptSequence.incrementAndGet()
+        connectionAttempts[device.address] = attemptId
         try {
             val gatt = device.connectGatt(
                 appContext,
                 false,
-                createGattCallback(device.address),
+                createGattCallback(device.address, attemptId),
                 BluetoothDevice.TRANSPORT_LE
             )
             if (gatt == null) {
-                connectingAddresses.remove(device.address)
+                if (connectionAttempts.remove(device.address, attemptId)) {
+                    connectingAddresses.remove(device.address)
+                }
                 return
             }
-            val peer = GattPeer(gatt)
+            // A callback can run before connectGatt() returns. A synchronous
+            // disconnect invalidates the attempt before this handle is registered.
+            if (!running || connectionAttempts[device.address] != attemptId) {
+                runCatching { gatt.disconnect() }
+                runCatching { gatt.close() }
+                return
+            }
+            val peer = GattPeer(gatt, attemptId)
             val registeredPeer = connectedGattPeers.putIfAbsent(device.address, peer) ?: peer
             if (registeredPeer.gatt !== gatt) {
+                connectionAttempts.remove(device.address, attemptId)
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
                 connectingAddresses.remove(device.address)
                 return
             }
-            // stop() may race with connectGatt() returning. Do not leave a GATT
-            // handle in the peer map after shutdown, even if its callback arrived early.
-            if (!running && connectedGattPeers.remove(device.address, registeredPeer)) {
-                connectingAddresses.remove(device.address)
+            if (!running || connectionAttempts[device.address] != attemptId) {
+                if (connectedGattPeers.remove(device.address, registeredPeer)) {
+                    connectingAddresses.remove(device.address)
+                }
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
                 updatePeerCount()
@@ -673,30 +689,40 @@ class BleMeshTransport(
             }
             updatePeerCount()
         } catch (_: SecurityException) {
-            connectingAddresses.remove(device.address)
+            if (connectionAttempts.remove(device.address, attemptId)) {
+                connectingAddresses.remove(device.address)
+            }
         } catch (_: IllegalArgumentException) {
-            connectingAddresses.remove(device.address)
+            if (connectionAttempts.remove(device.address, attemptId)) {
+                connectingAddresses.remove(device.address)
+            }
         }
     }
 
-    private fun createGattCallback(address: String) = object : BluetoothGattCallback() {
+    private fun createGattCallback(address: String, attemptId: Long) = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            // Callbacks from a retired attempt must never mutate the current peer.
+            if (connectionAttempts[address] != attemptId) {
+                runCatching { gatt.close() }
+                return
+            }
             if (!running) {
                 val peer = connectedGattPeers[address]
                 if (peer?.gatt === gatt) {
                     connectedGattPeers.remove(address, peer)
-                    connectingAddresses.remove(address)
                     peer.pendingWrite?.complete(false)
                 }
+                connectionAttempts.remove(address, attemptId)
+                connectingAddresses.remove(address)
                 runCatching { gatt.close() }
                 updatePeerCount()
                 return
             }
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                val peer = connectedGattPeers[address] ?: GattPeer(gatt).also {
+                val peer = connectedGattPeers[address] ?: GattPeer(gatt, attemptId).also {
                     connectedGattPeers[address] = it
                 }
-                if (peer.gatt !== gatt) {
+                if (peer.gatt !== gatt || peer.attemptId != attemptId) {
                     runCatching { gatt.disconnect() }
                     runCatching { gatt.close() }
                     return
@@ -716,21 +742,21 @@ class BleMeshTransport(
                 updatePeerCount()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 val peer = connectedGattPeers[address]
-                // Only the callback belonging to the currently registered GATT may
-                // clear this address's connecting marker or remove its active peer.
-                if (peer?.gatt === gatt) {
+                if (peer?.gatt === gatt && peer.attemptId == attemptId) {
                     connectedGattPeers.remove(address, peer)
-                    connectingAddresses.remove(address)
                     peer.pendingWrite?.complete(false)
                 }
+                connectionAttempts.remove(address, attemptId)
+                connectingAddresses.remove(address)
                 runCatching { gatt.close() }
                 updatePeerCount()
             }
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+            if (connectionAttempts[address] != attemptId) return
             val peer = connectedGattPeers[address] ?: return
-            if (peer.gatt !== gatt) return
+            if (peer.gatt !== gatt || peer.attemptId != attemptId) return
             val characteristic = if (status == BluetoothGatt.GATT_SUCCESS) {
                 gatt.getService(SERVICE_UUID)
                     ?.getCharacteristic(PACKET_CHARACTERISTIC_UUID)
@@ -739,6 +765,8 @@ class BleMeshTransport(
             }
             if (characteristic == null) {
                 connectedGattPeers.remove(address, peer)
+                connectionAttempts.remove(address, attemptId)
+                connectingAddresses.remove(address)
                 peer.pendingWrite?.complete(false)
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
@@ -750,8 +778,11 @@ class BleMeshTransport(
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
+            if (connectionAttempts[address] != attemptId) return
             val peer = connectedGattPeers[address] ?: return
-            if (peer.gatt === gatt && status == BluetoothGatt.GATT_SUCCESS) {
+            if (peer.gatt === gatt && peer.attemptId == attemptId &&
+                status == BluetoothGatt.GATT_SUCCESS
+            ) {
                 peer.mtu = mtu
             }
         }
@@ -762,8 +793,11 @@ class BleMeshTransport(
             rxPhy: Int,
             status: Int
         ) {
-            if (status != BluetoothGatt.GATT_SUCCESS) return
-            if (connectedGattPeers[address]?.gatt !== gatt) return
+            if (status != BluetoothGatt.GATT_SUCCESS ||
+                connectionAttempts[address] != attemptId
+            ) return
+            val peer = connectedGattPeers[address] ?: return
+            if (peer.gatt !== gatt || peer.attemptId != attemptId) return
             mutableActualPhy.value = "${phyName(txPhy)} / ${phyName(rxPhy)}"
         }
 
@@ -772,8 +806,9 @@ class BleMeshTransport(
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
+            if (connectionAttempts[address] != attemptId) return
             connectedGattPeers[address]
-                ?.takeIf { it.gatt === gatt }
+                ?.takeIf { it.gatt === gatt && it.attemptId == attemptId }
                 ?.pendingWrite
                 ?.complete(status == BluetoothGatt.GATT_SUCCESS)
         }
@@ -851,6 +886,7 @@ class BleMeshTransport(
 
     private fun invalidatePeer(address: String, peer: GattPeer) {
         if (!connectedGattPeers.remove(address, peer)) return
+        connectionAttempts.remove(address, peer.attemptId)
         peer.pendingWrite?.complete(false)
         peer.pendingWrite = null
         runCatching { peer.gatt.disconnect() }
