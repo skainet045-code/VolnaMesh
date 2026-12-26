@@ -20,6 +20,17 @@ class VoiceNoteArchiveAbortPolicyTest {
     }
 
     @Test
+    fun preservesOldCompleteArchiveWhenDelayedAbortArrives() {
+        val payloads = listOf(
+            VoiceNoteSignalCodec.encode(VoiceNoteSignal.Started(43L, 8_000, 1_000L)),
+            VoiceFrameCodec.encode(frame(43L, 0L)),
+            VoiceNoteSignalCodec.encode(VoiceNoteSignal.Finished(43L, 1, 125L))
+        )
+
+        assertFalse(policy.shouldDeleteArchive(senderId, 7, payloads, 200_000L))
+    }
+
+    @Test
     fun deletesIncompleteArchive() {
         val payloads = listOf(
             VoiceNoteSignalCodec.encode(VoiceNoteSignal.Started(5L, 16_000, 1_000L)),
@@ -47,7 +58,7 @@ class VoiceNoteArchiveAbortPolicyTest {
         )
         val expired = listOf(
             VoiceNoteSignalCodec.encode(VoiceNoteSignal.Started(11L, 8_000, 1_000L)),
-            VoiceNoteSignalCodec.encode(VoiceNoteSignal.Finished(11L, 1, 125L)),
+            VoiceNoteSignalCodec.encode(VoiceNoteSignal.Finished(11L, 2, 250L)),
             VoiceFrameCodec.encode(frame(11L, 0L))
         )
 
