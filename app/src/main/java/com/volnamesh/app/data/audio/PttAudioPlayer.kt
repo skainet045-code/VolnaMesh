@@ -131,6 +131,10 @@ class PttAudioPlayer(
 
                 val streamKey = VoiceStreamKey(packet.senderId, playable.sessionId)
                 synchronized(voiceJitterBuffers) {
+                    val establishedCodec = streamCodecs[streamKey]
+                    if (establishedCodec != null && establishedCodec != playable.codec) {
+                        return@collect
+                    }
                     streamCodecs[streamKey] = playable.codec
                     val jitterBuffer = voiceJitterBuffers[streamKey]
                         ?: VoiceJitterBuffer<PlayableFrame>().also {
