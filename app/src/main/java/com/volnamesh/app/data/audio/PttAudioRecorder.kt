@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.volnamesh.app.core.crypto.ChannelKeyProvider
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.domain.audio.VoiceCodec
+import com.volnamesh.app.domain.audio.AdaptiveVoiceController
 import com.volnamesh.app.domain.audio.OpusVoiceCodec
 import com.volnamesh.app.domain.audio.VoiceCodecId
 import com.volnamesh.app.domain.audio.VoiceFrameV3
@@ -216,6 +217,8 @@ class PttAudioRecorder(
 
             sendJob = scope.launch(dispatcher) {
                 val opusEncoder = if (useHdOpus) OpusVoiceCodec.createEncoder() else null
+                val adaptiveVoice = if (useHdOpus) AdaptiveVoiceController() else null
+                var lastObservedDroppedFrames = mutableDroppedFrameCount.value
                 var startDelivered = false
                 var sentFrames = 0
                 try {
@@ -263,8 +266,17 @@ class PttAudioRecorder(
                             channelId = channelId,
                             payloadType = payloadType
                         )
+                        val sendStartedAt = SystemClock.elapsedRealtime()
                         check(transportManager.send(packet)) {
                             "Не удалось передать аудиокадр " + (frameSequence + 1)
+                        }
+                        if (useHdOpus) {
+                            val sendLatency = SystemClock.elapsedRealtime() - sendStartedAt
+                            val droppedNow = mutableDroppedFrameCount.value
+                            val newlyDropped = (droppedNow - lastObservedDroppedFrames).coerceAtLeast(0L)
+                            lastObservedDroppedFrames = droppedNow
+                            val profile = checkNotNull(adaptiveVoice).observe(sendLatency, newlyDropped)
+                            checkNotNull(opusEncoder).configure(profile)
                         }
                         sentFrames++
                         sequenceNumber = sentFrames.toLong()
