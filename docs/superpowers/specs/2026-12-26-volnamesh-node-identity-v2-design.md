@@ -116,3 +116,12 @@ The v1 legacy ID is the same 8-byte prefix, preserving the current derivation an
 - The production `MeshPacket`, v1 codec, transport routing, encryption AAD, Room schema, and BLE advertisements remain unchanged. The application does not send or receive v2 packets yet. The existing Room 1→2 migration already creates the replay fingerprint table; no new schema migration is required for this isolated store.
 - CI for the latest changes is still running; do not treat these tests as passed until the corresponding workflow runs complete.
 - Next gates before any runtime rollout: verify Room migration on actual Android SQLite/Room, implement SOS VMS2, BLE capability negotiation and authenticated identity exchange, then multi-device compatibility tests.
+
+
+## SOS VMS2 isolated implementation progress
+
+- Added `SignedSosEnvelopeV2` and `SignedSosEnvelopeV2Codec` as a separate domain codec. VMS2 uses 16-byte/128-bit canonical sender identity, a distinct `VolnaMesh:SOS:v2` signature domain, and binds full sender ID, packet UUID, channel, and encoded location/timestamp.
+- Verification requires the SHA-256/128 public-key fingerprint to equal the full sender ID and requires EC P-256 before signature verification.
+- Decoder applies strict size/length/trailing-byte checks and accepts only VMS2/version 2. V1 is not silently interpreted as V2.
+- Added tests for valid signatures, V1/V2 version separation, sender fingerprint, packet/channel binding, tampered location, truncated payload, and trailing bytes.
+- This remains an isolated codec: production RadarViewModel still sends and receives VMS1 with 64-bit IDs. No automatic fallback or downgrade is implemented. A future negotiated rollout must choose exactly one version per peer/session and must not accept V1 as a fallback after a V2 authentication failure.
