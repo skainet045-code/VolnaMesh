@@ -2,6 +2,7 @@ package com.volnamesh.app.data.settings
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
 import com.volnamesh.app.domain.power.BatteryTriggerPolicy
@@ -40,7 +41,10 @@ class AppSettingsStore @Inject constructor(
     suspend fun setBatteryBeaconEnabled(enabled: Boolean) {
         context.volnaSettingsDataStore.edit {
             it[KEY_BATTERY_BEACON_ENABLED] = enabled
-            if (!enabled) it[KEY_BATTERY_BEACON_SENT] = false
+            if (!enabled) {
+                it[KEY_BATTERY_BEACON_SENT] = false
+                it.remove(KEY_BATTERY_BEACON_PENDING_AT)
+            }
         }
     }
 
@@ -51,17 +55,42 @@ class AppSettingsStore @Inject constructor(
     suspend fun claimBatteryBeacon(percent: Int, charging: Boolean): Boolean {
         require(percent in 0..100)
         var claimed = false
+        val now = System.currentTimeMillis()
         context.volnaSettingsDataStore.edit { preferences ->
             val enabled = preferences[KEY_BATTERY_BEACON_ENABLED] ?: false
             val alreadySent = preferences[KEY_BATTERY_BEACON_SENT] ?: false
+            val pendingSince = preferences[KEY_BATTERY_BEACON_PENDING_AT]
             if (BatteryTriggerPolicy.shouldRearm(percent, charging)) {
                 preferences[KEY_BATTERY_BEACON_SENT] = false
-            } else if (BatteryTriggerPolicy.shouldFire(enabled, percent, charging, alreadySent)) {
-                preferences[KEY_BATTERY_BEACON_SENT] = true
+                preferences.remove(KEY_BATTERY_BEACON_PENDING_AT)
+            } else if (BatteryTriggerPolicy.shouldClaim(
+                    enabled = enabled,
+                    percent = percent,
+                    charging = charging,
+                    alreadySent = alreadySent,
+                    pendingSinceEpochMillis = pendingSince,
+                    nowEpochMillis = now
+                )
+            ) {
+                // A stale pending claim is recoverable after process death or a failed route.
+                preferences[KEY_BATTERY_BEACON_PENDING_AT] = now
                 claimed = true
             }
         }
         return claimed
+    }
+
+    suspend fun completeBatteryBeacon() {
+        context.volnaSettingsDataStore.edit { preferences ->
+            preferences[KEY_BATTERY_BEACON_SENT] = true
+            preferences.remove(KEY_BATTERY_BEACON_PENDING_AT)
+        }
+    }
+
+    suspend fun releaseBatteryBeaconClaim() {
+        context.volnaSettingsDataStore.edit { preferences ->
+            preferences.remove(KEY_BATTERY_BEACON_PENDING_AT)
+        }
     }
 
     companion object {
@@ -69,5 +98,6 @@ class AppSettingsStore @Inject constructor(
         private val KEY_TRANSLATE_OUTGOING_ENGLISH = booleanPreferencesKey("translate_outgoing_english")
         private val KEY_BATTERY_BEACON_ENABLED = booleanPreferencesKey("battery_beacon_enabled")
         private val KEY_BATTERY_BEACON_SENT = booleanPreferencesKey("battery_beacon_sent")
+        private val KEY_BATTERY_BEACON_PENDING_AT = longPreferencesKey("battery_beacon_pending_at")
     }
 }
