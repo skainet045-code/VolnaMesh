@@ -17,6 +17,11 @@ sealed interface VoiceNoteSignal {
         val totalFrames: Int,
         val durationMillis: Long
     ) : VoiceNoteSignal
+
+    data class Aborted(
+        override val sessionId: Long,
+        val reasonCode: Int
+    ) : VoiceNoteSignal
 }
 
 /** Versioned control envelope carried inside an authenticated VOICE_NOTE MeshPacket. */
@@ -25,6 +30,7 @@ object VoiceNoteSignalCodec {
     private const val VERSION: Byte = 1
     private const val STARTED: Byte = 1
     private const val FINISHED: Byte = 2
+    private const val ABORTED: Byte = 3
     private const val HEADER_BYTES = 6
 
     fun encode(signal: VoiceNoteSignal): ByteArray = when (signal) {
@@ -43,6 +49,13 @@ object VoiceNoteSignalCodec {
             ByteBuffer.allocate(HEADER_BYTES + 8 + 4 + 8).order(ByteOrder.BIG_ENDIAN)
                 .putInt(MAGIC).put(VERSION).put(FINISHED).putLong(signal.sessionId)
                 .putInt(signal.totalFrames).putLong(signal.durationMillis).array()
+        }
+        is VoiceNoteSignal.Aborted -> {
+            require(signal.sessionId >= 0)
+            require(signal.reasonCode in 0..255)
+            ByteBuffer.allocate(HEADER_BYTES + 8 + 4 + 8).order(ByteOrder.BIG_ENDIAN)
+                .putInt(MAGIC).put(VERSION).put(ABORTED).putLong(signal.sessionId)
+                .putInt(signal.reasonCode).putLong(0L).array()
         }
     }
 
@@ -64,6 +77,9 @@ object VoiceNoteSignalCodec {
             FINISHED -> VoiceNoteSignal.Finished(sessionId, first, second).also {
                 require(it.totalFrames in 1..VoiceNoteAssembler.MAX_FRAMES_PER_NOTE)
                 require(it.durationMillis in 1..VoiceNoteAssembler.MAX_DURATION_MILLIS)
+            }
+            ABORTED -> VoiceNoteSignal.Aborted(sessionId, first).also {
+                require(it.reasonCode in 0..255 && second == 0L)
             }
             else -> throw IllegalArgumentException("Unknown voice-note signal type")
         }
@@ -116,8 +132,12 @@ class VoiceNoteAssembler(
         validateKey(senderId, channelId, signal.sessionId)
         require(nowMillis >= 0)
         pruneExpired(nowMillis)
-        val pending = getOrCreate(VoiceNoteSessionKey(senderId, channelId, signal.sessionId), nowMillis)
-            ?: return null
+        val key = VoiceNoteSessionKey(senderId, channelId, signal.sessionId)
+        if (signal is VoiceNoteSignal.Aborted) {
+            sessions.remove(key)
+            return null
+        }
+        val pending = getOrCreate(key, nowMillis) ?: return null
         when (signal) {
             is VoiceNoteSignal.Started -> {
                 val previous = pending.started
