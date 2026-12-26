@@ -7,8 +7,10 @@ class VoiceNoteProtocolTest {
     @Test fun startAndFinishSignalsRoundTrip() {
         val started = VoiceNoteSignal.Started(77, 8_000, 1_700_000_000_000)
         val finished = VoiceNoteSignal.Finished(77, 3, 600)
+        val aborted = VoiceNoteSignal.Aborted(77, 2)
         assertEquals(started, VoiceNoteSignalCodec.decode(VoiceNoteSignalCodec.encode(started)))
         assertEquals(finished, VoiceNoteSignalCodec.decode(VoiceNoteSignalCodec.encode(finished)))
+        assertEquals(aborted, VoiceNoteSignalCodec.decode(VoiceNoteSignalCodec.encode(aborted)))
     }
 
     @Test fun rejectsMalformedSignalAndUnboundedFrameCount() {
@@ -77,6 +79,17 @@ class VoiceNoteProtocolTest {
         val beyondLimit = assembler.acceptFrame("peer", 1, frame(5, 900), 3)!!
         assertEquals(0, beyondLimit.frames.size)
         assertFalse(beyondLimit.isComplete)
+    }
+
+
+    @Test fun abortSignalRemovesIncompleteAssembly() {
+        val assembler = VoiceNoteAssembler()
+        assembler.acceptSignal("peer", 1, VoiceNoteSignal.Started(19, 8_000, 1), 1)
+        assembler.acceptFrame("peer", 1, frame(19, 0), 2)
+        assertEquals(1, assembler.sessionCount())
+        val aborted = VoiceNoteSignal.Aborted(19, 1)
+        assertNull(assembler.acceptSignal("peer", 1, aborted, 3))
+        assertEquals(0, assembler.sessionCount())
     }
 
     private fun frame(session: Long, sequence: Long) = VoiceFrame(
