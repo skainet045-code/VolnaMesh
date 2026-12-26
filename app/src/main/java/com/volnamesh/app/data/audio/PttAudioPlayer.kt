@@ -187,7 +187,11 @@ class PttAudioPlayer(
                                     runCatching { track?.release() }
                                     track = createTrack(request.plan.sampleRateHz)
                                     trackRate = request.plan.sampleRateHz
-                                    track?.play()
+                                    val created = track
+                                    if (created == null || runCatching { created.play() }.isFailure) {
+                                        completed = false
+                                        break
+                                    }
                                 }
                                 val output = track
                                 if (output == null) {
@@ -198,10 +202,16 @@ class PttAudioPlayer(
                                 while (running && offset < pcm.size && request.result.isActive &&
                                     speakerQueue.activeSpeaker == null
                                 ) {
-                                    val written = output.write(
-                                        pcm, offset, pcm.size - offset, WRITE_BLOCKING
-                                    )
-                                    if (written <= 0) break
+                                    val written = runCatching {
+                                        output.write(pcm, offset, pcm.size - offset, WRITE_BLOCKING)
+                                    }.getOrElse {
+                                        completed = false
+                                        break
+                                    }
+                                    if (written <= 0) {
+                                        completed = false
+                                        break
+                                    }
                                     offset += written
                                 }
                                 if (offset < pcm.size) {
