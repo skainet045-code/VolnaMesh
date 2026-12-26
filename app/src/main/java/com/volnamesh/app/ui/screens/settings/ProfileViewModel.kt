@@ -6,6 +6,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.identity.LocalProfileStore
 import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.data.settings.AppSettingsStore
+import com.volnamesh.app.data.translation.OfflineTranslatorManager
+import com.volnamesh.app.data.translation.LanguageModelState
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.util.LocalApkHttpServer
 import com.volnamesh.app.util.HotspotRequiredException
@@ -28,7 +31,11 @@ data class ProfileUiState(
     val saved: Boolean = false,
     val bridgeEnabled: Boolean = true,
     val hotspotRequired: Boolean = false,
-    val batteryOptimizationIgnored: Boolean = false
+    val batteryOptimizationIgnored: Boolean = false,
+    val autoTranslateIncoming: Boolean = false,
+    val translateOutgoingToEnglish: Boolean = false,
+    val batteryBeaconEnabled: Boolean = false,
+    val languageModels: Map<String, LanguageModelState> = emptyMap()
 )
 
 @HiltViewModel
@@ -36,7 +43,9 @@ class ProfileViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val profileStore: LocalProfileStore,
     identityStore: NodeIdentityStore,
-    private val transportManager: HybridTransportManager
+    private val transportManager: HybridTransportManager,
+    private val settings: AppSettingsStore,
+    private val translator: OfflineTranslatorManager
 ) : ViewModel() {
     private val localServer = LocalApkHttpServer(context)
     private val mutableState = MutableStateFlow(
@@ -55,12 +64,56 @@ class ProfileViewModel @Inject constructor(
                 mutableState.value = mutableState.value.copy(bridgeEnabled = enabled)
             }
         }
+        viewModelScope.launch {
+            settings.autoTranslateIncoming.collect { enabled ->
+                mutableState.value = mutableState.value.copy(autoTranslateIncoming = enabled)
+            }
+        }
+        viewModelScope.launch {
+            settings.translateOutgoingToEnglish.collect { enabled ->
+                mutableState.value = mutableState.value.copy(translateOutgoingToEnglish = enabled)
+            }
+        }
+        viewModelScope.launch {
+            settings.batteryBeaconEnabled.collect { enabled ->
+                mutableState.value = mutableState.value.copy(batteryBeaconEnabled = enabled)
+            }
+        }
+        viewModelScope.launch {
+            translator.modelStates.collect { models ->
+                mutableState.value = mutableState.value.copy(languageModels = models)
+            }
+        }
+        viewModelScope.launch { runCatching { translator.refreshDownloadedModels() } }
     }
 
     fun refreshBatteryOptimizationStatus() {
         val ignored = context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) == true
         mutableState.value = mutableState.value.copy(batteryOptimizationIgnored = ignored)
+    }
+
+    fun setAutoTranslateIncoming(enabled: Boolean) {
+        viewModelScope.launch { settings.setAutoTranslateIncoming(enabled) }
+    }
+
+    fun setTranslateOutgoingToEnglish(enabled: Boolean) {
+        viewModelScope.launch { settings.setTranslateOutgoingToEnglish(enabled) }
+    }
+
+    fun setBatteryBeaconEnabled(enabled: Boolean) {
+        viewModelScope.launch { settings.setBatteryBeaconEnabled(enabled) }
+    }
+
+    fun downloadLanguageModel(languageTag: String) {
+        viewModelScope.launch {
+            runCatching { translator.downloadLanguageModel(languageTag) }
+                .onFailure { error ->
+                    mutableState.value = mutableState.value.copy(
+                        error = "Не удалось загрузить модель $languageTag: ${error.message ?: "ошибка сети"}"
+                    )
+                }
+        }
     }
 
     fun setBridgeEnabled(enabled: Boolean) {
