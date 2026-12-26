@@ -67,6 +67,9 @@ class GroupLocationTracker @Inject constructor(
         check(hasLocationPermission()) {
             "Для группового трекинга разрешите доступ к геопозиции."
         }
+        check(channelKeys.keyFor(channelId) != null) {
+            "Сначала разблокируй закрытый канал для обмена геопозицией."
+        }
         if (active.get() && activeChannelId == channelId) return
         stop()
         activeChannelId = channelId
