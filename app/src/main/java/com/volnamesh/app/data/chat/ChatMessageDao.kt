@@ -15,7 +15,7 @@ interface ChatMessageDao {
     @Query("SELECT * FROM chat_messages WHERE channelId = :channelId AND recipientId = '*' AND payloadType IN (1, 8, 11) ORDER BY timestampEpochMillis ASC")
     fun observeChannel(channelId: Int): Flow<List<ChatMessageEntity>>
 
-    @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId AND payloadType IN (1, 8) ORDER BY timestampEpochMillis ASC")
+    @Query("SELECT * FROM chat_messages WHERE conversationId = :conversationId AND payloadType IN (1, 8, 11) ORDER BY timestampEpochMillis ASC")
     fun observeConversation(conversationId: String): Flow<List<ChatMessageEntity>>
 
     @Query("SELECT DISTINCT conversationId FROM chat_messages WHERE conversationId != '' AND conversationId NOT LIKE 'voice-note:%' ORDER BY conversationId")
