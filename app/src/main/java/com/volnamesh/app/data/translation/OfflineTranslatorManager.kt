@@ -66,6 +66,10 @@ class OfflineTranslatorManager @Inject constructor() {
 
     suspend fun downloadLanguageModel(languageTag: String) {
         val language = languageCode(languageTag)
+        if (language == TranslateLanguage.ENGLISH) {
+            mutableModelStates.value = mutableModelStates.value + (languageTag to LanguageModelState(languageTag, LanguageModelStatus.READY))
+            return
+        }
         val model = TranslateRemoteModel.Builder(language).build()
         mutableModelStates.value = mutableModelStates.value + (
             languageTag to LanguageModelState(languageTag, LanguageModelStatus.DOWNLOADING)
@@ -92,7 +96,7 @@ class OfflineTranslatorManager @Inject constructor() {
 
     suspend fun refreshDownloadedModels() {
         val downloaded = remoteModels.getDownloadedModels(TranslateRemoteModel::class.java).await()
-            .map { it.language }.toSet()
+            .map { it.language }.toSet() + TranslateLanguage.ENGLISH
         mutableModelStates.value = SUPPORTED_LANGUAGES.associateWith { tag ->
             LanguageModelState(
                 tag,
@@ -123,6 +127,7 @@ class OfflineTranslatorManager @Inject constructor() {
     }
 
     private suspend fun ensureModel(tag: String, language: String) {
+        if (language == TranslateLanguage.ENGLISH) return
         val model = TranslateRemoteModel.Builder(language).build()
         val downloaded = remoteModels.isModelDownloaded(model).await()
         if (!downloaded) downloadLanguageModel(tag)
