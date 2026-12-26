@@ -36,7 +36,7 @@ class VoiceNoteReceiver(
                     val key = VoiceNoteSessionKey(senderId, channelId, signal.sessionId)
                     // Terminal sessions stay terminal: delayed packets must not reopen an
                     // aborted or already completed recording after transport reconnection.
-                    if (completed.containsKey(key) || aborted.containsKey(key)) return null
+                    if (completed[key] != null || aborted[key] != null) return null
                     if (signal is VoiceNoteSignal.Aborted) {
                         assembler.acceptSignal(senderId, channelId, signal, nowMillis)
                         rememberAborted(key)
@@ -50,7 +50,7 @@ class VoiceNoteReceiver(
                 FRAME_MAGIC -> {
                     val frame = VoiceFrameCodec.decode(plaintext)
                     val key = VoiceNoteSessionKey(senderId, channelId, frame.sessionId)
-                    if (completed.containsKey(key) || aborted.containsKey(key)) null else completeOnce(
+                    if (completed[key] != null || aborted[key] != null) null else completeOnce(
                         assembler.acceptFrame(senderId, channelId, frame, nowMillis)
                     )
                 }
@@ -70,7 +70,7 @@ class VoiceNoteReceiver(
     fun pendingSessionCount(): Int = assembler.sessionCount()
 
     private fun completeOnce(snapshot: VoiceNoteAssemblySnapshot?): VoiceNoteAssemblySnapshot? {
-        if (snapshot?.isComplete != true || completed.containsKey(snapshot.key)) return null
+        if (snapshot?.isComplete != true || completed[snapshot.key] != null) return null
         completed[snapshot.key] = Unit
         while (completed.size > maxRememberedCompletions) {
             val oldest = completed.entries.iterator()
