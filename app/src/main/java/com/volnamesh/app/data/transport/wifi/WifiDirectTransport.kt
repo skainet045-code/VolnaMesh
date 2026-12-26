@@ -112,13 +112,12 @@ class WifiDirectTransport(
 
     override suspend fun start() {
         if (!started.compareAndSet(false, true)) return
-        checkPermissions()
-        val manager = requireNotNull(wifiP2pManager) {
-            "Wi-Fi Direct is not supported by this Android device"
-        }
-
         mutableState.value = TransportStatus.CONNECTING
         try {
+            checkPermissions()
+            val manager = requireNotNull(wifiP2pManager) {
+                "Wi-Fi Direct is not supported by this Android device"
+            }
             channel = manager.initialize(
                 appContext,
                 Looper.getMainLooper()
@@ -273,7 +272,7 @@ class WifiDirectTransport(
             manager.discoverPeers(activeChannel, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
                     if (started.get()) {
-                        mutableState.value = if (activeSocket?.isConnected == true && activeSocket?.isClosed == false) {
+                        mutableState.value = if (hasConnectedPeerSocket()) {
                             TransportStatus.CONNECTED
                         } else {
                             TransportStatus.DEGRADED
@@ -297,7 +296,7 @@ class WifiDirectTransport(
                         WifiP2pManager.WIFI_P2P_STATE_DISABLED
                     )
                     mutableState.value = if (
-                        started.get() && activeSocket?.isConnected == true && activeSocket?.isClosed == false
+                        started.get() && hasConnectedPeerSocket()
                     ) TransportStatus.CONNECTED else TransportStatus.DEGRADED
                 }
 
@@ -493,6 +492,11 @@ class WifiDirectTransport(
         clientJob = null
         closeActiveSocket()
         closeServerSocket()
+    }
+
+    private fun hasConnectedPeerSocket(): Boolean {
+        val clientConnected = activeSocket?.let { it.isConnected && !it.isClosed } == true
+        return clientConnected || serverPeerSockets.keys.any { it.isConnected && !it.isClosed }
     }
 
     private fun closeActiveSocket() {
