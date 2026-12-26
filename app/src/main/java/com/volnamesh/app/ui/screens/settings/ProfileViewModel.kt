@@ -102,8 +102,8 @@ class ProfileViewModel @Inject constructor(
         viewModelScope.launch { settings.setAutoTranslateIncoming(enabled) }
     }
 
-    fun setTranslateOutgoingToEnglish(enabled: Boolean) {
-        viewModelScope.launch { settings.setTranslateOutgoingToEnglish(enabled) }
+    fun setTranslateOutgoingToPeerLanguage(enabled: Boolean) {
+        viewModelScope.launch { settings.setTranslateOutgoingToPeerLanguage(enabled) }
     }
 
     fun setBatteryBeaconEnabled(enabled: Boolean) {
