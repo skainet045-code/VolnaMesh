@@ -28,6 +28,17 @@ object OpusVoiceCodec {
             OpusApplication.OPUS_APPLICATION_VOIP
         )
 
+        init {
+            configure(AdaptiveVoiceController.Profile.HD)
+        }
+
+        /** Applies bitrate and in-band FEC settings to subsequent frames. */
+        fun configure(profile: AdaptiveVoiceController.Profile) {
+            delegate.setBitrate(profile.bitrateBps)
+            delegate.setUseInbandFEC(profile.fec)
+            delegate.setPacketLossPercent(profile.expectedLossPercent)
+        }
+
         fun encode(pcm: ShortArray): ByteArray {
             require(pcm.size == SAMPLES_PER_FRAME) {
                 "Opus HD frames must contain exactly $SAMPLES_PER_FRAME samples"
