@@ -67,14 +67,15 @@ class GroupLocationTracker @Inject constructor(
     @Synchronized
     fun start(channelId: Int) {
         require(channelId in 2..99) { "Групповая геопозиция доступна только в закрытых каналах 02–99." }
+        if (active.get() && activeChannelId == channelId) return
+        // Never keep broadcasting to the previous channel if a new channel cannot start.
+        stop()
         check(hasLocationPermission()) {
             "Для группового трекинга разрешите доступ к геопозиции."
         }
         check(channelKeys.keyFor(channelId) != null) {
             "Сначала разблокируй закрытый канал для обмена геопозицией."
         }
-        if (active.get() && activeChannelId == channelId) return
-        stop()
         activeChannelId = channelId
         val request = LocationRequest.Builder(
             Priority.PRIORITY_BALANCED_POWER_ACCURACY,
