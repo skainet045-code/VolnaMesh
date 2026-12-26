@@ -210,11 +210,20 @@ class WifiDirectTransport(
 
         return sendMutex.withLock {
             withContext(dispatcher) {
-                runCatching {
+                try {
                     val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
                     SocketFrameCodec.writeFrame(output, encodedPacket)
                     true
-                }.getOrDefault(false)
+                } catch (_: IOException) {
+                    // A failed write means this socket is no longer trustworthy. Closing it
+                    // also unblocks the reader so the group-owner reconnect loop can recover.
+                    if (activeSocket === socket) {
+                        activeSocket = null
+                        runCatching { socket.close() }
+                        if (started.get()) mutableState.value = TransportStatus.DEGRADED
+                    }
+                    false
+                }
             }
         }
     }
