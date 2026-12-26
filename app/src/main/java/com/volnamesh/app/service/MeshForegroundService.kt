@@ -11,17 +11,29 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import android.view.KeyEvent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.MainActivity
 import com.volnamesh.app.R
+import com.volnamesh.app.core.audio.AudioRouteManager
+import com.volnamesh.app.core.audio.PttChannelStore
 import com.volnamesh.app.core.power.MeshSystemMonitor
+import com.volnamesh.app.core.power.PowerProfile
+import com.volnamesh.app.data.audio.HardwarePttController
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
+import com.volnamesh.app.domain.audio.PttKeyAction
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import com.volnamesh.app.domain.transport.NetworkMode
 import dagger.hilt.android.AndroidEntryPoint
@@ -30,14 +42,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
- * Owns the visible Mesh lifetime. Microphone FGS type is added only when the
- * visible PTT UI explicitly requests it with RECORD_AUDIO already granted.
+ * Owns the visible Mesh lifetime, headset media session and audio CPU wake lock.
+ * Microphone FGS type is requested from a visible Activity after RECORD_AUDIO
+ * permission is granted; the service never attempts to bypass background-start rules.
  */
 @AndroidEntryPoint
 class MeshForegroundService : Service() {
@@ -46,40 +61,65 @@ class MeshForegroundService : Service() {
     @Inject lateinit var bleTransport: BleMeshTransport
     @Inject lateinit var pttAudioPlayer: PttAudioPlayer
     @Inject lateinit var pttAudioRecorder: PttAudioRecorder
+    @Inject lateinit var hardwarePttController: HardwarePttController
+    @Inject lateinit var pttChannelStore: PttChannelStore
+    @Inject lateinit var audioRouteManager: AudioRouteManager
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var managerStartJob: Job? = null
     private var notificationJob: Job? = null
+    private var hardwarePttJob: Job? = null
+    private var wakeLockObserverJob: Job? = null
+    private var wakeLockRenewalJob: Job? = null
+    private var hardwarePttTimeoutJob: Job? = null
+    private var mediaSession: MediaSession? = null
+    private var audioWakeLock: PowerManager.WakeLock? = null
+    @Volatile private var microphoneForegroundEnabled = false
+    @Volatile private var hardwarePttActive = false
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        createMediaSession()
+        observeHardwarePttEvents()
+        observeAudioWakeLock()
     }
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             serviceScope.launch {
+                hardwarePttTimeoutJob?.cancel()
+                hardwarePttTimeoutJob = null
+                hardwarePttActive = false
+                hardwarePttController.releaseActivePress()
                 notificationJob?.cancel()
-                pttAudioRecorder.stop(downgradeForegroundService = false)
-                pttAudioPlayer.stop()
-                transportManager.stop()
+                runCatching { pttAudioRecorder.stop(downgradeForegroundService = false) }
+                runCatching { pttAudioPlayer.stop() }
+                runCatching { transportManager.stop() }
+                runCatching { audioRouteManager.stop() }
                 systemMonitor.stop()
+                microphoneForegroundEnabled = false
+                releaseAudioWakeLock()
                 ServiceCompat.stopForeground(this@MeshForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
             return START_NOT_STICKY
         }
 
-        val includeMicrophone = intent?.getBooleanExtra(EXTRA_MICROPHONE, false) == true
-        if (includeMicrophone && !hasPermission(Manifest.permission.RECORD_AUDIO)) {
+        val requestedMicrophone = intent?.getBooleanExtra(EXTRA_MICROPHONE, false) == true
+        if (requestedMicrophone && !hasPermission(Manifest.permission.RECORD_AUDIO)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        // Once the user starts a microphone-eligible foreground session, keep the declared
+        // microphone type until the service is explicitly stopped. AudioRecord is still opened
+        // only for a PTT press and is closed on release.
+        microphoneForegroundEnabled = microphoneForegroundEnabled || requestedMicrophone
 
         val foregroundTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                if (includeMicrophone) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
+                if (microphoneForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0
         } else {
             0
         }
@@ -87,11 +127,12 @@ class MeshForegroundService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification(0, NetworkMode.OFFLINE_MESH),
+            buildNotification(bleTransport.peerCount.value, transportManager.networkMode.value),
             foregroundTypes
         )
 
         systemMonitor.start()
+        audioRouteManager.start()
         if (managerStartJob?.isActive != true) {
             managerStartJob = serviceScope.launch {
                 runCatching { transportManager.start() }
@@ -105,10 +146,183 @@ class MeshForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        hardwarePttTimeoutJob?.cancel()
+        hardwarePttJob?.cancel()
+        wakeLockRenewalJob?.cancel()
+        wakeLockObserverJob?.cancel()
         notificationJob?.cancel()
+        runCatching { mediaSession?.isActive = false }
+        runCatching { mediaSession?.release() }
+        mediaSession = null
+        releaseAudioWakeLock()
+        runCatching { audioRouteManager.stop() }
         serviceScope.cancel()
         systemMonitor.stop()
         super.onDestroy()
+    }
+
+    private fun createMediaSession() {
+        val session = MediaSession(this, "VolnaMesh PTT")
+        session.setFlags(
+            MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
+                MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+        )
+        session.setCallback(object : MediaSession.Callback() {
+            override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                val event = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    mediaButtonIntent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+                } ?: return false
+                return hardwarePttController.handleKeyEvent(
+                    event.keyCode,
+                    event.action,
+                    event.repeatCount
+                )
+            }
+        })
+        session.setPlaybackState(
+            PlaybackState.Builder()
+                .setActions(PlaybackState.ACTION_PLAY_PAUSE)
+                .setState(PlaybackState.STATE_PAUSED, 0L, 0f)
+                .build()
+        )
+        session.isActive = true
+        mediaSession = session
+    }
+
+    private fun observeHardwarePttEvents() {
+        if (hardwarePttJob?.isActive == true) return
+        hardwarePttJob = serviceScope.launch {
+            hardwarePttController.events.collect { event ->
+                when (event.action) {
+                    PttKeyAction.START -> startHardwarePtt()
+                    PttKeyAction.STOP -> stopHardwarePtt()
+                }
+            }
+        }
+    }
+
+    private suspend fun startHardwarePtt() {
+        if (hardwarePttActive || pttAudioRecorder.isRecording.value) return
+        if (!microphoneForegroundEnabled || !hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            showPttMessage("Для аппаратной тангенты откройте ВолнаMesh и разрешите доступ к микрофону.")
+            return
+        }
+        if (transportManager.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
+            showPttMessage("Режим «Выживание»: исходящая PTT-передача отключена. SOS и приём доступны.")
+            return
+        }
+
+        hardwarePttActive = true
+        val started = runCatching {
+            pttAudioRecorder.startPushToTalk(pttChannelStore.channelId.value)
+        }.onFailure {
+            showPttMessage(it.message ?: "Не удалось запустить аппаратную тангенту.")
+        }.getOrDefault(false)
+
+        if (!started) {
+            hardwarePttActive = false
+            return
+        }
+        vibratePttStart()
+        hardwarePttTimeoutJob?.cancel()
+        hardwarePttTimeoutJob = serviceScope.launch {
+            delay(MAX_HARDWARE_PTT_DURATION_MILLIS)
+            if (hardwarePttActive) hardwarePttController.releaseActivePress()
+        }
+    }
+
+    private suspend fun stopHardwarePtt() {
+        if (!hardwarePttActive) return
+        hardwarePttActive = false
+        hardwarePttTimeoutJob?.cancel()
+        hardwarePttTimeoutJob = null
+        runCatching { pttAudioRecorder.stop(downgradeForegroundService = false) }
+            .onFailure { showPttMessage(it.message ?: "Не удалось завершить аппаратную тангенту.") }
+    }
+
+    private fun observeAudioWakeLock() {
+        if (wakeLockObserverJob?.isActive == true) return
+        val powerManager = getSystemService(PowerManager::class.java) ?: return
+        audioWakeLock = powerManager.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "${packageName}:VolnaMeshAudio"
+        ).apply { setReferenceCounted(false) }
+
+        wakeLockObserverJob = serviceScope.launch {
+            combine(pttAudioRecorder.isRecording, pttAudioPlayer.isPlaying) { recording, playing ->
+                recording || playing
+            }.distinctUntilChanged().collect { active ->
+                if (active) {
+                    startWakeLockRenewal()
+                } else {
+                    wakeLockRenewalJob?.cancel()
+                    wakeLockRenewalJob = null
+                    releaseAudioWakeLock()
+                }
+            }
+        }
+    }
+
+    private fun startWakeLockRenewal() {
+        if (wakeLockRenewalJob?.isActive == true) return
+        wakeLockRenewalJob = serviceScope.launch {
+            try {
+                while (pttAudioRecorder.isRecording.value || pttAudioPlayer.isPlaying.value) {
+                    val lock = audioWakeLock ?: break
+                    if (lock.isHeld) runCatching { lock.release() }
+                    runCatching { lock.acquire(AUDIO_WAKE_LOCK_TIMEOUT_MILLIS) }
+                    delay(AUDIO_WAKE_LOCK_RENEW_INTERVAL_MILLIS)
+                }
+            } finally {
+                releaseAudioWakeLock()
+            }
+        }
+    }
+
+    @Synchronized
+    private fun releaseAudioWakeLock() {
+        val lock = audioWakeLock ?: return
+        if (runCatching { lock.isHeld }.getOrDefault(false)) {
+            runCatching { lock.release() }
+        }
+    }
+
+    private fun vibratePttStart() {
+        runCatching {
+            val effect = VibrationEffect.createOneShot(25L, VibrationEffect.DEFAULT_AMPLITUDE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator?.vibrate(effect)
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Vibrator::class.java)?.vibrate(effect)
+            }
+        }
+    }
+
+    private fun showPttMessage(message: String) {
+        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_wave)
+            .setContentTitle("ВолнаMesh")
+            .setContentText(message)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(
+                0,
+                "Остановить",
+                PendingIntent.getService(
+                    this,
+                    REQUEST_STOP_SERVICE,
+                    createStopIntent(this),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+            .build()
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
     }
 
     private fun hasPermission(permission: String): Boolean =
@@ -122,9 +336,8 @@ class MeshForegroundService : Service() {
                 transportManager.networkMode
             ) { peerCount, mode -> peerCount to mode }
                 .collect { (peerCount, mode) ->
-                    val notification = buildNotification(peerCount, mode)
                     getSystemService(NotificationManager::class.java)
-                        .notify(NOTIFICATION_ID, notification)
+                        .notify(NOTIFICATION_ID, buildNotification(peerCount, mode))
                 }
         }
     }
@@ -189,6 +402,9 @@ class MeshForegroundService : Service() {
         private const val ACTION_START = "com.volnamesh.app.action.START_MESH_SERVICE"
         private const val ACTION_STOP = "com.volnamesh.app.action.STOP_MESH_SERVICE"
         private const val EXTRA_MICROPHONE = "include_microphone"
+        private const val MAX_HARDWARE_PTT_DURATION_MILLIS = 120_000L
+        private const val AUDIO_WAKE_LOCK_TIMEOUT_MILLIS = 5 * 60 * 1_000L
+        private const val AUDIO_WAKE_LOCK_RENEW_INTERVAL_MILLIS = 2 * 60 * 1_000L
 
         fun createStartIntent(context: Context, includeMicrophone: Boolean = false): Intent =
             Intent(context, MeshForegroundService::class.java)
