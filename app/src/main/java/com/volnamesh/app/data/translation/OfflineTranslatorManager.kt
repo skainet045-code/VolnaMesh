@@ -8,6 +8,7 @@ import com.google.mlkit.nl.translate.TranslateRemoteModel
 import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,6 +86,8 @@ class OfflineTranslatorManager @Inject constructor() {
             mutableModelStates.value = mutableModelStates.value + (
                 normalized to LanguageModelState(normalized, LanguageModelStatus.READY)
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (exception: Exception) {
             mutableModelStates.value = mutableModelStates.value + (
                 normalized to LanguageModelState(
@@ -135,6 +138,8 @@ class OfflineTranslatorManager @Inject constructor() {
             translator.downloadModelIfNeeded(
                 DownloadConditions.Builder().requireWifi().build()
             ).await()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (exception: Exception) {
             val failed = mutableModelStates.value.toMutableMap()
             modelTags.forEach { tag ->
