@@ -140,11 +140,6 @@ class ChatViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            recorder.sentVoiceNotePackets.collect { sent ->
-                dao.insert(sent.packet.toVoiceNoteEntity(sent.sessionId))
-            }
-        }
-        viewModelScope.launch {
             recorder.captureError.collect { message ->
                 if (message != null) mutableState.value = mutableState.value.copy(error = message)
             }
