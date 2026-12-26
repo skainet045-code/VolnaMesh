@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val VolnaDarkScheme = darkColorScheme(
-    primary = VolnaColors.SignalOrange,
+    primary = VolnaColors.Brass,
     onPrimary = VolnaColors.ObsidianBg,
     primaryContainer = VolnaColors.SurfaceRaised,
     onPrimaryContainer = VolnaColors.TextPrimary,
@@ -37,13 +37,13 @@ private val VolnaDarkScheme = darkColorScheme(
 
 private val VolnaTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 34.sp,
-        lineHeight = 40.sp
+        fontSize = 32.sp,
+        lineHeight = 38.sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp
     ),
@@ -52,18 +52,18 @@ private val VolnaTypography = Typography(
         fontSize = 20.sp
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp
+        fontSize = 16.sp
     ),
     bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
     labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Medium,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 11.sp,
-        letterSpacing = 0.6.sp
+        letterSpacing = 0.8.sp
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.Monospace,
@@ -73,9 +73,9 @@ private val VolnaTypography = Typography(
 )
 
 private val VolnaShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(28.dp)
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp)
 )
 
 @Composable
