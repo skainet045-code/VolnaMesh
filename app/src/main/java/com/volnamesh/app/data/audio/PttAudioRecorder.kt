@@ -290,10 +290,15 @@ class PttAudioRecorder(
                                 frame.size - filled,
                                 AudioRecord.READ_BLOCKING
                             )
-                            if (read == AudioRecord.ERROR_DEAD_OBJECT) {
-                                throw IllegalStateException("Audio input device was disconnected")
+                            if (read < 0) {
+                                // stop() can unblock a blocking read with an error code.
+                                // Once the user has requested shutdown, that is not a capture failure.
+                                if (!mutableRecording.value) break
+                                if (read == AudioRecord.ERROR_DEAD_OBJECT) {
+                                    throw IllegalStateException("Audio input device was disconnected")
+                                }
+                                throw IllegalStateException("AudioRecord read failed: $read")
                             }
-                            if (read < 0) throw IllegalStateException("AudioRecord read failed: $read")
                             filled += read
                         }
                         if (filled != frame.size || !mutableRecording.value) break
