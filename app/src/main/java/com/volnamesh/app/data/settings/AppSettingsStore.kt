@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import com.volnamesh.app.domain.power.BatteryTriggerPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -53,9 +54,9 @@ class AppSettingsStore @Inject constructor(
         context.volnaSettingsDataStore.edit { preferences ->
             val enabled = preferences[KEY_BATTERY_BEACON_ENABLED] ?: false
             val alreadySent = preferences[KEY_BATTERY_BEACON_SENT] ?: false
-            if (charging && percent >= BATTERY_REARM_PERCENT) {
+            if (BatteryTriggerPolicy.shouldRearm(percent, charging)) {
                 preferences[KEY_BATTERY_BEACON_SENT] = false
-            } else if (enabled && !charging && percent <= BATTERY_TRIGGER_PERCENT && !alreadySent) {
+            } else if (BatteryTriggerPolicy.shouldFire(enabled, percent, charging, alreadySent)) {
                 preferences[KEY_BATTERY_BEACON_SENT] = true
                 claimed = true
             }
@@ -64,8 +65,6 @@ class AppSettingsStore @Inject constructor(
     }
 
     companion object {
-        const val BATTERY_TRIGGER_PERCENT = 5
-        const val BATTERY_REARM_PERCENT = 10
         private val KEY_AUTO_TRANSLATE_INCOMING = booleanPreferencesKey("auto_translate_incoming")
         private val KEY_TRANSLATE_OUTGOING_ENGLISH = booleanPreferencesKey("translate_outgoing_english")
         private val KEY_BATTERY_BEACON_ENABLED = booleanPreferencesKey("battery_beacon_enabled")
