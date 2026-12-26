@@ -134,6 +134,7 @@ class BleMeshTransport(
     private val serverAuthenticatedPeers = ConcurrentHashMap.newKeySet<String>()
     private val serverHandshakeStartedAt = ConcurrentHashMap<String, Long>()
     private val serverIdentityReassemblers = ConcurrentHashMap<String, BleIdentityFragmentReassembler>()
+    private val serverIdentityFragmentStartedAt = ConcurrentHashMap<String, Long>()
     private val identityNonceRandom = SecureRandom()
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var peerExpiryJob: Job? = null
@@ -258,6 +259,7 @@ class BleMeshTransport(
         serverHandshakeStartedAt.clear()
         serverIdentityReassemblers.values.forEach(BleIdentityFragmentReassembler::clear)
         serverIdentityReassemblers.clear()
+        serverIdentityFragmentStartedAt.clear()
         discoveredAddresses.clear()
         sosBeaconLastSeen.clear()
         mutableSosBeaconAddresses.value = emptySet()
@@ -490,9 +492,11 @@ class BleMeshTransport(
         val completeValue = if (isFragment) {
             try {
                 serverIdentityReassemblers.getOrPut(address) { BleIdentityFragmentReassembler() }
+                    .also { serverIdentityFragmentStartedAt.putIfAbsent(address, SystemClock.elapsedRealtime()) }
                     .accept(value) ?: return BluetoothGatt.GATT_SUCCESS
             } catch (_: IllegalArgumentException) {
                 serverIdentityReassemblers.remove(address)?.clear()
+                serverIdentityFragmentStartedAt.remove(address)
                 return BluetoothGatt.GATT_FAILURE
             }
         } else value
@@ -537,6 +541,7 @@ class BleMeshTransport(
                 serverAuthenticatedPeers.add(address)
                 serverHandshakeStartedAt.remove(address)
                 serverIdentityReassemblers.remove(address)?.clear()
+                serverIdentityFragmentStartedAt.remove(address)
                 updatePeerCount()
                 BluetoothGatt.GATT_SUCCESS
             }
@@ -850,11 +855,22 @@ class BleMeshTransport(
 
     private fun expireDiscoveredPeers(nowEpochMillis: Long) {
         val monotonicNow = SystemClock.elapsedRealtime()
+        serverIdentityFragmentStartedAt.entries.toList().forEach { (address, startedAt) ->
+            if (monotonicNow < startedAt ||
+                monotonicNow - startedAt > BleIdentityHandshakeSession.DEFAULT_TIMEOUT_MILLIS
+            ) {
+                serverIdentityFragmentStartedAt.remove(address, startedAt)
+                serverIdentityReassemblers.remove(address)?.clear()
+                runCatching { gattServer?.cancelConnection(adapter?.getRemoteDevice(address)) }
+            }
+        }
         serverHandshakeStartedAt.entries.toList().forEach { (address, startedAt) ->
             if (monotonicNow < startedAt ||
                 monotonicNow - startedAt > BleIdentityHandshakeSession.DEFAULT_TIMEOUT_MILLIS
             ) {
                 serverHandshakeStartedAt.remove(address, startedAt)
+                serverIdentityReassemblers.remove(address)?.clear()
+                serverIdentityFragmentStartedAt.remove(address)
                 serverHandshakeSessions.remove(address)
                 serverHandshakeProofs.remove(address)
                 serverIdentityHellos.remove(address)
@@ -1202,6 +1218,7 @@ class BleMeshTransport(
                 serverAuthenticatedPeers.remove(device.address)
                 serverHandshakeStartedAt.remove(device.address)
                 serverIdentityReassemblers.remove(device.address)?.clear()
+                serverIdentityFragmentStartedAt.remove(device.address)
                 reassembler.removePeer(device.address)
                 updatePeerCount()
                 return
