@@ -104,6 +104,13 @@ fun ChatScreen(
             }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (state.droppedAudioFrames > 0) {
+            Text(
+                "ПРЕДУПРЕЖДЕНИЕ: потеряно аудиокадров — ${state.droppedAudioFrames}",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
