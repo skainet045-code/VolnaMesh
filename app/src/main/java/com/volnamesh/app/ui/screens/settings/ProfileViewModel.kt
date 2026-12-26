@@ -34,7 +34,7 @@ data class ProfileUiState(
     val hotspotRequired: Boolean = false,
     val batteryOptimizationIgnored: Boolean = false,
     val autoTranslateIncoming: Boolean = false,
-    val translateOutgoingToEnglish: Boolean = false,
+    val translateOutgoingToPeerLanguage: Boolean = false,
     val batteryBeaconEnabled: Boolean = false,
     val languageModels: Map<String, LanguageModelState> = emptyMap()
 )
