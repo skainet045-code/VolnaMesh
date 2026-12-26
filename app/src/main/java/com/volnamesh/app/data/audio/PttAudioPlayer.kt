@@ -62,6 +62,7 @@ class PttAudioPlayer(
     )
     private val frameDeduplicator = VoiceFrameDeduplicator(MAX_SEEN_FRAME_IDENTITIES)
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
+    private val lastFrameAt = ConcurrentHashMap<String, Long>()
     private val voiceNoteRequests = Channel<VoiceNotePlaybackRequest>(capacity = 1)
 
     private val mutableCompletedVoiceNotes = MutableSharedFlow<VoiceNoteAssemblySnapshot>(
@@ -117,11 +118,16 @@ class PttAudioPlayer(
                 val pcm = runCatching { VoiceCodec.decode(decoded.encodedAudio) }.getOrNull()
                     ?: return@collect
                 if (pcm.size != decoded.sampleCount) return@collect
+                val queueWasEmpty = speakerQueue.queuedFrameCount(packet.senderId) == 0
                 val accepted = speakerQueue.offer(
                     packet.senderId,
                     PlayableFrame(decoded.sessionId, decoded.sequenceNumber, decoded.sampleRateHz, pcm)
                 )
-                if (accepted) firstFrameAt[packet.senderId] = SystemClock.elapsedRealtime()
+                if (accepted) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (queueWasEmpty) firstFrameAt.putIfAbsent(packet.senderId, now)
+                    lastFrameAt[packet.senderId] = now
+                }
             }
         }
         playbackJob = scope.launch(dispatcher) { playbackLoop() }
@@ -162,6 +168,7 @@ class PttAudioPlayer(
         speakerQueue.clear()
         frameDeduplicator.clear()
         firstFrameAt.clear()
+        lastFrameAt.clear()
         mutableActiveSpeaker.value = null
         mutableIsPlaying.value = false
     }
@@ -244,11 +251,15 @@ class PttAudioPlayer(
                 if (queuedFrames == 0) {
                     if (speakerQueue.hasPendingSpeakers()) {
                         firstFrameAt.remove(speaker)
+                        lastFrameAt.remove(speaker)
                         speakerQueue.releaseActive(speaker)
                         continue
                     }
-                    if (waitedMs >= SPEAKER_IDLE_TIMEOUT_MS) {
+                    val idleMs = SystemClock.elapsedRealtime() -
+                        (lastFrameAt[speaker] ?: firstFrameAt[speaker] ?: SystemClock.elapsedRealtime())
+                    if (idleMs >= SPEAKER_IDLE_TIMEOUT_MS) {
                         firstFrameAt.remove(speaker)
+                        lastFrameAt.remove(speaker)
                         speakerQueue.releaseActive(speaker)
                         continue
                     }
@@ -270,26 +281,26 @@ class PttAudioPlayer(
                 val frame = queued.value
 
                 if (track == null || trackRate != frame.sampleRateHz) {
-                    runCatching { track?.pause() }
-                    runCatching { track?.flush() }
-                    runCatching { track?.release() }
-                    track = createTrack(frame.sampleRateHz)
+                    track = replaceTrack(track, frame.sampleRateHz)
                     trackRate = frame.sampleRateHz
-                    track?.play()
                 }
 
                 val currentTrack = track ?: continue
                 var offset = 0
+                var writeFailed = false
                 while (offset < frame.pcm.size) {
-                    val written = currentTrack.write(
-                        frame.pcm,
-                        offset,
-                        frame.pcm.size - offset,
-                        WRITE_BLOCKING
-                    )
-                    if (written < 0) break
-                    if (written == 0) break
+                    val written = runCatching {
+                        currentTrack.write(frame.pcm, offset, frame.pcm.size - offset, WRITE_BLOCKING)
+                    }.getOrNull()
+                    if (written == null || written <= 0) {
+                        writeFailed = true
+                        break
+                    }
                     offset += written
+                }
+                if (writeFailed) {
+                    track = replaceTrack(track, null)
+                    trackRate = 0
                 }
                 mutableIsPlaying.value = offset > 0
 
@@ -303,6 +314,19 @@ class PttAudioPlayer(
             runCatching { track?.pause() }
             runCatching { track?.flush() }
             runCatching { track?.release() }
+        }
+    }
+
+    /** Releases a broken/obsolete track and returns a fully initialized, already playing replacement. */
+    private fun replaceTrack(current: AudioTrack?, sampleRateHz: Int?): AudioTrack? {
+        runCatching { current?.pause() }
+        runCatching { current?.flush() }
+        runCatching { current?.release() }
+        if (sampleRateHz == null) return null
+        val replacement = createTrack(sampleRateHz) ?: return null
+        return if (runCatching { replacement.play() }.isSuccess) replacement else {
+            runCatching { replacement.release() }
+            null
         }
     }
 
