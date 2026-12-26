@@ -145,7 +145,7 @@ class RoomVoiceNotePacketStoreTest {
         }
         override fun observeIncomingPackets(): Flow<List<IncomingPacketEntity>> = emptyFlow()
         override suspend fun getPendingIncomingPackets(limit: Int): List<IncomingPacketEntity> =
-            incomingRows.values.take(limit)
+            incomingRows.values.filter { !it.processed }.take(limit)
         override suspend fun markIncomingPacketProcessed(packetId: String): Int {
             val row = incomingRows[packetId] ?: return 0
             if (row.processed) return 0
