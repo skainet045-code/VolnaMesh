@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
@@ -15,6 +16,9 @@ import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.domain.audio.VoiceCodec
 import com.volnamesh.app.domain.audio.VoiceFrame
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.audio.VoiceNoteAssembler
+import com.volnamesh.app.domain.audio.VoiceNoteSignal
+import com.volnamesh.app.domain.audio.VoiceNoteSignalCodec
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.transport.HybridTransportManager
@@ -26,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -176,20 +181,38 @@ class PttAudioRecorder(
             transportManager.setPttActive(true)
 
             attachAudioEffects(recorder)
+            val sessionId = activeSessionId
+            val startedAtElapsed = SystemClock.elapsedRealtime()
+            val startedAtEpoch = System.currentTimeMillis()
             val queue = Channel<ShortArray>(
                 capacity = SEND_QUEUE_CAPACITY,
-                onBufferOverflow = BufferOverflow.DROP_OLDEST,
+                onBufferOverflow = if (mode == CaptureMode.VOICE_NOTE) {
+                    BufferOverflow.SUSPEND
+                } else {
+                    BufferOverflow.DROP_OLDEST
+                },
                 onUndeliveredElement = { mutableDroppedFrameCount.update { count -> count + 1L } }
             )
             frameChannel = queue
 
             sendJob = scope.launch(dispatcher) {
+                var startDelivered = false
+                var sentFrames = 0
                 try {
+                    if (mode == CaptureMode.VOICE_NOTE) {
+                        val started = VoiceNoteSignal.Started(sessionId, sampleRateHz, startedAtEpoch)
+                        check(sendVoiceNoteSignal(started, key, channelId)) {
+                            "Не удалось передать начало голосовой заметки"
+                        }
+                        startDelivered = true
+                    }
+
                     for (samples in queue) {
                         val encodedAudio = VoiceCodec.encode(samples)
+                        val frameSequence = if (mode == CaptureMode.VOICE_NOTE) sentFrames.toLong() else sequenceNumber
                         val voiceFrame = VoiceFrame(
-                            sessionId = activeSessionId,
-                            sequenceNumber = sequenceNumber++,
+                            sessionId = sessionId,
+                            sequenceNumber = frameSequence,
                             sampleRateHz = sampleRateHz,
                             sampleCount = samples.size,
                             encodedAudio = encodedAudio
@@ -206,18 +229,56 @@ class PttAudioRecorder(
                             channelId = channelId,
                             payloadType = payloadType
                         )
-                        transportManager.send(packet)
+                        check(transportManager.send(packet)) {
+                            "Не удалось передать аудиокадр " + (frameSequence + 1)
+                        }
+                        sentFrames++
+                        sequenceNumber = sentFrames.toLong()
+                    }
+
+                    if (mode == CaptureMode.VOICE_NOTE) {
+                        val captureError = mutableCaptureError.value
+                        if (captureError != null || sentFrames == 0) {
+                            if (startDelivered) {
+                                sendVoiceNoteSignal(
+                                    VoiceNoteSignal.Aborted(sessionId, if (sentFrames == 0) 1 else 2),
+                                    key,
+                                    channelId
+                                )
+                            }
+                        } else {
+                            val duration = (SystemClock.elapsedRealtime() - startedAtElapsed)
+                                .coerceIn(1L, VoiceNoteAssembler.MAX_DURATION_MILLIS)
+                            check(
+                                sendVoiceNoteSignal(
+                                    VoiceNoteSignal.Finished(sessionId, sentFrames, duration),
+                                    key,
+                                    channelId
+                                )
+                            ) { "Не удалось передать завершение голосовой заметки" }
+                        }
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (exception: Exception) {
                     mutableCaptureError.value = exception.message
                         ?: "Ошибка отправки аудиокадра"
+                    mutableRecording.value = false
+                    runCatching { activeRecorder?.stop() }
+                    queue.close()
+                    if (mode == CaptureMode.VOICE_NOTE && startDelivered) {
+                        withTimeoutOrNull(2_000L) {
+                            runCatching {
+                                sendVoiceNoteSignal(VoiceNoteSignal.Aborted(sessionId, 3), key, channelId)
+                            }
+                        }
+                    }
                 }
             }
 
             captureJob = scope.launch(dispatcher) {
                 val frame = ShortArray(frameSamples)
+                var capturedFrames = 0
                 try {
                     while (mutableRecording.value) {
                         var filled = 0
@@ -235,12 +296,20 @@ class PttAudioRecorder(
                             filled += read
                         }
                         if (filled != frame.size || !mutableRecording.value) break
+                        if (mode == CaptureMode.VOICE_NOTE &&
+                            (capturedFrames >= VoiceNoteAssembler.MAX_FRAMES_PER_NOTE ||
+                                SystemClock.elapsedRealtime() - startedAtElapsed >=
+                                VoiceNoteAssembler.MAX_DURATION_MILLIS)
+                        ) {
+                            throw IllegalStateException("Максимальная длительность голосовой заметки — 3 минуты")
+                        }
 
                         val rms = calculateRms(frame)
                         mutableLevel.value = rms
                         mutableLevelDb.value = if (rms <= 0f) MIN_LEVEL_DB else
                             (20f * log10(rms)).coerceAtLeast(MIN_LEVEL_DB)
                         queue.send(frame.copyOf())
+                        capturedFrames++
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -280,10 +349,26 @@ class PttAudioRecorder(
         mutableRecording.value = false
         transportManager.setPttActive(false)
         runCatching { activeRecorder?.stop() }
-        captureJob?.cancelAndJoin()
+        val capture = captureJob
+        val captureStopped = withTimeoutOrNull(CAPTURE_STOP_TIMEOUT_MILLIS) {
+            capture?.join()
+            true
+        } ?: false
+        if (!captureStopped) {
+            mutableCaptureError.value = "Захват аудио не завершился вовремя; голосовая заметка отменена"
+            capture?.cancelAndJoin()
+        }
         captureJob = null
         frameChannel?.close()
-        sendJob?.join()
+        val sender = sendJob
+        val sendStopped = withTimeoutOrNull(SEND_STOP_TIMEOUT_MILLIS) {
+            sender?.join()
+            true
+        } ?: false
+        if (!sendStopped) {
+            mutableCaptureError.value = "Передача аудио не завершилась вовремя; голосовая заметка не подтверждена"
+            sender?.cancelAndJoin()
+        }
         sendJob = null
         frameChannel = null
         activeMode = null
@@ -303,6 +388,21 @@ class PttAudioRecorder(
         if (completedMode == CaptureMode.PUSH_TO_TALK && downgradeForegroundService) {
             runCatching { rogerBeep.playAndVibrate() }
         }
+    }
+
+    private suspend fun sendVoiceNoteSignal(
+        signal: VoiceNoteSignal,
+        key: ByteArray,
+        channelId: Int
+    ): Boolean {
+        val packet = packetEncryption.seal(
+            plaintext = VoiceNoteSignalCodec.encode(signal),
+            key = key,
+            senderId = nodeId,
+            channelId = channelId,
+            payloadType = MeshPayloadType.VOICE_NOTE
+        )
+        return transportManager.send(packet)
     }
 
     private fun attachAudioEffects(recorder: AudioRecord) {
@@ -343,6 +443,8 @@ class PttAudioRecorder(
         private const val PTT_FRAME_SAMPLES = 320 // 40 ms at 8 kHz
         private const val VOICE_NOTE_FRAME_SAMPLES = 1_600 // 200 ms at 8 kHz
         private const val SEND_QUEUE_CAPACITY = 8
+        private const val CAPTURE_STOP_TIMEOUT_MILLIS = 3_000L
+        private const val SEND_STOP_TIMEOUT_MILLIS = 10_000L
         private const val MIN_LEVEL_DB = -60f
     }
 }
