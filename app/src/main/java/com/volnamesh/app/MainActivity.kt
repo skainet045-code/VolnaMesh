@@ -85,11 +85,11 @@ class MainActivity : ComponentActivity() {
                                 onRequestPermission = ::requestPermission,
                                 onOpenBatterySettings = ::openBatterySettings,
                                 onOpenAppSettings = ::openAppSettings,
-                                onStartBackgroundService = { startBackgroundService(includeMicrophone = hasPermission(android.Manifest.permission.RECORD_AUDIO)) }
+                                onStartBackgroundService = { startBackgroundService(includeMicrophone = isGranted(android.Manifest.permission.RECORD_AUDIO)) }
                             )
                             Button(
                                 onClick = {
-                                    startBackgroundService(includeMicrophone = hasPermission(android.Manifest.permission.RECORD_AUDIO))
+                                    startBackgroundService(includeMicrophone = isGranted(android.Manifest.permission.RECORD_AUDIO))
                                     meshUiActive = true
                                     showOnboarding = false
                                 },
