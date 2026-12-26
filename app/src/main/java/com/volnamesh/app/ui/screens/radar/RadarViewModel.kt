@@ -134,8 +134,16 @@ class RadarViewModel @Inject constructor(
 
     fun setGroupChannel(channelId: Int) {
         if (channelId !in 1..99) return
-        mutableState.update { it.copy(groupChannelId = channelId, groupMembers = emptyList()) }
-        if (mutableState.value.sharingLocation) startGroupSharing(channelId)
+        val wasSharing = groupLocationTracker.isActive() || mutableState.value.sharingLocation
+        if (channelId == 1) groupLocationTracker.stop()
+        mutableState.update {
+            it.copy(
+                groupChannelId = channelId,
+                groupMembers = emptyList(),
+                sharingLocation = if (channelId == 1) false else it.sharingLocation
+            )
+        }
+        if (wasSharing && channelId > 1) startGroupSharing(channelId)
     }
 
     fun startGroupSharing(channelId: Int) {
