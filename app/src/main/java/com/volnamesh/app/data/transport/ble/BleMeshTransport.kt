@@ -159,6 +159,11 @@ class BleMeshTransport(
     @Volatile
     private var scanMode = BleScanMode.BALANCED
 
+    @Volatile private var scanScreenInteractive = true
+    @Volatile private var scanPttActive = false
+    @Volatile private var scanBatteryPercent = 100
+    @Volatile private var scanBatteryLow = false
+
     @Volatile
     private var currentBeaconData = ByteArray(0)
 
@@ -343,8 +348,13 @@ class BleMeshTransport(
         if (running) checkPermissions()
         if (powerProfile == profile) return
         powerProfile = profile
+        val previousScanMode = scanMode
+        updateScanMode()
+        val previousRadioMode = radioMode
         applyEffectiveRadioMode()
-        if (running) restartScanning()
+        if (running && previousRadioMode == radioMode && previousScanMode != scanMode) {
+            restartScanning()
+        }
     }
 
     private fun applyEffectiveRadioMode() {
@@ -367,7 +377,13 @@ class BleMeshTransport(
         pttActive: Boolean,
         batteryPercent: Int,
         batteryLow: Boolean
-    ) = updateScanContext(screenInteractive, pttActive, batteryPercent, batteryLow)
+    ) {
+        scanScreenInteractive = screenInteractive
+        scanPttActive = pttActive
+        scanBatteryPercent = batteryPercent
+        scanBatteryLow = batteryLow
+        updateScanContext(screenInteractive, pttActive, batteryPercent, batteryLow)
+    }
 
     fun updateScanContext(
         screenInteractive: Boolean,
@@ -376,11 +392,19 @@ class BleMeshTransport(
         batteryLow: Boolean
     ) {
         if (running) checkPermissions()
+        scanScreenInteractive = screenInteractive
+        scanPttActive = pttActive
+        scanBatteryPercent = batteryPercent
+        scanBatteryLow = batteryLow
+        updateScanMode()
+    }
+
+    private fun updateScanMode() {
         val nextMode = BleScanPolicy.resolve(
-            screenInteractive = screenInteractive,
-            pttActive = pttActive,
-            batteryPercent = batteryPercent,
-            batteryLow = batteryLow,
+            screenInteractive = scanScreenInteractive,
+            pttActive = scanPttActive,
+            batteryPercent = scanBatteryPercent,
+            batteryLow = scanBatteryLow,
             powerProfile = powerProfile
         )
         if (nextMode == scanMode) return
