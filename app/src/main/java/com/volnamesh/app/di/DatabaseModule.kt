@@ -19,7 +19,7 @@ object DatabaseModule {
     @Singleton
     fun provideVolnaDatabase(@ApplicationContext context: Context): VolnaDatabase =
         Room.databaseBuilder(context, VolnaDatabase::class.java, "volnamesh.db")
-            .addMigrations(VolnaDatabase.MIGRATION_1_2)
+            .addMigrations(VolnaDatabase.MIGRATION_1_2, VolnaDatabase.MIGRATION_2_3)
             .build()
 
     @Provides
