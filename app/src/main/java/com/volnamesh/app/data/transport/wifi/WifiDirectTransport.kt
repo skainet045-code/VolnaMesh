@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
+import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
 import android.net.wifi.p2p.WifiP2pDeviceList
@@ -85,6 +86,12 @@ class WifiDirectTransport(
 
     private val mutablePeers = MutableStateFlow<List<WifiDirectPeer>>(emptyList())
     val peers: StateFlow<List<WifiDirectPeer>> = mutablePeers
+    private val mutableP2pEnabled = MutableStateFlow((appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.isWifiEnabled == true)
+    val p2pEnabled: StateFlow<Boolean> = mutableP2pEnabled
+    private val mutableGroupFormed = MutableStateFlow(false)
+    val groupFormed: StateFlow<Boolean> = mutableGroupFormed
+    val connectedPeerCount: Int
+        get() = serverPeerSockets.size + if (activeSocket?.isConnected == true && activeSocket?.isClosed == false) 1 else 0
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val sendMutex = Mutex()
@@ -169,6 +176,8 @@ class WifiDirectTransport(
         clientHostAddress = null
         unregisterReceiver()
         mutablePeers.value = emptyList()
+        mutableGroupFormed.value = false
+        mutableP2pEnabled.value = (appContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)?.isWifiEnabled == true
 
         val manager = wifiP2pManager
         val activeChannel = channel
@@ -185,6 +194,12 @@ class WifiDirectTransport(
     }
 
     /** Start a Wi-Fi Direct connection to one of the discovered peer addresses. */
+    suspend fun discoverPeersNow() {
+        check(started.get()) { "Mesh transport is not running yet" }
+        checkPermissions()
+        discoverPeers()
+    }
+
     suspend fun connectTo(peerAddress: String): Boolean {
         require(MAC_ADDRESS.matches(peerAddress)) { "Invalid Wi-Fi Direct peer address" }
         check(started.get()) { "Wi-Fi Direct transport is not running" }
@@ -293,6 +308,7 @@ class WifiDirectTransport(
                         WifiP2pManager.EXTRA_WIFI_STATE,
                         WifiP2pManager.WIFI_P2P_STATE_DISABLED
                     )
+                    mutableP2pEnabled.value = state == WifiP2pManager.WIFI_P2P_STATE_ENABLED
                     mutableState.value = if (
                         started.get() && hasConnectedPeerSocket()
                     ) TransportStatus.CONNECTED else TransportStatus.DEGRADED
@@ -331,6 +347,7 @@ class WifiDirectTransport(
                 if (!started.get() || connectionInfoGeneration.get() != generation) {
                     return@requestConnectionInfo
                 }
+                mutableGroupFormed.value = info?.groupFormed == true
                 if (info == null || !info.groupFormed) {
                     scope.launch {
                         if (started.get() && connectionInfoGeneration.get() == generation) {
