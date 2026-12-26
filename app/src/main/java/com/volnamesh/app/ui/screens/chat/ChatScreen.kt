@@ -1,16 +1,20 @@
 package com.volnamesh.app.ui.screens.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
@@ -19,10 +23,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -33,6 +42,13 @@ fun ChatScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val voiceElapsedSeconds by produceState(0, state.recordingVoiceNote) {
+        value = 0
+        while (state.recordingVoiceNote) {
+            delay(1_000L)
+            value += 1
+        }
+    }
     Column(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -156,13 +172,33 @@ fun ChatScreen(
                     }
                 )
             }
-            Button(
-                onClick = {
-                    if (state.recordingVoiceNote) viewModel.stopVoiceNote()
-                    else viewModel.startVoiceNote()
-                },
-                enabled = !state.recordingPtt && !state.negotiatingPtt
-            ) { Text(if (state.recordingVoiceNote) "■" else "●") }
+            Box(
+                modifier = Modifier
+                    .size(width = 92.dp, height = 52.dp)
+                    .pointerInput(viewModel) {
+                        detectTapGestures(onPress = {
+                            var started = false
+                            try {
+                                if (!state.recordingPtt && !state.negotiatingPtt) {
+                                    started = viewModel.startVoiceNote()
+                                    if (started) tryAwaitRelease()
+                                }
+                            } finally {
+                                if (started) {
+                                    withContext(NonCancellable) { viewModel.stopVoiceNote() }
+                                }
+                            }
+                        })
+                    }
+            ) {
+                OutlinedButton(
+                    onClick = {},
+                    enabled = !state.recordingPtt && !state.negotiatingPtt,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Text(if (state.recordingVoiceNote) "■ ОТПУСТИ" else "🎙 УДЕРЖИВАЙ")
+                }
+            }
             OutlinedTextField(
                 value = state.draft,
                 onValueChange = viewModel::updateDraft,
@@ -175,7 +211,10 @@ fun ChatScreen(
             }
         }
         if (state.recordingVoiceNote) {
-            Text("ЗАПИСЬ ГОЛОСОВОГО СООБЩЕНИЯ • нажми ■ для отправки", color = MaterialTheme.colorScheme.primary)
+            Text(
+                "ЗАПИСЬ • ${voiceElapsedSeconds / 60}:${(voiceElapsedSeconds % 60).toString().padStart(2, '0')} • ОТПУСТИ ДЛЯ ОТПРАВКИ",
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
