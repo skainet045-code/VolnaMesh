@@ -1,6 +1,7 @@
 package com.volnamesh.app.ui.screens.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,9 +24,18 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -131,13 +141,9 @@ fun ChatScreen(
                         style = MaterialTheme.typography.bodyMedium)
                     Text("Запись восстановлена из зашифрованного архива", style = MaterialTheme.typography.labelSmall)
                     Button(
-                        onClick = { viewModel.playVoiceNote(note) },
-                        enabled = state.playingVoiceNoteSessionKey == null
+                        onClick = { viewModel.toggleVoiceNotePlayback(note) }
                     ) {
-                        Text(
-                            if (state.playingVoiceNoteSessionKey == note.sessionKey) "ВОСПРОИЗВЕДЕНИЕ…"
-                            else "▶ СЛУШАТЬ"
-                        )
+                        Text(if (state.playingVoiceNoteSessionKey == note.sessionKey) "Ⅱ ПАУЗА" else "▶ СЛУШАТЬ")
                     }
                 }
             }
@@ -157,36 +163,31 @@ fun ChatScreen(
                 style = MaterialTheme.typography.labelSmall
             )
         }
+        val pulseAlpha by rememberInfiniteTransition(label = "voice-recording-pulse")
+            .animateFloat(
+                initialValue = 0.35f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(650, easing = LinearEasing),
+                    repeatMode = RepeatMode.Reverse
+                ),
+                label = "voice-recording-alpha"
+            )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
-            Button(
-                onClick = {
-                    if (state.recordingPtt) viewModel.stopPushToTalk()
-                    else viewModel.startPushToTalk()
-                },
-                enabled = !state.recordingVoiceNote && !state.negotiatingPtt,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    when {
-                        state.negotiatingPtt -> "HD…"
-                        state.recordingPtt -> "■ PTT"
-                        else -> "🎙 PTT"
-                    },
-                    maxLines = 1
-                )
-            }
             Box(
                 modifier = Modifier
-                    .weight(1.35f)
-                    .height(52.dp)
-                    .pointerInput(viewModel, state.recordingPtt, state.negotiatingPtt) {
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(if (state.recordingVoiceNote) Color(0xFF5A1720) else MaterialTheme.colorScheme.primaryContainer)
+                    .pointerInput(viewModel, state.recordingVoiceNote, state.recordingPtt) {
                         detectTapGestures(onPress = {
                             var started = false
                             try {
-                                if (!state.recordingPtt && !state.negotiatingPtt) {
+                                if (!state.recordingPtt) {
                                     started = viewModel.startVoiceNote()
                                     if (started) tryAwaitRelease()
                                 }
@@ -196,34 +197,39 @@ fun ChatScreen(
                                 }
                             }
                         })
-                    }
+                    },
+                contentAlignment = androidx.compose.ui.Alignment.Center
             ) {
-                OutlinedButton(
-                    onClick = {},
-                    enabled = !state.recordingPtt && !state.negotiatingPtt,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Text(if (state.recordingVoiceNote) "■ ОТПУСТИ" else "🎙 УДЕРЖИВАЙ", maxLines = 1)
-                }
+                Text(if (state.recordingVoiceNote) "■" else "🎙", color = if (state.recordingVoiceNote) Color(0xFFFF5252) else MaterialTheme.colorScheme.onPrimaryContainer)
             }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-        ) {
             OutlinedTextField(
                 value = state.draft,
                 onValueChange = viewModel::updateDraft,
                 modifier = Modifier.weight(1f),
                 label = { Text("Сообщение") },
-                maxLines = 2
+                singleLine = true
             )
             Button(
                 onClick = viewModel::sendDraft,
                 enabled = !state.sending && state.draft.isNotBlank()
             ) {
                 Text("➤")
+            }
+        }
+        if (state.recordingVoiceNote) {
+            Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    Modifier.size(9.dp).graphicsLayer { alpha = pulseAlpha }
+                        .background(Color(0xFFFF3B4E), CircleShape)
+                )
+                Text(
+                    "ЗАПИСЬ • ${voiceElapsedSeconds / 60}:${(voiceElapsedSeconds % 60).toString().padStart(2, '0')} • ОТПУСТИ ДЛЯ ОТПРАВКИ",
+                    color = Color(0xFFFF5252),
+                    style = MaterialTheme.typography.labelMedium
+                )
             }
         }
         if (state.recordingVoiceNote) {
