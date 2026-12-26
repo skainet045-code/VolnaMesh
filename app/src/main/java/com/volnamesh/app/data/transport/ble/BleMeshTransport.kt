@@ -29,7 +29,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
+import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.domain.mesh.BleIdentityHello
+import com.volnamesh.app.domain.mesh.BleIdentityHandshakeV2
 import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.domain.mesh.NodeIdentityFingerprint
 import com.volnamesh.app.domain.mesh.PacketFragmenter
 import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
@@ -56,6 +60,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -70,6 +75,7 @@ import java.util.concurrent.ConcurrentHashMap
 class BleMeshTransport(
     context: Context,
     private val nodeId: String,
+    private val identityStore: NodeIdentityStore,
     initialRadioMode: BleRadioMode = BleRadioMode.TURBO
 ) : MeshTransport {
     private val appContext = context.applicationContext
@@ -119,6 +125,8 @@ class BleMeshTransport(
     private val serverPeers = ConcurrentHashMap.newKeySet<String>()
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
     private val sosBeaconLastSeen = ConcurrentHashMap<String, Long>()
+    private val serverIdentityHellos = ConcurrentHashMap<String, ByteArray>()
+    private val identityNonceRandom = SecureRandom()
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var peerExpiryJob: Job? = null
     private var scanRecoveryJob: Job? = null
@@ -222,6 +230,7 @@ class BleMeshTransport(
             connectionAttempts.clear()
         }
         serverPeers.clear()
+        serverIdentityHellos.clear()
         discoveredAddresses.clear()
         sosBeaconLastSeen.clear()
         mutableSosBeaconAddresses.value = emptySet()
@@ -356,6 +365,15 @@ class BleMeshTransport(
         }
     }
 
+    private fun createServerIdentityHello(): ByteArray {
+        val publicKey = identityStore.getSigningPublicKeyEncoded()
+        val fullNodeId = NodeIdentityFingerprint.fullNodeIdForPublicKey(publicKey)
+        val nonce = ByteArray(BleIdentityHello.NONCE_BYTES).also(identityNonceRandom::nextBytes)
+        return BleIdentityHandshakeV2.encodeHello(
+            BleIdentityHello(fullNodeId, publicKey, nonce)
+        )
+    }
+
     private fun createGattService(): BluetoothGattService {
         val service = BluetoothGattService(SERVICE_UUID, BluetoothGattService.SERVICE_TYPE_PRIMARY)
         val packetCharacteristic = BluetoothGattCharacteristic(
@@ -364,7 +382,13 @@ class BleMeshTransport(
                 BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE,
             BluetoothGattCharacteristic.PERMISSION_WRITE
         )
+        val identityCharacteristic = BluetoothGattCharacteristic(
+            IDENTITY_CHARACTERISTIC_UUID,
+            BluetoothGattCharacteristic.PROPERTY_READ,
+            BluetoothGattCharacteristic.PERMISSION_READ
+        )
         service.addCharacteristic(packetCharacteristic)
+        service.addCharacteristic(identityCharacteristic)
         return service
     }
 
@@ -903,11 +927,37 @@ class BleMeshTransport(
             }
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 serverPeers.add(device.address)
+                runCatching { createServerIdentityHello() }
+                    .onSuccess { serverIdentityHellos[device.address] = it }
+                    .onFailure {
+                        serverIdentityHellos.remove(device.address)
+                        runCatching { gattServer?.cancelConnection(device) }
+                    }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 serverPeers.remove(device.address)
+                serverIdentityHellos.remove(device.address)
                 reassembler.removePeer(device.address)
             }
             updatePeerCount()
+        }
+
+        override fun onCharacteristicReadRequest(
+            device: BluetoothDevice,
+            requestId: Int,
+            offset: Int,
+            characteristic: BluetoothGattCharacteristic
+        ) {
+            val value = if (running && characteristic.uuid == IDENTITY_CHARACTERISTIC_UUID &&
+                offset == 0
+            ) {
+                serverIdentityHellos[device.address]
+            } else {
+                null
+            }
+            val status = if (value != null) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+            runCatching {
+                gattServer?.sendResponse(device, requestId, status, offset, value)
+            }
         }
 
         override fun onCharacteristicWriteRequest(
@@ -998,6 +1048,8 @@ class BleMeshTransport(
         val SERVICE_UUID: UUID = UUID.fromString("c6c4a1e0-5e0b-4c5a-9b91-2e3b2c7e4101")
         val PACKET_CHARACTERISTIC_UUID: UUID =
             UUID.fromString("c6c4a1e1-5e0b-4c5a-9b91-2e3b2c7e4101")
+        val IDENTITY_CHARACTERISTIC_UUID: UUID =
+            UUID.fromString("c6c4a1e2-5e0b-4c5a-9b91-2e3b2c7e4101")
 
         private const val NODE_ID_BYTES = 8
         private const val PEER_STALE_AFTER_MS = 30_000L
