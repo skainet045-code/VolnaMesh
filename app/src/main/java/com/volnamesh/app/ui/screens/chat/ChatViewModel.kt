@@ -394,7 +394,9 @@ class ChatViewModel @Inject constructor(
                 recorder.applyRemoteVoiceQuality(
                     sessionId = message.sessionId,
                     lossPercent = message.lossPercent,
-                    jitterMillis = message.jitterMillis
+                    jitterMillis = message.jitterMillis,
+                    plcFrames = message.plcFrames,
+                    decodeErrors = message.decodeErrors
                 )
             }
         }
