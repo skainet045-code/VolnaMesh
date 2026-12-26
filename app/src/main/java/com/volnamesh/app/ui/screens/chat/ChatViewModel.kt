@@ -10,6 +10,10 @@ import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.chat.ChatMessageEntity
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.audio.VoiceControlMessage
+import com.volnamesh.app.domain.audio.VoiceControlMessageCodec
+import com.volnamesh.app.domain.audio.VoiceControlType
+import com.volnamesh.app.domain.audio.VoiceNegotiationSessionStore
 import com.volnamesh.app.domain.audio.VoiceNoteArchiveAbortPolicy
 import com.volnamesh.app.domain.audio.VoiceNoteArchiveRestorer
 import com.volnamesh.app.domain.audio.VoiceNoteSignal
@@ -67,6 +71,8 @@ data class ChatUiState(
     val error: String? = null,
     val sending: Boolean = false,
     val recordingVoiceNote: Boolean = false,
+    val recordingPtt: Boolean = false,
+    val negotiatingPtt: Boolean = false,
     val droppedAudioFrames: Long = 0L,
     val incomingPacketErrors: Long = 0L,
     val playingVoiceNoteSessionKey: String? = null
@@ -80,7 +86,8 @@ class ChatViewModel @Inject constructor(
     private val encryption: MeshPacketEncryption,
     private val transport: HybridTransportManager,
     private val recorder: PttAudioRecorder,
-    private val audioPlayer: PttAudioPlayer
+    private val audioPlayer: PttAudioPlayer,
+    private val voiceNegotiation: VoiceNegotiationSessionStore
 ) : ViewModel() {
     private val localNodeId = identity.getOrCreateNodeId()
     private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
@@ -107,6 +114,7 @@ class ChatViewModel @Inject constructor(
                 when (packet.payloadType) {
                     MeshPayloadType.TEXT -> persistIncoming(packet, routeLabel)
                     MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
+                    MeshPayloadType.CONTROL -> handleVoiceControl(packet)
                     else -> Unit
                 }
             }
@@ -249,6 +257,143 @@ class ChatViewModel @Inject constructor(
                 mutableState.value = mutableState.value.copy(playingVoiceNoteSessionKey = null)
             }
         }
+    }
+
+
+    fun startPushToTalk() {
+        if (mutableState.value.recordingPtt || mutableState.value.negotiatingPtt) return
+        viewModelScope.launch {
+            val state = mutableState.value
+            if (transport.effectivePowerProfile.value.effective == PowerProfile.SURVIVAL) {
+                mutableState.value = state.copy(
+                    error = "Режим «Выживание»: исходящая передача отключена."
+                )
+                return@launch
+            }
+            val peerId = if (state.tab == ChatTab.PRIVATE) state.selectedPeerId else null
+            val sessionId = if (peerId != null) {
+                voiceNegotiation.beginPrivate(state.channelId, peerId)
+            } else {
+                voiceNegotiation.clear()
+                null
+            }
+            mutableState.value = state.copy(negotiatingPtt = peerId != null, error = null)
+            try {
+                if (peerId != null && recorder.supportsHdCapture()) {
+                    val now = System.currentTimeMillis()
+                    val request = VoiceControlMessage(
+                        type = VoiceControlType.CAPABILITY_REQUEST,
+                        channelId = state.channelId,
+                        sessionId = checkNotNull(sessionId),
+                        issuedAtEpochMillis = now,
+                        expiresAtEpochMillis = now + VoiceNegotiationSessionStore.NEGOTIATION_LIFETIME_MS,
+                        supportsAdpcm = true,
+                        supportsOpus48Khz = true
+                    )
+                    if (sendVoiceControl(request, peerId)) {
+                        voiceNegotiation.awaitOpus(state.channelId)
+                    }
+                }
+                val started = recorder.startPushToTalk(state.channelId)
+                if (!started) error("Передача уже активна или микрофон недоступен")
+                mutableState.value = mutableState.value.copy(
+                    recordingPtt = true,
+                    negotiatingPtt = false,
+                    error = if (peerId != null && !voiceNegotiation.isOpusEnabled(state.channelId)) {
+                        "Собеседник не подтвердил HD Voice — используется совместимый ADPCM"
+                    } else null
+                )
+            } catch (cancelled: CancellationException) {
+                voiceNegotiation.clear()
+                throw cancelled
+            } catch (exception: Exception) {
+                voiceNegotiation.clear()
+                mutableState.value = mutableState.value.copy(
+                    recordingPtt = false,
+                    negotiatingPtt = false,
+                    error = exception.message ?: "Не удалось начать PTT"
+                )
+            }
+        }
+    }
+
+    fun stopPushToTalk() {
+        viewModelScope.launch {
+            try {
+                recorder.stop()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    error = exception.message ?: "Не удалось остановить PTT"
+                )
+            } finally {
+                voiceNegotiation.clear()
+                mutableState.value = mutableState.value.copy(
+                    recordingPtt = false,
+                    negotiatingPtt = false
+                )
+            }
+        }
+    }
+
+    private suspend fun handleVoiceControl(packet: MeshPacket) {
+        val key = channelKeys.keyFor(packet.channelId) ?: return
+        val plaintext = runCatching { encryption.open(packet, key) }.getOrNull() ?: return
+        val message = runCatching { VoiceControlMessageCodec.decode(plaintext) }.getOrNull() ?: return
+        val now = System.currentTimeMillis()
+        if (message.channelId != packet.channelId || !message.isValidAt(now)) return
+
+        when (message.type) {
+            VoiceControlType.CAPABILITY_REQUEST -> {
+                if (packet.recipientId != localNodeId || !recorder.supportsHdCapture()) return
+                val issuedAt = System.currentTimeMillis()
+                val expiresAt = minOf(
+                    message.expiresAtEpochMillis,
+                    issuedAt + VoiceNegotiationSessionStore.NEGOTIATION_LIFETIME_MS
+                )
+                if (expiresAt <= issuedAt) return
+                val ack = VoiceControlMessage(
+                    type = VoiceControlType.CAPABILITY_ACK,
+                    channelId = packet.channelId,
+                    sessionId = message.sessionId,
+                    issuedAtEpochMillis = issuedAt,
+                    expiresAtEpochMillis = expiresAt,
+                    supportsAdpcm = true,
+                    supportsOpus48Khz = true
+                )
+                sendVoiceControl(ack, packet.senderId)
+            }
+            VoiceControlType.CAPABILITY_ACK -> {
+                if (packet.recipientId != localNodeId) return
+                voiceNegotiation.acknowledge(
+                    senderId = packet.senderId,
+                    channelId = message.channelId,
+                    sessionId = message.sessionId,
+                    expiresAtEpochMillis = message.expiresAtEpochMillis,
+                    supportsAdpcm = message.supportsAdpcm,
+                    supportsOpus48Khz = message.supportsOpus48Khz,
+                    nowEpochMillis = now
+                )
+            }
+            VoiceControlType.QUALITY_REPORT -> Unit
+        }
+    }
+
+    private suspend fun sendVoiceControl(
+        message: VoiceControlMessage,
+        recipientId: String
+    ): Boolean {
+        val key = channelKeys.keyFor(message.channelId) ?: return false
+        val packet = encryption.seal(
+            plaintext = VoiceControlMessageCodec.encode(message),
+            key = key,
+            senderId = localNodeId,
+            recipientId = recipientId,
+            channelId = message.channelId,
+            payloadType = MeshPayloadType.CONTROL
+        )
+        return withContext(Dispatchers.IO) { transport.send(packet) }
     }
 
     fun sendDraft() {
