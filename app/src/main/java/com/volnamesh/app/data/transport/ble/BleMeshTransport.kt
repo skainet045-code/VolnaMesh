@@ -804,7 +804,9 @@ class BleMeshTransport(
 
         private const val NODE_ID_BYTES = 8
         private const val PEER_STALE_AFTER_MS = 30_000L
-        private const val SCAN_RETRY_INITIAL_DELAY_MS = 1_000L\n        private const val SCAN_RETRY_MAX_DELAY_MS = 15_000L\n        private const val PEER_EXPIRY_INTERVAL_MS = 5_000L
+        private const val SCAN_RETRY_INITIAL_DELAY_MS = 1_000L
+        private const val SCAN_RETRY_MAX_DELAY_MS = 15_000L
+        private const val PEER_EXPIRY_INTERVAL_MS = 5_000L
         private const val MAX_VISIBLE_PEERS = 64
         private const val DEFAULT_ATT_MTU = 23
         private const val REQUESTED_MTU = 512
