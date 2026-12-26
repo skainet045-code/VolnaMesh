@@ -52,6 +52,7 @@ import android.content.pm.PackageManager
 class MainActivity : ComponentActivity() {
     private lateinit var onboardingViewModel: OnboardingViewModel
     private lateinit var pttViewModel: PttViewModel
+    @Volatile private var meshUiActive = false
 
     @Inject lateinit var batteryOptimizationHelper: BatteryOptimizationHelper
 
@@ -89,6 +90,7 @@ class MainActivity : ComponentActivity() {
                             Button(
                                 onClick = {
                                     startBackgroundService(includeMicrophone = hasPermission(android.Manifest.permission.RECORD_AUDIO))
+                                    meshUiActive = true
                                     showOnboarding = false
                                 },
                                 modifier = Modifier.align(Alignment.BottomCenter).padding(18.dp)
@@ -112,7 +114,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (::pttViewModel.isInitialized &&
+        if (meshUiActive && ::pttViewModel.isInitialized &&
+            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
             pttViewModel.onHardwareKeyEvent(event.keyCode, event.action, event.repeatCount)
         ) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
