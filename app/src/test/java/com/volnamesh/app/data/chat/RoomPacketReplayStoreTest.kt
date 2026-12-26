@@ -66,12 +66,13 @@ class RoomPacketReplayStoreTest {
     fun observedPacketRemainsDuplicateAcrossStoreRecreation() = runBlocking {
         val databaseDao = FakePacketReplayDao()
         val firstProcessStore = RoomPacketReplayStore(databaseDao)
+        val original = packet()
 
-        assertTrue(firstProcessStore.markIfNew(packet(), 10_000L))
+        assertTrue(firstProcessStore.markIfNew(original, 10_000L))
 
         // A newly constructed adapter simulates a process restart over the same Room data.
         val afterRestart = RoomPacketReplayStore(databaseDao)
-        assertFalse(afterRestart.markIfNew(packet(), 10_001L))
+        assertFalse(afterRestart.markIfNew(original, 10_001L))
     }
 
     @Test
@@ -119,6 +120,7 @@ class RoomPacketReplayStoreTest {
         assertTrue(store.markIfNew(first, 1L))
         assertTrue(store.markIfNew(second, 2L))
         assertTrue(store.markIfNew(third, 3L))
+        // Inserting a third record evicts the least recently seen (first) record.
         assertTrue(store.markIfNew(first, 4L))
     }
 }
