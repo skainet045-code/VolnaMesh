@@ -1,5 +1,25 @@
 package com.volnamesh.app.ui.screens.chat
 
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.io.File
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -53,6 +73,20 @@ fun ChatScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var photoMenuExpanded by remember { mutableStateOf(false) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var expandedPhoto by remember { mutableStateOf<ChatMessageUi?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri -> uri?.let(viewModel::sendPhoto) }
+    val cameraCapture = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { saved ->
+        val uri = cameraUri
+        cameraUri = null
+        if (saved && uri != null) viewModel.sendPhoto(uri)
+    }
     val voiceElapsedSeconds by produceState(0, state.recordingVoiceNote) {
         value = 0
         while (state.recordingVoiceNote) {
@@ -122,7 +156,24 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(if (message.outgoing) "ВЫ" else message.senderId, style = MaterialTheme.typography.labelSmall)
-                    Text(message.text)
+                    if (message.imageBytes != null) {
+                        val imageBitmap = remember(message.packetId) {
+                            BitmapFactory.decodeByteArray(message.imageBytes, 0, message.imageBytes.size)?.asImageBitmap()
+                        }
+                        imageBitmap?.let { bitmap ->
+                            Image(
+                                bitmap = bitmap,
+                                contentDescription = "Фото из Mesh-чата",
+                                modifier = Modifier.fillMaxWidth().height(220.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { expandedPhoto = message },
+                                contentScale = ContentScale.Crop
+                            )
+                        } ?: Text("Не удалось декодировать фото")
+                        Text("WEBP • ${message.imageBytes.size / 1024} КБ", style = MaterialTheme.typography.labelSmall)
+                    } else {
+                        Text(message.text)
+                    }
                     Text(
                         "${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(message.timestampEpochMillis))} • ${message.routeLabel}",
                         style = MaterialTheme.typography.labelSmall
@@ -204,6 +255,41 @@ fun ChatScreen(
             ) {
                 Text(if (state.recordingVoiceNote) "■" else "🎙", color = if (state.recordingVoiceNote) Color(0xFFFF5252) else MaterialTheme.colorScheme.onPrimaryContainer)
             }
+            Box {
+                OutlinedButton(
+                    onClick = { photoMenuExpanded = true },
+                    enabled = !state.sending,
+                    modifier = Modifier.height(56.dp)
+                ) { Text("📎") }
+                DropdownMenu(
+                    expanded = photoMenuExpanded,
+                    onDismissRequest = { photoMenuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Выбрать фото") },
+                        onClick = {
+                            photoMenuExpanded = false
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Сделать снимок") },
+                        onClick = {
+                            photoMenuExpanded = false
+                            runCatching {
+                                val file = File.createTempFile("volnamesh-camera-", ".jpg", context.cacheDir)
+                                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                            }.onSuccess { uri ->
+                                cameraUri = uri
+                                cameraCapture.launch(uri)
+                            }.onFailure { error ->
+                                // Surface camera setup errors in the same chat status line.
+                                viewModel.reportUiError(error.message ?: "Не удалось открыть камеру")
+                            }
+                        }
+                    )
+                }
+            }
             OutlinedTextField(
                 value = state.draft,
                 onValueChange = viewModel::updateDraft,
@@ -234,5 +320,39 @@ fun ChatScreen(
                 )
             }
         }
+    } 
+    expandedPhoto?.let { message ->
+        val bitmap = remember(message.packetId) {
+            message.imageBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+        }
+        Dialog(
+            onDismissRequest = { expandedPhoto = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp)
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                bitmap?.let {
+                    Image(
+                        bitmap = it,
+                        contentDescription = "Фото на весь экран",
+                        modifier = Modifier.fillMaxWidth().height(420.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { viewModel.saveImageToGallery(message) }) {
+                        Text("СОХРАНИТЬ")
+                    }
+                    OutlinedButton(onClick = { expandedPhoto = null }) {
+                        Text("ЗАКРЫТЬ")
+                    }
+                }
+            }
+        }
     }
+
 }
