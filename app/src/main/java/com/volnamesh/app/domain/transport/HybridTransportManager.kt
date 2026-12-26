@@ -129,7 +129,12 @@ class HybridTransportManager(
         if (started) return@withLock
         // Read the persisted opt-out before any transport can start; otherwise a
         // cold launch could briefly enable MQTT using the in-memory default.
-        settingsStore?.bridgeEnabled?.first()?.let { mutableRequestedBridge.value = it }
+        settingsStore?.let { store ->
+            // Fail closed if settings cannot be read: never enable Internet relay
+            // on an uncertain persisted preference.
+            mutableRequestedBridge.value = runCatching { store.bridgeEnabled.first() }
+                .getOrDefault(false)
+        }
         require(channelTopics.isNotEmpty() && channelTopics.keys.all { it in 1..99 }) {
             "Channel topic map must contain valid Mesh channel IDs"
         }
