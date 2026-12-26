@@ -132,29 +132,39 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             var lastInboxCleanupEpochMillis = 0L
             while (true) {
-                val now = System.currentTimeMillis()
-                if (now - lastInboxCleanupEpochMillis >= INCOMING_CLEANUP_INTERVAL_MILLIS) {
-                    dao.deleteOldIncomingPackets(now - INCOMING_RETENTION_MILLIS)
-                    lastInboxCleanupEpochMillis = now
-                }
-                val rows = dao.getPendingIncomingPackets(INCOMING_BATCH_SIZE)
-                rows.forEach { row ->
-                    try {
-                        val packet = runCatching { MeshPacketCodec.decode(row.encodedPacket) }.getOrNull()
-                        val ingress = runCatching { MeshTransportId.valueOf(row.ingress) }.getOrNull()
-                        val processed = if (packet != null && ingress != null) {
-                            processIncomingPacket(packet, ingress)
-                        } else true
-                        if (processed) dao.markIncomingPacketProcessed(row.packetId)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (exception: Exception) {
-                        val current = mutableState.value
-                        mutableState.value = current.copy(
-                            incomingPacketErrors = current.incomingPacketErrors + 1,
-                            error = exception.message ?: "Не удалось обработать входящий Mesh-пакет; он останется в очереди"
-                        )
+                try {
+                    val now = System.currentTimeMillis()
+                    if (now - lastInboxCleanupEpochMillis >= INCOMING_CLEANUP_INTERVAL_MILLIS) {
+                        dao.deleteOldIncomingPackets(now - INCOMING_RETENTION_MILLIS)
+                        lastInboxCleanupEpochMillis = now
                     }
+                    val rows = dao.getPendingIncomingPackets(INCOMING_BATCH_SIZE)
+                    rows.forEach { row ->
+                        try {
+                            val packet = runCatching { MeshPacketCodec.decode(row.encodedPacket) }.getOrNull()
+                            val ingress = runCatching { MeshTransportId.valueOf(row.ingress) }.getOrNull()
+                            val processed = if (packet != null && ingress != null) {
+                                processIncomingPacket(packet, ingress)
+                            } else true
+                            if (processed) dao.markIncomingPacketProcessed(row.packetId)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (exception: Exception) {
+                            val current = mutableState.value
+                            mutableState.value = current.copy(
+                                incomingPacketErrors = current.incomingPacketErrors + 1,
+                                error = exception.message ?: "Не удалось обработать входящий Mesh-пакет; он останется в очереди"
+                            )
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (exception: Exception) {
+                    val current = mutableState.value
+                    mutableState.value = current.copy(
+                        incomingPacketErrors = current.incomingPacketErrors + 1,
+                        error = exception.message ?: "Не удалось прочитать очередь входящих Mesh-пакетов"
+                    )
                 }
                 kotlinx.coroutines.delay(INCOMING_RETRY_INTERVAL_MILLIS)
             }
