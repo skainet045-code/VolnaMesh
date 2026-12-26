@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -67,7 +69,8 @@ data class RadioUiState(
     val powerProfileAutomatic: Boolean = false,
     val audioRoutePreference: AudioRoutePreference = AudioRoutePreference.AUTO,
     val audioRouteDevice: AudioRouteDevice? = null,
-    val audioRouteLabel: String = "Автовыбор"
+    val audioRouteLabel: String = "Автовыбор",
+    val meshServiceRunning: Boolean = MeshForegroundService.isRunning
 )
 
 @HiltViewModel
@@ -161,6 +164,13 @@ class RadioViewModel @Inject constructor(
                         longRangeEnabled = bleTransport.currentRadioMode == BleRadioMode.TURBO
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                val running = MeshForegroundService.isRunning
+                mutableState.update { if (it.meshServiceRunning == running) it else it.copy(meshServiceRunning = running) }
+                delay(400L)
             }
         }
         viewModelScope.launch {
@@ -302,6 +312,15 @@ class RadioViewModel @Inject constructor(
                 it.copy(errorMessage = exception.message ?: "Не удалось запустить Mesh-службу.")
             }
         }
+    }
+
+    fun stopMeshService() {
+        runCatching { context.startService(MeshForegroundService.createStopIntent(context)) }
+            .onFailure { exception ->
+                mutableState.update {
+                    it.copy(errorMessage = exception.message ?: "Не удалось остановить Mesh-службу.")
+                }
+            }
     }
 
     /**
