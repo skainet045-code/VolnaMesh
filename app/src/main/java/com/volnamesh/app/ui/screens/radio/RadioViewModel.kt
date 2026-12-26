@@ -86,6 +86,7 @@ class RadioViewModel @Inject constructor(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
         RadioUiState(
+            channelId = pttChannelStore.channelId.value,
             longRangeEnabled = bleTransport.configuredRadioMode == BleRadioMode.TURBO,
             codedPhySupported = bleTransport.hardwareCapabilities?.codedPhySupported == true,
             extendedAdvertisingSupported =
