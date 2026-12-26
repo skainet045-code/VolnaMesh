@@ -70,6 +70,13 @@ class BleIdentityFragmentCodecTest {
         assertThrows(IllegalArgumentException::class.java) {
             frames.forEach { reassembler.accept(it) }
         }
+
+        // A failed completed assembly must not poison this transfer ID.
+        var recovered: ByteArray? = null
+        BleIdentityFragmentCodec.fragment(
+            ByteArray(90) { it.toByte() }, 23, 2
+        ).forEach { recovered = reassembler.accept(it) ?: recovered }
+        assertArrayEquals(ByteArray(90) { it.toByte() }, recovered)
     }
 
     @Test
