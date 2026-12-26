@@ -525,10 +525,12 @@ private fun RadioStatusCard(
 private fun WifiPeerRow(peer: WifiDirectPeer, onConnect: () -> Unit) {
     TacticalPanel {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(peer.name.ifBlank { "Устройство Wi-Fi Direct" }, style = MaterialTheme.typography.titleSmall, color = VolnaColors.TextPrimary)
-                Text("Wi-Fi P2P • Прямой контакт", style = MaterialTheme.typography.labelSmall, color = VolnaColors.CyberCyan)
-                Text("RSSI и точная дистанция Android не предоставляет • Прямой контакт • 0 прыжков", style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary)
+                Surface(color = VolnaColors.CyberCyan.copy(alpha = 0.14f), shape = RoundedCornerShape(6.dp)) {
+                    Text("Wi-Fi P2P", modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = VolnaColors.CyberCyan)
+                }
+                Text("RSSI и дистанция не предоставляются Android • Прямой контакт • 0 прыжков", style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary)
             }
             Button(onClick = onConnect, enabled = peer.status != android.net.wifi.p2p.WifiP2pDevice.CONNECTED) { Text(if (peer.status == android.net.wifi.p2p.WifiP2pDevice.CONNECTED) "Связано" else "Соединить") }
         }
@@ -559,17 +561,14 @@ private fun PeerRow(peer: BleDiscoveredPeer) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = peer.nodeId.chunked(4).joinToString(" ").uppercase(),
-                color = VolnaColors.TextPrimary,
-                style = MaterialTheme.typography.labelMedium
-            )
-            Text(
-                text = if (peer.sosBeaconActive) "BLE • SOS МАЯК • НЕ ПОДТВЕРЖДЁН" else "BLE • Mesh • Прямой контакт",
-                color = if (peer.sosBeaconActive) VolnaColors.AlertCrimson else VolnaColors.TextSecondary,
-                style = MaterialTheme.typography.labelSmall
-            )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(text = peer.nodeId.chunked(4).joinToString(" ").uppercase(), color = VolnaColors.TextPrimary, style = MaterialTheme.typography.labelMedium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Surface(color = VolnaColors.RadarEmerald.copy(alpha = 0.14f), shape = RoundedCornerShape(6.dp)) {
+                    Text("BLE", modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall, color = VolnaColors.RadarEmerald)
+                }
+                Text(if (peer.sosBeaconActive) "SOS МАЯК • НЕ ПОДТВЕРЖДЁН" else "Прямой контакт", color = if (peer.sosBeaconActive) VolnaColors.AlertCrimson else VolnaColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+            }
         }
         Text(
             text = "${peer.rssiDbm} dBm • дистанция не определяется",
