@@ -1286,6 +1286,7 @@ class BleMeshTransport(
 
     private fun closeGattPeers() {
         connectedGattPeers.values.forEach { peer ->
+            peer.handshakeTimeoutJob?.cancel()
             peer.pendingWrite?.complete(false)
             runCatching { peer.gatt.close() }
         }
