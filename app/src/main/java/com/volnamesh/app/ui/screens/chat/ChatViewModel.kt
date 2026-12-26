@@ -902,10 +902,7 @@ class ChatViewModel @Inject constructor(
         return when (packet.payloadType) {
             MeshPayloadType.TEXT, MeshPayloadType.SOS_BEACON_TEXT -> persistIncoming(packet, routeLabel)
             MeshPayloadType.IMAGE_WEBP -> persistIncomingImage(packet, routeLabel)
-            MeshPayloadType.VOICE_NOTE -> {
-                persistIncomingVoiceNote(packet)
-                true
-            }
+            MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
             MeshPayloadType.CONTROL -> {
                 handleVoiceControl(packet)
                 true
