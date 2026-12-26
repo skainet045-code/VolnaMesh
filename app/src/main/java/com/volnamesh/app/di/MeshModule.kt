@@ -8,6 +8,7 @@ import com.volnamesh.app.core.crypto.MeshPayloadCipher
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.core.identity.LocalProfileStore
 import com.volnamesh.app.core.power.MeshSystemMonitor
+import com.volnamesh.app.core.power.PowerProfileStore
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.audio.RogerBeep
@@ -129,14 +130,16 @@ object MeshModule {
         wifi: WifiDirectTransport,
         mqtt: InternetMqttTransport,
         router: MeshRouter,
-        monitor: MeshSystemMonitor
+        monitor: MeshSystemMonitor,
+        powerProfileStore: PowerProfileStore
     ): HybridTransportManager = HybridTransportManager(
         transports = listOf(ble, wifi, mqtt),
         router = router,
         internetValidated = monitor.internetValidated,
         batteryStatus = monitor.batteryStatus,
         screenInteractive = monitor.screenInteractive,
-        bridgeEnabledByDefault = true
+        bridgeEnabledByDefault = true,
+        selectedPowerProfile = powerProfileStore.selected
     )
 
     @Provides
