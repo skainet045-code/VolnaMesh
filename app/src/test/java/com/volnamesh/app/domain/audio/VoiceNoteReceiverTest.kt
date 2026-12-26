@@ -66,6 +66,27 @@ class VoiceNoteReceiverTest {
         assertEquals(0, receiver.pendingSessionCount())
     }
 
+    @Test
+    fun conflictingDuplicateControlPacketsCannotRewriteSessionMetadata() {
+        val receiver = VoiceNoteReceiver()
+        assertNull(receiver.accept("peer", 7, signal(VoiceNoteSignal.Started(92, 8_000, 1_000)), 1))
+        assertNull(receiver.accept("peer", 7, signal(VoiceNoteSignal.Finished(92, 2, 400)), 2))
+
+        // Conflicting retransmissions must not replace the first authenticated metadata.
+        assertNull(receiver.accept("peer", 7, signal(VoiceNoteSignal.Started(92, 16_000, 2_000)), 3))
+        assertNull(receiver.accept("peer", 7, signal(VoiceNoteSignal.Finished(92, 3, 600)), 4))
+        assertNull(receiver.accept("peer", 7, frame(92, 0), 5))
+
+        val complete = receiver.accept("peer", 7, frame(92, 1), 6)
+        assertNotNull(complete)
+        assertTrue(complete!!.isComplete)
+        assertEquals(8_000, complete.sampleRateHz)
+        assertEquals(2, complete.totalFrames)
+        assertEquals(400L, complete.durationMillis)
+        assertEquals(listOf(0L, 1L), complete.frames.map { it.sequenceNumber })
+        assertEquals(0, receiver.pendingSessionCount())
+    }
+
     private fun signal(value: VoiceNoteSignal): ByteArray = VoiceNoteSignalCodec.encode(value)
 
     private fun frame(session: Long, sequence: Long): ByteArray = VoiceFrameCodec.encode(
