@@ -24,6 +24,7 @@ abstract class VolnaDatabase : RoomDatabase() {
                         `ingress` TEXT NOT NULL,
                         `receivedAtEpochMillis` INTEGER NOT NULL,
                         `encodedPacket` BLOB NOT NULL,
+                        `processed` INTEGER NOT NULL DEFAULT 0,
                         PRIMARY KEY(`packetId`)
                     )
                     """.trimIndent()
