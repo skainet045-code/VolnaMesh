@@ -1,5 +1,21 @@
 package com.volnamesh.app.ui.screens.radar
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.location.Location
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Switch
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.Marker
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -49,6 +65,12 @@ fun RadarScreen(
     val radar by radarViewModel.uiState.collectAsStateWithLifecycle()
     val radio by radioViewModel.uiState.collectAsStateWithLifecycle()
     var confirmSos by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        radarViewModel.startGroupSharing(radio.channelId)
+    }
 
     DisposableEffect(radarViewModel) {
         radarViewModel.startSensors()
@@ -75,6 +97,73 @@ fun RadarScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = VolnaColors.CyberCyan
                 )
+            }
+        }
+        item {
+            TacticalPanel {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("ГРУППОВАЯ ГЕОПОЗИЦИЯ", style = MaterialTheme.typography.labelLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Делиться геопозицией с каналом")
+                            Text(
+                                "Координаты шифруются ключом CH-${radio.channelId.toString().padStart(2, '0')}. Интервал до 20 секунд или смещение от 15 м.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = VolnaColors.TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = radar.sharingLocation,
+                            onCheckedChange = { enabled ->
+                                if (enabled) {
+                                    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    if (fine || coarse) radarViewModel.startGroupSharing(radio.channelId)
+                                    else locationPermissionLauncher.launch(arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    ))
+                                } else radarViewModel.stopGroupSharing()
+                            }
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { radarViewModel.setGroupMapMode(false) }) {
+                            Text(if (!radar.groupMapMode) "● ТАКТИЧЕСКИЙ РАДАР" else "ТАКТИЧЕСКИЙ РАДАР")
+                        }
+                        OutlinedButton(onClick = { radarViewModel.setGroupMapMode(true) }) {
+                            Text(if (radar.groupMapMode) "● КАРТА ГРУППЫ" else "КАРТА ГРУППЫ")
+                        }
+                    }
+                    if (radar.groupMapMode) {
+                        GroupMapView(
+                            localLocation = radar.localLocation,
+                            members = radar.groupMembers,
+                            modifier = Modifier.fillMaxWidth().height(300.dp)
+                        )
+                    } else {
+                        RadarSweepCanvas(
+                            peers = radar.nearbyPeers.map {
+                                RadarSignalDot(
+                                    nodeId = it.nodeId,
+                                    rssiDbm = it.rssiDbm,
+                                    sosBeaconActive = it.sosBeaconActive
+                                )
+                            },
+                            modifier = Modifier.size(280.dp)
+                        )
+                    }
+                    if (radar.groupMembers.isEmpty()) {
+                        Text("Нет свежих координат участников группы.", color = VolnaColors.TextSecondary)
+                    } else {
+                        radar.groupMembers.forEach { member ->
+                            GroupMemberRow(member, radar.localLocation)
+                        }
+                    }
+                }
             }
         }
         item {
@@ -311,4 +400,85 @@ private fun PeerRow(peer: BleDiscoveredPeer) {
             style = MaterialTheme.typography.labelMedium
         )
     }
+@Composable
+private fun GroupMapView(
+    localLocation: Location?,
+    members: List<GroupLocationMember>,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val mapView = remember {
+        Configuration.getInstance().userAgentValue = context.packageName
+        MapView(context).apply {
+            setTileSource(TileSourceFactory.MAPNIK)
+            setMultiTouchControls(true)
+            controller.setZoom(13.0)
+        }
+    }
+    DisposableEffect(mapView) {
+        onDispose { mapView.onDetach() }
+    }
+    AndroidView(
+        factory = { mapView },
+        modifier = modifier,
+        update = { map ->
+            map.overlays.clear()
+            localLocation?.let { location ->
+                val marker = Marker(map).apply {
+                    position = GeoPoint(location.latitude, location.longitude)
+                    title = "МОЁ УСТРОЙСТВО"
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                }
+                map.overlays.add(marker)
+            }
+            members.forEach { member ->
+                map.overlays.add(
+                    Marker(map).apply {
+                        position = GeoPoint(member.latitude, member.longitude)
+                        title = "${member.senderNodeId} • ${member.speedKmh.toInt()} км/ч • ${member.batteryPercent}%"
+                        snippet = "Обновлено ${secondsAgo(member.timestampEpochMillis)} сек. назад"
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                    }
+                )
+            }
+            val center = localLocation?.let { GeoPoint(it.latitude, it.longitude) }
+                ?: members.firstOrNull()?.let { GeoPoint(it.latitude, it.longitude) }
+            if (center != null) map.controller.setCenter(center)
+            map.invalidate()
+        }
+    )
+}
+
+@Composable
+private fun GroupMemberRow(member: GroupLocationMember, ownLocation: Location?) {
+    val distance = ownLocation?.let {
+        val result = FloatArray(1)
+        Location.distanceBetween(
+            it.latitude, it.longitude,
+            member.latitude, member.longitude,
+            result
+        )
+        result[0]
+    }
+    val distanceLabel = distance?.let {
+        if (it >= 1_000f) String.format(java.util.Locale.getDefault(), "%.1f км", it / 1_000f)
+        else "${it.toInt()} м"
+    } ?: "расстояние неизвестно"
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(member.senderNodeId, style = MaterialTheme.typography.labelMedium)
+            Text(
+                "${distanceLabel} • ${member.speedKmh.toInt()} км/ч • батарея ${member.batteryPercent}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = VolnaColors.TextSecondary
+            )
+        }
+        Text("${secondsAgo(member.timestampEpochMillis)} сек.", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+private fun secondsAgo(timestampEpochMillis: Long): Long =
+    ((System.currentTimeMillis() - timestampEpochMillis).coerceAtLeast(0L)) / 1_000L
+
+
 }
