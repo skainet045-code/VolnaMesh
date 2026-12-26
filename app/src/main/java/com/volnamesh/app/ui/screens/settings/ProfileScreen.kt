@@ -92,7 +92,7 @@ fun ProfileScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text("Интернет-мост (Bridge Mode)", style = MaterialTheme.typography.bodyMedium)
                 Text(
-                    "Передавать Mesh-пакеты через публичные MQTT-брокеры, когда Интернет доступен",
+                    "Передавать Mesh-пакеты через MQTT over TLS (порт 8883), когда Интернет доступен",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
