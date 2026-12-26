@@ -25,6 +25,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -45,6 +47,7 @@ class GroupLocationTracker @Inject constructor(
     private val fusedClient = LocationServices.getFusedLocationProviderClient(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val active = AtomicBoolean(false)
+    private val publishMutex = Mutex()
     @Volatile private var activeChannelId: Int? = null
     @Volatile private var lastSentLocation: Location? = null
     @Volatile private var lastSentAtMillis: Long = 0L
@@ -52,11 +55,6 @@ class GroupLocationTracker @Inject constructor(
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
             val location = result.lastLocation ?: return
-            val now = System.currentTimeMillis()
-            val previous = lastSentLocation
-            val movedEnough = previous == null || previous.distanceTo(location) >= MIN_DISTANCE_METERS
-            val intervalElapsed = now - lastSentAtMillis >= UPDATE_INTERVAL_MILLIS
-            if (!movedEnough && !intervalElapsed) return
             scope.launch { publish(location) }
         }
     }
@@ -78,7 +76,7 @@ class GroupLocationTracker @Inject constructor(
             UPDATE_INTERVAL_MILLIS
         )
             .setMinUpdateIntervalMillis(UPDATE_INTERVAL_MILLIS)
-            .setMinUpdateDistanceMeters(MIN_DISTANCE_METERS)
+            .setMinUpdateDistanceMeters(0f)
             .build()
         try {
             fusedClient.requestLocationUpdates(request, callback, Looper.getMainLooper())
@@ -105,10 +103,15 @@ class GroupLocationTracker @Inject constructor(
 
     fun isActive(): Boolean = active.get()
 
-    private suspend fun publish(location: Location) {
-        if (!active.get()) return
-        val channelId = activeChannelId ?: return
-        val key = channelKeys.keyFor(channelId) ?: return
+    private suspend fun publish(location: Location) = publishMutex.withLock {
+        if (!active.get()) return@withLock
+        val channelId = activeChannelId ?: return@withLock
+        val now = System.currentTimeMillis()
+        val previous = lastSentLocation
+        val movedEnough = previous == null || previous.distanceTo(location) >= MIN_DISTANCE_METERS
+        val intervalElapsed = now - lastSentAtMillis >= UPDATE_INTERVAL_MILLIS
+        if (!movedEnough && !intervalElapsed) return@withLock
+        val key = channelKeys.keyFor(channelId) ?: return@withLock
         val batteryManager = appContext.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val battery = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             .takeIf { it in 0..100 } ?: 0
@@ -117,7 +120,7 @@ class GroupLocationTracker @Inject constructor(
             longitude = location.longitude,
             speedKmh = if (location.hasSpeed()) (location.speed * 3.6f).coerceAtLeast(0f) else 0f,
             batteryPercent = battery.toByte(),
-            timestampEpochMillis = location.time.takeIf { it > 0L } ?: System.currentTimeMillis()
+            timestampEpochMillis = location.time.takeIf { it > 0L } ?: now
         )
         val packet = encryption.seal(
             plaintext = GroupLocationPayloadCodec.encode(payload),
@@ -128,7 +131,7 @@ class GroupLocationTracker @Inject constructor(
         )
         if (transport.send(packet)) {
             lastSentLocation = Location(location)
-            lastSentAtMillis = System.currentTimeMillis()
+            lastSentAtMillis = now
         }
     }
 
