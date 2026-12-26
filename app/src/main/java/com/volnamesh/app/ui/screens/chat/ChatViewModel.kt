@@ -16,6 +16,8 @@ import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.image.ImageCompressor
+import com.volnamesh.app.data.settings.AppSettingsStore
+import com.volnamesh.app.data.translation.OfflineTranslatorManager
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.service.MeshForegroundService
 import com.volnamesh.app.data.audio.PttAudioPlayer
@@ -61,7 +63,8 @@ data class ChatMessageUi(
     val timestampEpochMillis: Long,
     val outgoing: Boolean,
     val routeLabel: String,
-    val imageBytes: ByteArray? = null
+    val imageBytes: ByteArray? = null,
+    val translatedText: String? = null
 )
 
 data class VoiceNoteUi(
@@ -90,7 +93,11 @@ data class ChatUiState(
     val droppedAudioFrames: Long = 0L,
     val incomingPacketErrors: Long = 0L,
     val playingVoiceNoteSessionKey: String? = null,
-    val voiceNotePlaybackPaused: Boolean = false
+    val voiceNotePlaybackPaused: Boolean = false,
+    val autoTranslateIncoming: Boolean = false,
+    val translateOutgoingToEnglish: Boolean = false,
+    val translatedMessages: Map<String, String> = emptyMap(),
+    val translatingMessageIds: Set<String> = emptySet()
 )
 
 @HiltViewModel
@@ -104,7 +111,9 @@ class ChatViewModel @Inject constructor(
     private val recorder: PttAudioRecorder,
     private val audioPlayer: PttAudioPlayer,
     private val voiceNegotiation: VoiceNegotiationSessionStore,
-    private val imageCompressor: ImageCompressor
+    private val imageCompressor: ImageCompressor,
+    private val settings: AppSettingsStore,
+    private val translator: OfflineTranslatorManager
 ) : ViewModel() {
     private val localNodeId = identity.getOrCreateNodeId()
     private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
@@ -157,6 +166,20 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             recorder.droppedFrameCount.collect { count ->
                 mutableState.value = mutableState.value.copy(droppedAudioFrames = count)
+            }
+        }
+        viewModelScope.launch {
+            settings.autoTranslateIncoming.collect { enabled ->
+                mutableState.value = mutableState.value.copy(autoTranslateIncoming = enabled)
+                if (enabled) {
+                    mutableState.value.messages.filter { !it.outgoing && it.text.isNotBlank() }
+                        .forEach(::translateMessage)
+                }
+            }
+        }
+        viewModelScope.launch {
+            settings.translateOutgoingToEnglish.collect { enabled ->
+                mutableState.value = mutableState.value.copy(translateOutgoingToEnglish = enabled)
             }
         }
         observeSelectedMessages()
@@ -602,6 +625,39 @@ class ChatViewModel @Inject constructor(
             )
         }
     }
+    fun translateMessage(message: ChatMessageUi) {
+        if (message.outgoing || message.text.isBlank() ||
+            mutableState.value.translatedMessages.containsKey(message.packetId) ||
+            message.packetId in mutableState.value.translatingMessageIds
+        ) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                translatingMessageIds = mutableState.value.translatingMessageIds + message.packetId
+            )
+            try {
+                val translated = withContext(Dispatchers.IO) {
+                    translator.translateToRussian(message.text)
+                }
+                if (!translated.isNullOrBlank()) {
+                    mutableState.value = mutableState.value.copy(
+                        translatedMessages = mutableState.value.translatedMessages + (message.packetId to translated),
+                        error = null
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    error = exception.message ?: "Офлайн-перевод недоступен. Проверьте, загружена ли языковая модель."
+                )
+            } finally {
+                mutableState.value = mutableState.value.copy(
+                    translatingMessageIds = mutableState.value.translatingMessageIds - message.packetId
+                )
+            }
+        }
+    }
+
     fun sendDraft() {
         viewModelScope.launch {
             sendMutex.withLock {
@@ -621,8 +677,13 @@ class ChatViewModel @Inject constructor(
                     } else MeshPacket.BROADCAST_RECIPIENT
                     val key = channelKeys.keyFor(state.channelId)
                         ?: error("Канал закрыт: сначала введи пароль")
+                    val outgoingText = if (state.translateOutgoingToEnglish) {
+                        withContext(Dispatchers.IO) {
+                            translator.translateRussianToEnglish(message)
+                        } ?: message
+                    } else message
                     val packet = encryption.seal(
-                        plaintext = ChatTextCodec.encode(message),
+                        plaintext = ChatTextCodec.encode(outgoingText),
                         key = key,
                         senderId = localNodeId,
                         recipientId = recipient,
@@ -664,7 +725,14 @@ class ChatViewModel @Inject constructor(
                 val latest = mutableState.value
                 if (latest.tab == state.tab && latest.channelId == state.channelId &&
                     latest.selectedPeerId == state.selectedPeerId
-                ) mutableState.value = latest.copy(messages = rows.mapNotNull(::toUi))
+                ) {
+                    val messages = rows.mapNotNull(::toUi)
+                    mutableState.value = latest.copy(messages = messages)
+                    if (latest.autoTranslateIncoming) {
+                        messages.filter { !it.outgoing && it.text.isNotBlank() }
+                            .forEach(::translateMessage)
+                    }
+                }
             }
         }
     }
