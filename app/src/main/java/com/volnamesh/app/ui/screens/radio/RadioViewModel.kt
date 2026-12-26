@@ -129,6 +129,10 @@ class RadioViewModel @Inject constructor(
         }
     }
 
+    fun refreshProfile() {
+        mutableState.update { it.copy(callSign = profileStore.callSign().orEmpty()) }
+    }
+
     fun selectChannel(channelId: Int) {
         if (channelId !in 1..99) return
         if (channelId == 1) {
