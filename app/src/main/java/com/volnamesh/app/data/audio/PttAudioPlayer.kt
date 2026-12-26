@@ -138,8 +138,10 @@ class PttAudioPlayer(
                             while (voiceJitterBuffers.size > MAX_OPUS_DECODERS) {
                                 val oldest = voiceJitterBuffers.entries.iterator()
                                 if (oldest.hasNext()) {
-                                    oldest.next()
+                                    val removedKey = oldest.next().key
                                     oldest.remove()
+                                    streamCodecs.remove(removedKey)
+                                    synchronized(opusDecoders) { opusDecoders.remove(removedKey) }
                                 }
                             }
                         }
@@ -150,11 +152,6 @@ class PttAudioPlayer(
         playbackJob = scope.launch(dispatcher) { playbackLoop() }
     }
 
-    /**
-     * Plays a fully restored note through the same AudioTrack owner as live PTT.
-     * Live PTT always has priority: a newly queued speaker interrupts archive playback
-     * at the next audio-frame boundary.
-     */
     /**
      * Parse the wire frame but defer stateful Opus decoding until the jitter buffer
      * emits it in sequence order. Decoding packets in network-arrival order corrupts
@@ -228,8 +225,8 @@ class PttAudioPlayer(
                     when (val result = buffer.poll(now)) {
                         is VoiceJitterBuffer.PollResult.Frame -> {
                             val frame = result.value
-                            val pcm = decodeOrderedFrame(frame) ?: continue
-                            enqueueDecodedFrame(frame, pcm, now)
+                            val pcm = decodeOrderedFrame(frame)
+                            if (pcm != null) enqueueDecodedFrame(frame, pcm, now)
                         }
                         is VoiceJitterBuffer.PollResult.Gap -> {
                             if (streamCodecs[streamKey] == VoiceCodecId.OPUS) {
@@ -270,28 +267,6 @@ class PttAudioPlayer(
         }
     }
 
-    private fun drainJitterBuffers() {
-        val now = SystemClock.elapsedRealtime()
-        synchronized(voiceJitterBuffers) {
-            voiceJitterBuffers.values.forEach { buffer ->
-                while (true) {
-                    when (val result = buffer.poll(now)) {
-                        is VoiceJitterBuffer.PollResult.Frame -> {
-                            val frame = result.value
-                            val queueWasEmpty = speakerQueue.queuedFrameCount(frame.senderId) == 0
-                            if (speakerQueue.offer(frame.senderId, frame)) {
-                                if (queueWasEmpty) firstFrameAt[frame.senderId] = now
-                                lastFrameAt[frame.senderId] = now
-                            }
-                        }
-                        is VoiceJitterBuffer.PollResult.Gap -> Unit
-                        null -> break
-                    }
-                }
-            }
-        }
-    }
-
     suspend fun playVoiceNote(snapshot: VoiceNoteAssemblySnapshot): Boolean {
         val plan = VoiceNotePlaybackPlanner.create(snapshot) ?: return false
         val result = CompletableDeferred<Boolean>()
@@ -322,8 +297,10 @@ class PttAudioPlayer(
         speakerQueue.clear()
         frameDeduplicator.clear()
         synchronized(opusDecoders) { opusDecoders.clear() }
-        synchronized(voiceJitterBuffers) { voiceJitterBuffers.clear() }
-        synchronized(voiceJitterBuffers) { streamCodecs.clear() }
+        synchronized(voiceJitterBuffers) {
+            voiceJitterBuffers.clear()
+            streamCodecs.clear()
+        }
         firstFrameAt.clear()
         lastFrameAt.clear()
         mutableActiveSpeaker.value = null
@@ -407,8 +384,7 @@ class PttAudioPlayer(
 
                 if (queuedFrames == 0) {
                     if (speakerQueue.hasPendingSpeakers()) {
-                        firstFrameAt.remove(speaker)
-                        lastFrameAt.remove(speaker)
+                        discardSpeakerState(speaker)
                         speakerQueue.releaseActive(speaker)
                         continue
                     }
@@ -436,6 +412,7 @@ class PttAudioPlayer(
                     continue
                 }
                 val frame = queued.value
+                val pcm = frame.pcm ?: continue
 
                 if (track == null || trackRate != frame.sampleRateHz) {
                     track = replaceTrack(track, frame.sampleRateHz)
@@ -445,9 +422,9 @@ class PttAudioPlayer(
                 val currentTrack = track ?: continue
                 var offset = 0
                 var writeFailed = false
-                while (offset < frame.pcm.size) {
+                while (offset < pcm.size) {
                     val written = runCatching {
-                        currentTrack.write(frame.pcm, offset, frame.pcm.size - offset, WRITE_BLOCKING)
+                        currentTrack.write(pcm, offset, pcm.size - offset, WRITE_BLOCKING)
                     }.getOrNull()
                     if (written == null || written <= 0) {
                         writeFailed = true
@@ -471,6 +448,19 @@ class PttAudioPlayer(
             runCatching { track?.pause() }
             runCatching { track?.flush() }
             runCatching { track?.release() }
+        }
+    }
+
+    private fun discardSpeakerState(senderId: String) {
+        firstFrameAt.remove(senderId)
+        lastFrameAt.remove(senderId)
+        synchronized(voiceJitterBuffers) {
+            val stale = voiceJitterBuffers.keys.filter { it.senderId == senderId }
+            stale.forEach { key ->
+                voiceJitterBuffers.remove(key)
+                streamCodecs.remove(key)
+                synchronized(opusDecoders) { opusDecoders.remove(key) }
+            }
         }
     }
 
