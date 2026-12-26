@@ -4,6 +4,9 @@ import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.core.power.BatteryStatus
+import com.volnamesh.app.core.power.EffectivePowerProfile
+import com.volnamesh.app.core.power.PowerProfile
+import com.volnamesh.app.core.power.PowerProfilePolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +33,13 @@ import kotlinx.coroutines.sync.withLock
  * Network validation and battery events are supplied by platform monitors;
  * transport orchestration and packet routing remain independently testable.
  */
+private data class ScanPolicySnapshot(
+    val screenInteractive: Boolean,
+    val battery: BatteryStatus,
+    val pttActive: Boolean,
+    val powerProfile: PowerProfile
+)
+
 class HybridTransportManager(
     transports: List<MeshTransport>,
     private val router: MeshRouter,
@@ -37,7 +47,8 @@ class HybridTransportManager(
     private val batteryStatus: StateFlow<BatteryStatus>,
     private val screenInteractive: StateFlow<Boolean> = MutableStateFlow(true),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    bridgeEnabledByDefault: Boolean = true
+    bridgeEnabledByDefault: Boolean = true,
+    private val selectedPowerProfile: StateFlow<PowerProfile> = MutableStateFlow(PowerProfile.BALANCED)
 ) {
     private val transportList = transports.toList()
     private val transportsById = transportList.associateBy { it.id }
@@ -51,6 +62,13 @@ class HybridTransportManager(
     private val mutablePttActive = MutableStateFlow(false)
     private val mutableEffectiveBridge = MutableStateFlow(false)
     private val mutableNetworkMode = MutableStateFlow(NetworkMode.OFFLINE_MESH)
+    private val mutableEffectivePowerProfile = MutableStateFlow(
+        PowerProfilePolicy.resolve(
+            selectedPowerProfile.value,
+            batteryStatus.value.percent,
+            batteryStatus.value.systemLow
+        )
+    )
     private val mutableIncoming = MutableSharedFlow<MeshPacket>(
         replay = 0,
         extraBufferCapacity = INCOMING_PACKET_CAPACITY
@@ -59,6 +77,7 @@ class HybridTransportManager(
     val bridgeEnabledByUser: StateFlow<Boolean> = mutableRequestedBridge
     val effectiveBridgeEnabled: StateFlow<Boolean> = mutableEffectiveBridge
     val networkMode: StateFlow<NetworkMode> = mutableNetworkMode
+    val effectivePowerProfile: StateFlow<EffectivePowerProfile> = mutableEffectivePowerProfile
     val incomingPackets: SharedFlow<MeshPacket> = mutableIncoming.asSharedFlow()
 
     private val jobs = mutableListOf<Job>()
@@ -75,6 +94,14 @@ class HybridTransportManager(
             transportsById.keys.containsAll(REQUIRED_TRANSPORTS)
         ) {
             "Hybrid manager requires BLE, Wi-Fi Direct and MQTT transports"
+        }
+        scope.launch(dispatcher) {
+            combine(selectedPowerProfile, batteryStatus) { selected, battery ->
+                PowerProfilePolicy.resolve(selected, battery.percent, battery.systemLow)
+            }.distinctUntilChanged().collect { state ->
+                mutableEffectivePowerProfile.value = state
+                transportList.forEach { transport -> transport.updatePowerProfile(state.effective) }
+            }
         }
     }
 
@@ -111,14 +138,16 @@ class HybridTransportManager(
                 combine(
                     internetValidated,
                     batteryStatus,
-                    mutableRequestedBridge
-                ) { internet, battery, requested ->
-                    HybridTransportPolicy.shouldRunInternetBridge(
-                        userEnabled = requested,
-                        internetValidated = internet,
-                        batteryPercent = battery.percent,
-                        systemLow = battery.systemLow
-                    )
+                    mutableRequestedBridge,
+                    mutableEffectivePowerProfile
+                ) { internet, battery, requested, effectiveProfile ->
+                    effectiveProfile.effective != PowerProfile.SURVIVAL &&
+                        HybridTransportPolicy.shouldRunInternetBridge(
+                            userEnabled = requested,
+                            internetValidated = internet,
+                            batteryPercent = battery.percent,
+                            systemLow = battery.systemLow
+                        )
                 }.distinctUntilChanged().collect { shouldRunBridge ->
                     mutableEffectiveBridge.value = shouldRunBridge
                     if (shouldRunBridge) {
@@ -137,16 +166,18 @@ class HybridTransportManager(
                 combine(
                     screenInteractive,
                     batteryStatus,
-                    mutablePttActive
-                ) { screenOn, battery, pttActive ->
-                    Triple(screenOn, battery, pttActive)
-                }.collect { (screenOn, battery, pttActive) ->
+                    mutablePttActive,
+                    mutableEffectivePowerProfile
+                ) { screenOn, battery, pttActive, profile ->
+                    ScanPolicySnapshot(screenOn, battery, pttActive, profile.effective)
+                }.distinctUntilChanged().collect { snapshot ->
                     bleTransport.updateActivityContext(
-                        screenInteractive = screenOn,
-                        pttActive = pttActive,
-                        batteryPercent = battery.percent,
-                        batteryLow = battery.systemLow
+                        screenInteractive = snapshot.screenInteractive,
+                        pttActive = snapshot.pttActive,
+                        batteryPercent = snapshot.battery.percent,
+                        batteryLow = snapshot.battery.systemLow
                     )
+                    bleTransport.updatePowerProfile(snapshot.powerProfile)
                 }
             }
 
