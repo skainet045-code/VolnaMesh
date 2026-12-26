@@ -7,15 +7,19 @@ import java.nio.ByteOrder
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
+import java.util.UUID
 
 data class SignedSosEnvelope(
     val senderNodeId: String,
+    val packetId: UUID,
+    val channelId: Int,
     val encodedPublicKey: ByteArray,
     val encodedLocationPayload: ByteArray,
     val signature: ByteArray
 ) {
     init {
         require(senderNodeId.matches(Regex("[a-f0-9]{16}")))
+        require(channelId in 2..99)
         require(encodedPublicKey.isNotEmpty())
         require(encodedLocationPayload.size == SosLocationPayloadCodec.ENCODED_BYTES)
         require(signature.isNotEmpty())
@@ -23,8 +27,9 @@ data class SignedSosEnvelope(
 }
 
 /**
- * Signed SOS envelope. The public key is carried with the signature and its SHA-256
- * fingerprint must equal senderNodeId. AES-GCM still encrypts this envelope in transit.
+ * Signed SOS envelope. The signature binds sender identity, Mesh packet ID, channel,
+ * and location/time payload. The public key fingerprint must equal senderNodeId.
+ * AES-GCM encrypts the envelope in transit.
  */
 object SignedSosEnvelopeCodec {
     private const val MAGIC = 0x564d5331 // "VMS1"
@@ -35,13 +40,22 @@ object SignedSosEnvelopeCodec {
     private const val MAX_ENVELOPE_BYTES = 1024
     private const val NODE_ID_BYTES = 8
 
-    fun signingBytes(senderNodeId: String, encodedLocationPayload: ByteArray): ByteArray {
+    fun signingBytes(
+        senderNodeId: String,
+        packetId: UUID,
+        channelId: Int,
+        encodedLocationPayload: ByteArray
+    ): ByteArray {
         require(senderNodeId.matches(Regex("[a-f0-9]{16}")))
+        require(channelId in 2..99)
         require(encodedLocationPayload.size == SosLocationPayloadCodec.ENCODED_BYTES)
         return ByteArrayOutputStream().also { output ->
             DataOutputStream(output).use { data ->
                 data.write(DOMAIN.toByteArray(Charsets.UTF_8))
                 data.write(senderNodeId.toByteArray(Charsets.US_ASCII))
+                data.writeLong(packetId.mostSignificantBits)
+                data.writeLong(packetId.leastSignificantBits)
+                data.writeInt(channelId)
                 data.writeInt(encodedLocationPayload.size)
                 data.write(encodedLocationPayload)
             }
@@ -56,6 +70,9 @@ object SignedSosEnvelopeCodec {
             data.writeInt(MAGIC)
             data.writeByte(VERSION.toInt())
             data.write(hexToBytes(envelope.senderNodeId))
+            data.writeLong(envelope.packetId.mostSignificantBits)
+            data.writeLong(envelope.packetId.leastSignificantBits)
+            data.writeShort(envelope.channelId)
             data.writeShort(envelope.encodedPublicKey.size)
             data.write(envelope.encodedPublicKey)
             data.writeShort(envelope.encodedLocationPayload.size)
@@ -80,7 +97,11 @@ object SignedSosEnvelopeCodec {
         val senderNodeId = nodeIdBytes.joinToString(separator = "") { byte ->
             "%02x".format(byte.toInt() and 0xff)
         }
+        val packetId = UUID(buffer.long, buffer.long)
+        val channelId = buffer.short.toInt() and 0xffff
+        require(channelId in 2..99) { "Invalid signed SOS channel ID" }
 
+        require(buffer.remaining() >= 2) { "Missing signed SOS public key length" }
         val publicKeyLength = buffer.short.toInt() and 0xffff
         require(publicKeyLength in 1..MAX_PUBLIC_KEY_BYTES && publicKeyLength <= buffer.remaining()) {
             "Invalid signed SOS public key length"
@@ -101,14 +122,26 @@ object SignedSosEnvelopeCodec {
         }
         val signature = ByteArray(signatureLength).also { buffer.get(it) }
 
-        return SignedSosEnvelope(senderNodeId, publicKey, payload, signature)
+        return SignedSosEnvelope(senderNodeId, packetId, channelId, publicKey, payload, signature)
     }
 
-    fun verifyAndDecode(encoded: ByteArray, expectedSenderNodeId: String): SosLocationPayload {
+    fun verifyAndDecode(
+        encoded: ByteArray,
+        expectedSenderNodeId: String,
+        expectedPacketId: UUID,
+        expectedChannelId: Int
+    ): SosLocationPayload {
         require(expectedSenderNodeId.matches(Regex("[a-f0-9]{16}")))
+        require(expectedChannelId in 2..99)
         val envelope = decode(encoded)
         require(envelope.senderNodeId == expectedSenderNodeId) {
             "SOS sender ID does not match packet sender"
+        }
+        require(envelope.packetId == expectedPacketId) {
+            "SOS signature is bound to a different packet ID"
+        }
+        require(envelope.channelId == expectedChannelId) {
+            "SOS signature is bound to a different channel"
         }
         require(NodeIdentityFingerprint.nodeIdForPublicKey(envelope.encodedPublicKey) ==
             envelope.senderNodeId
@@ -118,7 +151,14 @@ object SignedSosEnvelopeCodec {
             .generatePublic(X509EncodedKeySpec(envelope.encodedPublicKey))
         val verifier = Signature.getInstance("SHA256withECDSA")
         verifier.initVerify(publicKey)
-        verifier.update(signingBytes(envelope.senderNodeId, envelope.encodedLocationPayload))
+        verifier.update(
+            signingBytes(
+                envelope.senderNodeId,
+                envelope.packetId,
+                envelope.channelId,
+                envelope.encodedLocationPayload
+            )
+        )
         require(verifier.verify(envelope.signature)) { "SOS device signature is invalid" }
         return SosLocationPayloadCodec.decode(envelope.encodedLocationPayload)
     }
@@ -127,5 +167,5 @@ object SignedSosEnvelopeCodec {
         value.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     private const val MIN_ENVELOPE_BYTES =
-        4 + 1 + NODE_ID_BYTES + 2 + 1 + 2 + SosLocationPayloadCodec.ENCODED_BYTES + 2 + 1
+        4 + 1 + NODE_ID_BYTES + 16 + 2 + 2 + 1 + 2 + SosLocationPayloadCodec.ENCODED_BYTES + 2 + 1
 }
