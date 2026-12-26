@@ -150,16 +150,18 @@ class WifiDirectTransport(
     override suspend fun stop() {
         if (!started.getAndSet(false)) return
 
-        serverJob?.cancelAndJoin()
-        clientJob?.cancelAndJoin()
-        serverJob = null
-        clientJob = null
+        // Close blocking socket operations before joining their coroutines.
+        // Cancellation alone cannot interrupt a blocking Socket read.
         closeActiveSocket()
         serverPeerSockets.keys.toList().forEach { peer ->
             serverPeerSockets.remove(peer)
             runCatching { peer.close() }
         }
         closeServerSocket()
+        serverJob?.cancelAndJoin()
+        clientJob?.cancelAndJoin()
+        serverJob = null
+        clientJob = null
         unregisterReceiver()
         mutablePeers.value = emptyList()
 
@@ -479,12 +481,17 @@ class WifiDirectTransport(
     }
 
     private suspend fun closeSocketJobs() {
+        // Unblock accept/read calls before waiting for the corresponding jobs.
+        closeActiveSocket()
+        serverPeerSockets.keys.toList().forEach { peer ->
+            serverPeerSockets.remove(peer)
+            runCatching { peer.close() }
+        }
+        closeServerSocket()
         serverJob?.cancelAndJoin()
         clientJob?.cancelAndJoin()
         serverJob = null
         clientJob = null
-        closeActiveSocket()
-        closeServerSocket()
     }
 
     private fun hasConnectedPeerSocket(): Boolean {
