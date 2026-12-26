@@ -82,7 +82,8 @@ data class ChatUiState(
     val negotiatingPtt: Boolean = false,
     val droppedAudioFrames: Long = 0L,
     val incomingPacketErrors: Long = 0L,
-    val playingVoiceNoteSessionKey: String? = null
+    val playingVoiceNoteSessionKey: String? = null,
+    val voiceNotePlaybackPaused: Boolean = false
 )
 
 @HiltViewModel
@@ -252,15 +253,16 @@ class ChatViewModel @Inject constructor(
 
     fun toggleVoiceNotePlayback(note: VoiceNoteUi) {
         if (mutableState.value.playingVoiceNoteSessionKey == note.sessionKey) {
-            voiceNotePlaybackJob?.cancel()
-            voiceNotePlaybackJob = null
-            mutableState.value = mutableState.value.copy(playingVoiceNoteSessionKey = null)
+            val pause = !mutableState.value.voiceNotePlaybackPaused
+            audioPlayer.setVoiceNotePaused(pause)
+            mutableState.value = mutableState.value.copy(voiceNotePlaybackPaused = pause)
             return
         }
         voiceNotePlaybackJob?.cancel()
         voiceNotePlaybackJob = viewModelScope.launch {
             mutableState.value = mutableState.value.copy(
                 playingVoiceNoteSessionKey = note.sessionKey,
+                voiceNotePlaybackPaused = false,
                 error = null
             )
             try {
@@ -295,7 +297,7 @@ class ChatViewModel @Inject constructor(
                 )
             } finally {
                 if (mutableState.value.playingVoiceNoteSessionKey == note.sessionKey) {
-                    mutableState.value = mutableState.value.copy(playingVoiceNoteSessionKey = null)
+                    mutableState.value = mutableState.value.copy(playingVoiceNoteSessionKey = null, voiceNotePlaybackPaused = false)
                 }
             }
         }
