@@ -88,6 +88,21 @@ fun RadarScreen(
             radarViewModel.startGroupSharing(radio.channelId)
         }
     }
+    val batteryBeaconPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val granted = permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            ContextCompat.startForegroundService(
+                context,
+                MeshForegroundService.createStartIntent(context, includeBatteryLocation = true)
+            )
+            radarViewModel.setBatteryBeaconEnabled(true)
+        } else {
+            radarViewModel.setBatteryBeaconEnabled(false)
+        }
+    }
 
     DisposableEffect(radarViewModel) {
         radarViewModel.startSensors()
@@ -197,7 +212,29 @@ fun RadarScreen(
                         }
                         Switch(
                             checked = radar.batteryBeaconEnabled,
-                            onCheckedChange = radarViewModel::setBatteryBeaconEnabled
+                            onCheckedChange = { enabled ->
+                                if (!enabled) {
+                                    radarViewModel.setBatteryBeaconEnabled(false)
+                                    if (MeshForegroundService.isRunning) {
+                                        context.startService(MeshForegroundService.createStopBatteryLocationIntent(context))
+                                    }
+                                } else {
+                                    val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                    if (fine || coarse) {
+                                        ContextCompat.startForegroundService(
+                                            context,
+                                            MeshForegroundService.createStartIntent(context, includeBatteryLocation = true)
+                                        )
+                                        radarViewModel.setBatteryBeaconEnabled(true)
+                                    } else {
+                                        batteryBeaconPermissionLauncher.launch(arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        ))
+                                    }
+                                }
+                            }
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
