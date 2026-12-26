@@ -220,33 +220,22 @@ class WifiDirectTransport(
                 val groupOwnerTargets = serverPeerSockets.keys.toList()
                 val sendingToGroupPeers = groupOwnerTargets.isNotEmpty()
                 val targets = groupOwnerTargets.ifEmpty { listOfNotNull(activeSocket) }
-                var delivered = false
-                targets.forEach { socket ->
-                    if (!socket.isConnected || socket.isClosed ||
-                        (!sendingToGroupPeers && activeSocket !== socket)
-                    ) {
-                        if (serverPeerSockets.containsKey(socket)) {
-                            serverPeerSockets.remove(socket)
-                            runCatching { socket.close() }
-                        }
-                    } else {
-                        try {
-                            val output = DataOutputStream(
-                                BufferedOutputStream(socket.getOutputStream())
-                            )
-                            SocketFrameCodec.writeFrame(output, encodedPacket)
-                            delivered = true
-                        } catch (_: IOException) {
-                            serverPeerSockets.remove(socket)
-                            if (activeSocket === socket) activeSocket = null
-                            runCatching { socket.close() }
-                        }
+                val result = SocketFrameFanOut.send(
+                    peers = targets,
+                    payload = encodedPacket,
+                    isCurrent = { socket ->
+                        sendingToGroupPeers || activeSocket === socket
                     }
+                )
+                result.failedSockets.forEach { socket ->
+                    serverPeerSockets.remove(socket)
+                    if (activeSocket === socket) activeSocket = null
+                    runCatching { socket.close() }
                 }
-                if (!delivered && started.get()) {
+                if (!result.delivered && started.get()) {
                     mutableState.value = TransportStatus.DEGRADED
                 }
-                delivered
+                result.delivered
             }
         }
     }
