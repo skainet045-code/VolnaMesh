@@ -93,6 +93,10 @@ class ProfileViewModel @Inject constructor(
         mutableState.value = mutableState.value.copy(batteryOptimizationIgnored = ignored)
     }
 
+    fun reportError(message: String) {
+        mutableState.value = mutableState.value.copy(error = message)
+    }
+
     fun setAutoTranslateIncoming(enabled: Boolean) {
         viewModelScope.launch { settings.setAutoTranslateIncoming(enabled) }
     }
