@@ -51,6 +51,11 @@ fun ProfileScreen(
     onToggleAudioRoute: () -> Unit,
     onOpenAutostartSettings: () -> Unit,
     batteryOptimizationGuidance: String,
+    longRangeEnabled: Boolean,
+    codedPhySupported: Boolean,
+    actualPhy: String,
+    longRangeControlEnabled: Boolean,
+    onLongRangeChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -137,6 +142,30 @@ fun ProfileScreen(
         )
         OutlinedButton(onClick = onToggleAudioRoute, modifier = Modifier.fillMaxWidth()) {
             Text("ВЫХОД ЗВУКА • $audioRouteLabel")
+        }
+
+        Text("ДАЛЬНОБОЙ", style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Режим увеличенной дальности BLE", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    when {
+                        !longRangeControlEnabled -> "Радиорежим управляется профилем энергопотребления"
+                        longRangeEnabled && codedPhySupported -> "Coded PHY доступен • фактически: $actualPhy"
+                        longRangeEnabled -> "Высокая мощность • совместимый режим BLE"
+                        else -> "Стандартный режим BLE"
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = longRangeEnabled,
+                onCheckedChange = onLongRangeChange,
+                enabled = longRangeControlEnabled
+            )
         }
 
         Text("ЭНЕРГОПОТРЕБЛЕНИЕ", style = MaterialTheme.typography.titleMedium)
