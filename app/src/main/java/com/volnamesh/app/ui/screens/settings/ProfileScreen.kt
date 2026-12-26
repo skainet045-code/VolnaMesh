@@ -245,11 +245,11 @@ fun ProfileScreen(
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Переводить исходящие сообщения на английский")
-                Text("Оригинал не изменяется в истории; отправляется перевод.", style = MaterialTheme.typography.bodySmall)
+                Text("Переводить исходящие сообщения на язык собеседника")
+                Text("Для ответа используется язык последнего входящего сообщения в выбранном чате.", style = MaterialTheme.typography.bodySmall)
             }
             Switch(
-                checked = state.translateOutgoingToEnglish,
+                checked = state.translateOutgoingToPeerLanguage,
                 onCheckedChange = viewModel::setTranslateOutgoingToEnglish
             )
         }
