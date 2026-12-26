@@ -54,14 +54,17 @@ interface ChatMessageDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIncomingPacket(packet: IncomingPacketEntity): Long
 
-    @Query("SELECT * FROM incoming_packets ORDER BY receivedAtEpochMillis ASC, packetId ASC")
+    @Query("SELECT * FROM incoming_packets WHERE processed = 0 ORDER BY receivedAtEpochMillis ASC, packetId ASC")
     fun observeIncomingPackets(): Flow<List<IncomingPacketEntity>>
 
-    @Query("SELECT * FROM incoming_packets ORDER BY receivedAtEpochMillis ASC, packetId ASC LIMIT :limit")
+    @Query("SELECT * FROM incoming_packets WHERE processed = 0 ORDER BY receivedAtEpochMillis ASC, packetId ASC LIMIT :limit")
     suspend fun getPendingIncomingPackets(limit: Int): List<IncomingPacketEntity>
 
-    @Query("DELETE FROM incoming_packets WHERE packetId = :packetId")
-    suspend fun deleteIncomingPacket(packetId: String): Int
+    @Query("UPDATE incoming_packets SET processed = 1 WHERE packetId = :packetId AND processed = 0")
+    suspend fun markIncomingPacketProcessed(packetId: String): Int
+
+    @Query("DELETE FROM incoming_packets WHERE receivedAtEpochMillis < :olderThan")
+    suspend fun deleteOldIncomingPackets(olderThan: Long): Int
 
     @Query("DELETE FROM chat_messages WHERE timestampEpochMillis < :olderThan")
     suspend fun deleteOlderThan(olderThan: Long): Int
