@@ -7,6 +7,7 @@ import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.audio.PttAudioRecorder
+import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.chat.ChatMessageEntity
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
 import com.volnamesh.app.domain.audio.VoiceNoteArchiveRestorer
@@ -64,7 +65,8 @@ data class ChatUiState(
     val error: String? = null,
     val sending: Boolean = false,
     val recordingVoiceNote: Boolean = false,
-    val droppedAudioFrames: Long = 0L
+    val droppedAudioFrames: Long = 0L,
+    val playingVoiceNoteSessionKey: String? = null
 )
 
 @HiltViewModel
@@ -74,7 +76,8 @@ class ChatViewModel @Inject constructor(
     private val channelKeys: ChannelKeyProvider,
     private val encryption: MeshPacketEncryption,
     private val transport: HybridTransportManager,
-    private val recorder: PttAudioRecorder
+    private val recorder: PttAudioRecorder,
+    private val audioPlayer: PttAudioPlayer
 ) : ViewModel() {
     private val localNodeId = identity.getOrCreateNodeId()
     private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
@@ -185,6 +188,49 @@ class ChatViewModel @Inject constructor(
                     recordingVoiceNote = false,
                     error = error.message ?: "Не удалось завершить голосовое сообщение"
                 )
+            }
+        }
+    }
+
+    fun playVoiceNote(note: VoiceNoteUi) {
+        if (mutableState.value.playingVoiceNoteSessionKey != null) return
+        viewModelScope.launch {
+            mutableState.value = mutableState.value.copy(
+                playingVoiceNoteSessionKey = note.sessionKey,
+                error = null
+            )
+            try {
+                val rows = dao.getVoiceNotePackets(note.sessionKey)
+                require(rows.isNotEmpty()) { "Архив голосовой заметки не найден" }
+                val payloads = rows.mapNotNull { row ->
+                    runCatching {
+                        val packet = MeshPacketCodec.decode(row.encodedPacket)
+                        require(packet.channelId == mutableState.value.channelId)
+                        require(packet.senderId == note.senderId)
+                        val key = channelKeys.keyFor(packet.channelId) ?: return@runCatching null
+                        encryption.open(packet, key)
+                    }.getOrNull()
+                }
+                val snapshot = voiceNoteArchiveRestorer.restore(
+                    note.senderId,
+                    mutableState.value.channelId,
+                    payloads,
+                    System.currentTimeMillis()
+                ) ?: error("Голосовая заметка неполная или повреждена")
+                val played = withContext(Dispatchers.IO) { audioPlayer.playVoiceNote(snapshot) }
+                if (!played) {
+                    mutableState.value = mutableState.value.copy(
+                        error = "Воспроизведение остановлено: активна PTT-связь или аудиовыход недоступен"
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    error = exception.message ?: "Не удалось воспроизвести голосовую заметку"
+                )
+            } finally {
+                mutableState.value = mutableState.value.copy(playingVoiceNoteSessionKey = null)
             }
         }
     }
