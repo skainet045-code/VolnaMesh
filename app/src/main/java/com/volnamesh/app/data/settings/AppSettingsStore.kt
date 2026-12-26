@@ -22,7 +22,7 @@ class AppSettingsStore @Inject constructor(
         it[KEY_AUTO_TRANSLATE_INCOMING] ?: false
     }
 
-    val translateOutgoingToEnglish: Flow<Boolean> = context.volnaSettingsDataStore.data.map {
+    val translateOutgoingToPeerLanguage: Flow<Boolean> = context.volnaSettingsDataStore.data.map {
         it[KEY_TRANSLATE_OUTGOING_ENGLISH] ?: false
     }
 
@@ -96,7 +96,7 @@ class AppSettingsStore @Inject constructor(
 
     companion object {
         private val KEY_AUTO_TRANSLATE_INCOMING = booleanPreferencesKey("auto_translate_incoming")
-        private val KEY_TRANSLATE_OUTGOING_ENGLISH = booleanPreferencesKey("translate_outgoing_english")
+        private val KEY_TRANSLATE_OUTGOING_ENGLISH = booleanPreferencesKey("translate_outgoing_peer_language")
         private val KEY_BATTERY_BEACON_ENABLED = booleanPreferencesKey("battery_beacon_enabled")
         private val KEY_BATTERY_BEACON_SENT = booleanPreferencesKey("battery_beacon_sent")
         private val KEY_BATTERY_BEACON_PENDING_AT = longPreferencesKey("battery_beacon_pending_at")
