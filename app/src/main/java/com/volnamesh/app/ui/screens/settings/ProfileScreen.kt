@@ -28,6 +28,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -281,6 +282,9 @@ fun ProfileScreen(
                     enabled = model?.status != com.volnamesh.app.data.translation.LanguageModelStatus.DOWNLOADING &&
                         model?.status != com.volnamesh.app.data.translation.LanguageModelStatus.READY
                 ) { Text("Загрузить") }
+            }
+            if (model?.status == com.volnamesh.app.data.translation.LanguageModelStatus.DOWNLOADING) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
 
