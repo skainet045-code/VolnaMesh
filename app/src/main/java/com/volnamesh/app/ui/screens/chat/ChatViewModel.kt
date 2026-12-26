@@ -5,6 +5,8 @@ import android.content.Context
 import android.net.Uri
 import android.content.ContentValues
 import android.provider.MediaStore
+import android.os.Environment
+import java.io.File
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
@@ -531,6 +533,18 @@ class ChatViewModel @Inject constructor(
                         if (android.os.Build.VERSION.SDK_INT >= 29) {
                             put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/VolnaMesh")
                             put(MediaStore.Images.Media.IS_PENDING, 1)
+                        } else {
+                            check(ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE
+                            ) == PackageManager.PERMISSION_GRANTED) {
+                                "Разрешите запись в галерею для сохранения фото."
+                            }
+                            val directory = File(
+                                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),
+                                "VolnaMesh"
+                            ).apply { mkdirs() }
+                            put(MediaStore.Images.Media.DATA, File(directory, "VolnaMesh-${message.packetId}.webp").absolutePath)
                         }
                     }
                     val uri = context.contentResolver.insert(
