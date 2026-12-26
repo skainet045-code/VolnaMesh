@@ -344,9 +344,12 @@ class WifiDirectTransport(
 
     private fun startGroupOwnerServer() {
         if (serverJob?.isActive == true) return
+        val previousClientJob = clientJob
+        previousClientJob?.cancel()
         closeActiveSocket()
-        clientJob?.cancel()
         serverJob = scope.launch {
+            previousClientJob?.join()
+            closeServerSocket()
             withContext(dispatcher) {
                 val server = try {
                     ServerSocket().apply {
@@ -398,8 +401,11 @@ class WifiDirectTransport(
 
     private fun connectToGroupOwner(hostAddress: String) {
         if (clientJob?.isActive == true) return
-        serverJob?.cancel()
+        val previousServerJob = serverJob
+        previousServerJob?.cancel()
         clientJob = scope.launch {
+            previousServerJob?.join()
+            closeServerSocket()
             withContext(dispatcher) {
                 var retryDelayMs = CLIENT_RETRY_DELAY_MS
                 while (started.get() &&
