@@ -71,8 +71,7 @@ fun PermissionOnboardingScreen(
     state: OnboardingUiState,
     onRequestPermission: (PermissionFeature) -> Unit,
     onOpenBatterySettings: () -> Unit,
-    onOpenAppSettings: () -> Unit,
-    onStartBackgroundService: () -> Unit
+    onOpenAppSettings: () -> Unit
 ) {
     var showAutostartHelp by remember { mutableStateOf(false) }
 
@@ -241,30 +240,6 @@ fun PermissionOnboardingScreen(
                 }
             }
 
-            item {
-                Button(
-                    onClick = onStartBackgroundService,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 58.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Text(
-                        "Включить фоновую службу",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Text(
-                    "Это включит уведомление службы. Реальный поиск Mesh-узлов появится на этапе 3.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 24.dp)
-                )
-            }
         }
     }
 }
