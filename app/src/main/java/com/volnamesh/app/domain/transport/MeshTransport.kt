@@ -12,6 +12,11 @@ enum class TransportStatus {
     FAILED
 }
 
+/** Optional human-readable diagnostics for a transport's latest connection failure. */
+interface MeshTransportDiagnostics {
+    val diagnosticMessage: StateFlow<String?>
+}
+
 /** Raw encoded MeshPacket envelope received from or sent to one transport. */
 interface MeshTransport {
     val id: MeshTransportId
