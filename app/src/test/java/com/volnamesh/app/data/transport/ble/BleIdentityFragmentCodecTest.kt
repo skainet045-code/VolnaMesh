@@ -42,7 +42,7 @@ class BleIdentityFragmentCodecTest {
         frames.last()[frames.last().lastIndex] = (frames.last().last() + 1).toByte()
         val reassembler = BleIdentityFragmentReassembler()
         assertThrows(IllegalArgumentException::class.java) {
-            frames.forEach(reassembler::accept)
+            frames.forEach { reassembler.accept(it) }
         }
     }
 
