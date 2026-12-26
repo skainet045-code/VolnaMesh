@@ -110,5 +110,8 @@ The v1 legacy ID is the same 8-byte prefix, preserving the current derivation an
 - Added `MeshPacketV2` and `MeshPacketV2Codec` as an isolated experimental codec.
 - V2 carries a 128-bit sender ID and an explicit recipient-kind byte; unicast carries a 128-bit recipient ID, while broadcast carries no recipient ID bytes.
 - Added a fixed golden wire vector and tests for broadcast/unicast, malformed identity, invalid recipient kind, wrong version, truncation, trailing bytes, and strict v1/v2 separation.
+- Added a v1 golden wire-vector regression test to lock the legacy encoding byte-for-byte.
+- Added isolated `MeshPacketV2Encryption`: AES-GCM AAD binds the VMSH v2 marker/version, packet UUID, full sender/recipient IDs, recipient kind, channel, payload type, and timestamp. TTL is intentionally excluded so relays can decrement it. Tests cover round-trip, TTL forwarding, and tampering with authenticated fields.
 - The production `MeshPacket`, v1 codec, transport routing, encryption AAD, Room schema, and BLE advertisements remain unchanged. The application does not send or receive v2 packets yet.
-- Next gates before any runtime rollout: version-bound AES-GCM AAD, packet encryption integration, Room migration, SOS VMS2, BLE capability negotiation and authenticated identity exchange, then multi-device compatibility tests.
+- CI for the latest codec/encryption commits is still running; do not treat these tests as passed until the corresponding workflow runs complete.
+- Next gates before any runtime rollout: Room migration/replay-store tests, SOS VMS2, BLE capability negotiation and authenticated identity exchange, then multi-device compatibility tests.
