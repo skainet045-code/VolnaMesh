@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.data.transport.ble.BleDiscoveredPeer
+import com.volnamesh.app.service.MeshForegroundService
 import com.volnamesh.app.ui.components.CompassDial
 import com.volnamesh.app.ui.components.RadarSignalDot
 import com.volnamesh.app.ui.components.RadarSweepCanvas
@@ -69,6 +70,10 @@ fun RadarScreen(
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
+        ContextCompat.startForegroundService(
+            context,
+            MeshForegroundService.createStartIntent(context, includeLocation = true)
+        )
         radarViewModel.startGroupSharing(radio.channelId)
     }
 
@@ -121,12 +126,23 @@ fun RadarScreen(
                                 if (enabled) {
                                     val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                     val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
-                                    if (fine || coarse) radarViewModel.startGroupSharing(radio.channelId)
+                                    if (fine || coarse) {
+                                        ContextCompat.startForegroundService(
+                                            context,
+                                            MeshForegroundService.createStartIntent(context, includeLocation = true)
+                                        )
+                                        radarViewModel.startGroupSharing(radio.channelId)
+                                    }
                                     else locationPermissionLauncher.launch(arrayOf(
                                         Manifest.permission.ACCESS_FINE_LOCATION,
                                         Manifest.permission.ACCESS_COARSE_LOCATION
                                     ))
-                                } else radarViewModel.stopGroupSharing()
+                                } else {
+                                    radarViewModel.stopGroupSharing()
+                                    if (MeshForegroundService.isRunning) {
+                                        context.startService(MeshForegroundService.createStopLocationIntent(context))
+                                    }
+                                }
                             }
                         )
                     }
