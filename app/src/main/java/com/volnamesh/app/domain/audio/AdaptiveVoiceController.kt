@@ -54,6 +54,23 @@ class AdaptiveVoiceController(
         return profile
     }
 
+    /**
+     * Receiver feedback is authoritative for the remote link. These values are
+     * derived from sequence gaps and arrival jitter, not an RTT estimate.
+     */
+    @Synchronized
+    fun observeRemoteQuality(lossPercent: Int, jitterMillis: Int): Profile {
+        require(lossPercent in 0..100)
+        require(jitterMillis >= 0)
+        profile = when {
+            lossPercent >= 8 || jitterMillis >= 80 -> Profile.RESILIENT
+            lossPercent >= 3 || jitterMillis >= 35 -> Profile.BALANCED
+            else -> profile
+        }
+        stableWindows = 0
+        return profile
+    }
+
     @Synchronized
     fun currentProfile(): Profile = profile
 
