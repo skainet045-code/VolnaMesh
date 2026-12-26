@@ -669,13 +669,13 @@ class BleMeshTransport(
             val peer = GattPeer(gatt, attemptId)
             val registeredPeer = connectedGattPeers.putIfAbsent(device.address, peer) ?: peer
             if (registeredPeer.gatt !== gatt) {
-                connectionAttempts.remove(device.address, attemptId)
+                connectionAttempts.finish(device.address, attemptId)
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
                 connectingAddresses.remove(device.address)
                 return
             }
-            if (!running || connectionAttempts[device.address] != attemptId) {
+            if (!running || !connectionAttempts.isCurrent(device.address, attemptId)) {
                 if (connectedGattPeers.remove(device.address, registeredPeer)) {
                     connectingAddresses.remove(device.address)
                 }
@@ -686,11 +686,11 @@ class BleMeshTransport(
             }
             updatePeerCount()
         } catch (_: SecurityException) {
-            if (connectionAttempts.remove(device.address, attemptId)) {
+            if (connectionAttempts.finish(device.address, attemptId)) {
                 connectingAddresses.remove(device.address)
             }
         } catch (_: IllegalArgumentException) {
-            if (connectionAttempts.remove(device.address, attemptId)) {
+            if (connectionAttempts.finish(device.address, attemptId)) {
                 connectingAddresses.remove(device.address)
             }
         }
@@ -743,7 +743,7 @@ class BleMeshTransport(
                     connectedGattPeers.remove(address, peer)
                     peer.pendingWrite?.complete(false)
                 }
-                connectionAttempts.remove(address, attemptId)
+                connectionAttempts.finish(address, attemptId)
                 connectingAddresses.remove(address)
                 runCatching { gatt.close() }
                 updatePeerCount()
@@ -751,7 +751,7 @@ class BleMeshTransport(
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-            if (connectionAttempts[address] != attemptId) return
+            if (!connectionAttempts.isCurrent(address, attemptId)) return
             val peer = connectedGattPeers[address] ?: return
             if (peer.gatt !== gatt || peer.attemptId != attemptId) return
             val characteristic = if (status == BluetoothGatt.GATT_SUCCESS) {
@@ -762,7 +762,7 @@ class BleMeshTransport(
             }
             if (characteristic == null) {
                 connectedGattPeers.remove(address, peer)
-                connectionAttempts.remove(address, attemptId)
+                connectionAttempts.finish(address, attemptId)
                 connectingAddresses.remove(address)
                 peer.pendingWrite?.complete(false)
                 runCatching { gatt.disconnect() }
@@ -775,7 +775,7 @@ class BleMeshTransport(
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-            if (connectionAttempts[address] != attemptId) return
+            if (!connectionAttempts.isCurrent(address, attemptId)) return
             val peer = connectedGattPeers[address] ?: return
             if (peer.gatt === gatt && peer.attemptId == attemptId &&
                 status == BluetoothGatt.GATT_SUCCESS
@@ -791,7 +791,7 @@ class BleMeshTransport(
             status: Int
         ) {
             if (status != BluetoothGatt.GATT_SUCCESS ||
-                connectionAttempts[address] != attemptId
+                !connectionAttempts.isCurrent(address, attemptId)
             ) return
             val peer = connectedGattPeers[address] ?: return
             if (peer.gatt !== gatt || peer.attemptId != attemptId) return
@@ -803,7 +803,7 @@ class BleMeshTransport(
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
-            if (connectionAttempts[address] != attemptId) return
+            if (!connectionAttempts.isCurrent(address, attemptId)) return
             connectedGattPeers[address]
                 ?.takeIf { it.gatt === gatt && it.attemptId == attemptId }
                 ?.pendingWrite
