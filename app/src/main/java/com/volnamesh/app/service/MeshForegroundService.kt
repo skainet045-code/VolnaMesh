@@ -803,7 +803,7 @@ class MeshForegroundService : Service() {
         private const val MAX_HARDWARE_PTT_DURATION_MILLIS = 120_000L
         private const val AUDIO_WAKE_LOCK_TIMEOUT_MILLIS = 5 * 60 * 1_000L
         private const val AUDIO_WAKE_LOCK_RENEW_INTERVAL_MILLIS = 2 * 60 * 1_000L
-        private const val MAX_BATTERY_BEACON_LOCATION_AGE_MILLIS = 15 * 60 * 1_000L
+        private const val MAX_BATTERY_BEACON_LOCATION_AGE_MILLIS = 5 * 60 * 1_000L
         private const val SOS_ALERT_MAX_AGE_MILLIS = 5 * 60 * 1_000L
         private const val SOS_ALERT_FUTURE_TOLERANCE_MILLIS = 30_000L
 
