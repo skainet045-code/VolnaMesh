@@ -10,12 +10,15 @@ import java.nio.ByteBuffer
  */
 class VoiceNoteReceiver(
     private val assembler: VoiceNoteAssembler = VoiceNoteAssembler(),
-    private val maxRememberedCompletions: Int = DEFAULT_MAX_REMEMBERED_COMPLETIONS
+    private val maxRememberedCompletions: Int = DEFAULT_MAX_REMEMBERED_COMPLETIONS,
+    private val maxRememberedAborts: Int = DEFAULT_MAX_REMEMBERED_ABORTS
 ) {
     private val completed = LinkedHashMap<VoiceNoteSessionKey, Unit>(16, 0.75f, true)
+    private val aborted = LinkedHashMap<VoiceNoteSessionKey, Unit>(16, 0.75f, true)
 
     init {
         require(maxRememberedCompletions in 1..MAX_MAX_REMEMBERED_COMPLETIONS)
+        require(maxRememberedAborts in 1..MAX_MAX_REMEMBERED_ABORTS)
     }
 
     @Synchronized
@@ -31,11 +34,12 @@ class VoiceNoteReceiver(
                 SIGNAL_MAGIC -> {
                     val signal = VoiceNoteSignalCodec.decode(plaintext)
                     val key = VoiceNoteSessionKey(senderId, channelId, signal.sessionId)
-                    if (signal !is VoiceNoteSignal.Aborted && completed.containsKey(key)) return null
+                    // Terminal sessions stay terminal: delayed packets must not reopen an
+                    // aborted or already completed recording after transport reconnection.
+                    if (completed.containsKey(key) || aborted.containsKey(key)) return null
                     if (signal is VoiceNoteSignal.Aborted) {
-                        // Abort may clear an incomplete assembly, but must never erase
-                        // the replay guard for a session that was already completed.
                         assembler.acceptSignal(senderId, channelId, signal, nowMillis)
+                        rememberAborted(key)
                         null
                     } else {
                         completeOnce(
@@ -46,7 +50,7 @@ class VoiceNoteReceiver(
                 FRAME_MAGIC -> {
                     val frame = VoiceFrameCodec.decode(plaintext)
                     val key = VoiceNoteSessionKey(senderId, channelId, frame.sessionId)
-                    if (completed.containsKey(key)) null else completeOnce(
+                    if (completed.containsKey(key) || aborted.containsKey(key)) null else completeOnce(
                         assembler.acceptFrame(senderId, channelId, frame, nowMillis)
                     )
                 }
@@ -78,6 +82,16 @@ class VoiceNoteReceiver(
         return snapshot
     }
 
+    private fun rememberAborted(key: VoiceNoteSessionKey) {
+        aborted[key] = Unit
+        while (aborted.size > maxRememberedAborts) {
+            val oldest = aborted.entries.iterator()
+            if (!oldest.hasNext()) break
+            oldest.next()
+            oldest.remove()
+        }
+    }
+
     private fun readMagic(bytes: ByteArray): Int = ByteBuffer.wrap(bytes, 0, MAGIC_BYTES).int
 
     companion object {
@@ -86,5 +100,7 @@ class VoiceNoteReceiver(
         private const val FRAME_MAGIC = 0x564d5632 // VMV2
         const val DEFAULT_MAX_REMEMBERED_COMPLETIONS = 128
         const val MAX_MAX_REMEMBERED_COMPLETIONS = 1_024
+        const val DEFAULT_MAX_REMEMBERED_ABORTS = 128
+        const val MAX_MAX_REMEMBERED_ABORTS = 1_024
     }
 }
