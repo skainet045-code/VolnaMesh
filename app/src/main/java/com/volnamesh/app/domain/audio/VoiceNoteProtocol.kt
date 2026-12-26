@@ -159,6 +159,7 @@ class VoiceNoteAssembler(
                 )
                 pending.finished = signal
             }
+            is VoiceNoteSignal.Aborted -> return null
         }
         pending.lastUpdatedAt = nowMillis
         return snapshot(VoiceNoteSessionKey(senderId, channelId, signal.sessionId), pending)
