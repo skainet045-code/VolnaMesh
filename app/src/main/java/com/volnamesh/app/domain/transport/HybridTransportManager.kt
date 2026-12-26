@@ -295,7 +295,7 @@ class HybridTransportManager(
     }
 
     /** Routes a locally originated packet through every currently connected transport. */
-    suspend fun send(packet: MeshPacket): Boolean {
+    suspend fun send(packet: MeshPacket, retryPreviouslyAcceptedPacket: Boolean = false): Boolean {
         if (!started) return false
         // Survival permits only locally originated SOS; incoming packets are still received
         // and relayed by routeIncoming so the rest of the mesh remains useful.
@@ -307,7 +307,8 @@ class HybridTransportManager(
                 packet = packet,
                 ingress = null,
                 availableTransports = availableTransportIds(),
-                bridgeEnabled = mutableEffectiveBridge.value
+                bridgeEnabled = mutableEffectiveBridge.value,
+                retryPreviouslyAcceptedLocalPacket = retryPreviouslyAcceptedPacket
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
