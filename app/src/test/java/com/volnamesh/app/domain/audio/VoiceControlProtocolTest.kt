@@ -73,11 +73,11 @@ class VoiceControlProtocolTest {
             expiresAtEpochMillis = 10_000L
         )
         val opus = VoiceCodecCapabilities(true, true)
-        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(2_000L))
+        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(7, 2_000L))
         assertTrue(ledger.acknowledge("peer-a", 7, 123456L, 10_000L, opus, 2_000L))
-        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(2_000L))
+        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(7, 2_000L))
         assertTrue(ledger.acknowledge("peer-b", 7, 123456L, 10_000L, opus, 2_000L))
-        assertEquals(VoiceCodecId.OPUS, ledger.selectedCodec(2_000L))
+        assertEquals(VoiceCodecId.OPUS, ledger.selectedCodec(7, 2_000L))
     }
 
     @Test
@@ -88,7 +88,7 @@ class VoiceControlProtocolTest {
         assertFalse(ledger.acknowledge("unknown", 7, 123456L, 10_000L, opus, 2_000L))
         assertFalse(ledger.acknowledge("peer-a", 8, 123456L, 10_000L, opus, 2_000L))
         assertTrue(ledger.acknowledge("peer-a", 7, 123456L, 10_000L, opus, 2_000L))
-        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(10_001L))
+        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(7, 10_001L))
 
         ledger.begin(7, 123457L, setOf("peer-a"), true, 20_000L)
         assertTrue(
@@ -97,7 +97,7 @@ class VoiceControlProtocolTest {
                 VoiceCodecCapabilities(true, false), 11_000L
             )
         )
-        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(11_000L))
+        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(7, 11_000L))
     }
 
     @Test
@@ -105,9 +105,9 @@ class VoiceControlProtocolTest {
         val ledger = VoiceNegotiationLedger()
         ledger.begin(7, 1L, setOf("peer-a"), false, 10_000L)
         assertTrue(ledger.acknowledge("peer-a", 7, 1L, 10_000L, VoiceCodecCapabilities(true, true), 1_000L))
-        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(1_000L))
+        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(7, 1_000L))
 
         ledger.begin(7, 2L, emptySet(), true, 10_000L)
-        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(1_000L))
+        assertEquals(VoiceCodecId.IMA_ADPCM, ledger.selectedCodec(7, 1_000L))
     }
 }
