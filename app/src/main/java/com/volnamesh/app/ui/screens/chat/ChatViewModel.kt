@@ -49,7 +49,8 @@ data class ChatUiState(
     val localNodeId: String = "",
     val error: String? = null,
     val sending: Boolean = false,
-    val recordingVoiceNote: Boolean = false
+    val recordingVoiceNote: Boolean = false,
+    val droppedAudioFrames: Long = 0L
 )
 
 @HiltViewModel
@@ -84,6 +85,11 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             recorder.captureError.collect { message ->
                 if (message != null) mutableState.value = mutableState.value.copy(error = message)
+            }
+        }
+        viewModelScope.launch {
+            recorder.droppedFrameCount.collect { count ->
+                mutableState.value = mutableState.value.copy(droppedAudioFrames = count)
             }
         }
         observeSelectedMessages()
