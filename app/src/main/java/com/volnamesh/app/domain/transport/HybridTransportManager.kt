@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -230,6 +232,15 @@ class HybridTransportManager(
             mutableNetworkMode.value = NetworkMode.OFFLINE_MESH
             throw exception
         }
+    }
+
+    /** Waits for the foreground service's transport startup before audio/text sends. */
+    suspend fun awaitStarted(timeoutMillis: Long = 8_000L): Boolean {
+        if (started) return true
+        return withTimeoutOrNull(timeoutMillis) {
+            while (!started) delay(25L)
+            true
+        } ?: false
     }
 
     fun setBridgeEnabled(enabled: Boolean) {
