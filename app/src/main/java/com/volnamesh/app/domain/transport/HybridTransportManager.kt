@@ -35,6 +35,8 @@ import kotlinx.coroutines.sync.withLock
  * Network validation and battery events are supplied by platform monitors;
  * transport orchestration and packet routing remain independently testable.
  */
+data class MeshPacketDelivery(val packet: MeshPacket, val ingress: MeshTransportId)
+
 private data class ScanPolicySnapshot(
     val screenInteractive: Boolean,
     val battery: BatteryStatus,
@@ -82,6 +84,11 @@ class HybridTransportManager(
     val networkMode: StateFlow<NetworkMode> = mutableNetworkMode
     val effectivePowerProfile: StateFlow<EffectivePowerProfile> = mutableEffectivePowerProfile
     val incomingPackets: SharedFlow<MeshPacket> = mutableIncoming.asSharedFlow()
+    private val mutableIncomingDeliveries = MutableSharedFlow<MeshPacketDelivery>(
+        replay = 0,
+        extraBufferCapacity = INCOMING_PACKET_CAPACITY
+    )
+    val incomingDeliveries: SharedFlow<MeshPacketDelivery> = mutableIncomingDeliveries.asSharedFlow()
 
     private val jobs = mutableListOf<Job>()
     @Volatile
@@ -325,6 +332,7 @@ class HybridTransportManager(
         } ?: return
 
         mutableIncoming.emit(decision.packetForLocalDelivery)
+        mutableIncomingDeliveries.emit(MeshPacketDelivery(decision.packetForLocalDelivery, ingress))
 
         val relayPacket = decision.forwardedPacket ?: return
         if (decision.targetTransports.isEmpty()) return
