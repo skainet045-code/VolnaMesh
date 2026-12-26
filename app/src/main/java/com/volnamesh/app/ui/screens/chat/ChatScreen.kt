@@ -102,6 +102,19 @@ fun ChatScreen(
                     )
                 }
             }
+            items(state.voiceNotes, key = { "voice-note:" + it.sessionKey }) { note ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(0.88f)
+                        .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(14.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("ГОЛОСОВОЕ СООБЩЕНИЕ • ${note.senderId}", style = MaterialTheme.typography.labelSmall)
+                    Text("Длительность: ${note.durationMillis / 1_000} сек. • Кадров: ${note.frameCount}",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Text("Запись восстановлена из зашифрованного архива", style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (state.droppedAudioFrames > 0) {
