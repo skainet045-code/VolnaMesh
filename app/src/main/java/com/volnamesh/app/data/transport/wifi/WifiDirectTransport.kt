@@ -346,13 +346,24 @@ class WifiDirectTransport(
     }
 
     private fun startGroupOwnerServer() {
-        if (serverJob?.isActive == true) return
+        val existingServer = serverSocket
+        if (serverJob?.isActive == true &&
+            existingServer?.isBound == true &&
+            !existingServer.isClosed
+        ) return
+
+        // A cancelled server job can remain active briefly while its coroutine unwinds.
+        // Do not mistake that transition window for a healthy listener: cancel it and
+        // make the replacement wait for the old job to finish before binding the port.
+        val previousServerJob = serverJob
+        previousServerJob?.cancel()
         val previousClientJob = clientJob
         previousClientJob?.cancel()
         closeActiveSocket()
         WifiDirectSocketState.closeServerPeerSockets(serverPeerSockets)
         closeServerSocket()
         serverJob = scope.launch {
+            previousServerJob?.join()
             previousClientJob?.join()
             closeServerSocket()
             withContext(dispatcher) {
