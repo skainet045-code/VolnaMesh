@@ -22,6 +22,7 @@ import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +98,7 @@ class WifiDirectTransport(
 
     // A group owner may accept multiple Wi-Fi Direct clients concurrently.
     private val serverPeerSockets = ConcurrentHashMap<Socket, Unit>()
+    private val serverPeerReaderJobs = ConcurrentHashMap<Socket, Job>()
 
     @Volatile
     private var serverSocket: ServerSocket? = null
@@ -106,6 +108,9 @@ class WifiDirectTransport(
 
     private var serverJob: Job? = null
     private var clientJob: Job? = null
+
+    @Volatile
+    private var clientHostAddress: String? = null
     private var receiver: BroadcastReceiver? = null
 
     override suspend fun start() {
@@ -159,6 +164,7 @@ class WifiDirectTransport(
         clientJob?.cancelAndJoin()
         serverJob = null
         clientJob = null
+        clientHostAddress = null
         unregisterReceiver()
         mutablePeers.value = emptyList()
 
@@ -365,6 +371,7 @@ class WifiDirectTransport(
         serverJob = scope.launch {
             previousServerJob?.join()
             previousClientJob?.join()
+            closeServerPeerReaders()
             closeServerSocket()
             withContext(dispatcher) {
                 val server = try {
@@ -392,8 +399,16 @@ class WifiDirectTransport(
                             } else {
                                 serverPeerSockets[socket] = Unit
                                 mutableState.value = TransportStatus.CONNECTED
-                                // Keep accepting while each peer has its own independent reader.
-                                scope.launch { readSocketLoop(socket) }
+                                // Register the reader before it starts so role transitions can join it.
+                                val readerJob = scope.launch(start = CoroutineStart.LAZY) {
+                                    try {
+                                        readSocketLoop(socket)
+                                    } finally {
+                                        serverPeerReaderJobs.remove(socket)
+                                    }
+                                }
+                                serverPeerReaderJobs[socket] = readerJob
+                                readerJob.start()
                             }
                         } catch (_: SocketTimeoutException) {
                             // Poll cancellation and service lifecycle.
@@ -416,14 +431,24 @@ class WifiDirectTransport(
     }
 
     private fun connectToGroupOwner(hostAddress: String) {
-        if (clientJob?.isActive == true) return
+        val existingClient = clientJob
+        if (existingClient?.isActive == true && clientHostAddress == hostAddress) return
+
+        // A changed group-owner address means this is a different Wi-Fi Direct group.
+        // Tear down the old client socket/job rather than keeping a stale connection.
+        val previousClientJob = existingClient
+        previousClientJob?.cancel()
+        closeActiveSocket()
         val previousServerJob = serverJob
         previousServerJob?.cancel()
         // Stop accepting and close old group-owner peer readers before client role starts.
         closeServerSocket()
         WifiDirectSocketState.closeServerPeerSockets(serverPeerSockets)
+        clientHostAddress = hostAddress
         clientJob = scope.launch {
+            previousClientJob?.join()
             previousServerJob?.join()
+            closeServerPeerReaders()
             withContext(dispatcher) {
                 var retryDelayMs = CLIENT_RETRY_DELAY_MS
                 while (started.get() &&
@@ -489,6 +514,7 @@ class WifiDirectTransport(
         } finally {
             runCatching { socket.close() }
             serverPeerSockets.remove(socket)
+            serverPeerReaderJobs.remove(socket)
             if (activeSocket === socket) activeSocket = null
             if (started.get() && serverPeerSockets.isEmpty() && activeSocket == null) {
                 mutableState.value = TransportStatus.DEGRADED
@@ -501,10 +527,17 @@ class WifiDirectTransport(
         closeActiveSocket()
         WifiDirectSocketState.closeServerPeerSockets(serverPeerSockets)
         closeServerSocket()
+        closeServerPeerReaders()
         serverJob?.cancelAndJoin()
         clientJob?.cancelAndJoin()
         serverJob = null
         clientJob = null
+    }
+
+    private suspend fun closeServerPeerReaders() {
+        val readers = serverPeerReaderJobs.values.toList()
+        readers.forEach { it.cancelAndJoin() }
+        serverPeerReaderJobs.clear()
     }
 
     private fun hasConnectedPeerSocket(): Boolean {
