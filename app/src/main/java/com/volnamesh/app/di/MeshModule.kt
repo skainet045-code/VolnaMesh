@@ -123,7 +123,7 @@ object MeshModule {
         nodeIdentityStore: NodeIdentityStore
     ): InternetMqttTransport = InternetMqttTransport(
         identityStore = identityStore,
-        localNodeId = nodeIdentityStore.getOrCreateNodeId()
+        initialNodeId = nodeIdentityStore.getOrCreateNodeId()
     )
 
     @Provides
