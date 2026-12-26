@@ -13,20 +13,21 @@ data class MeshRoutingDecision(
 )
 
 /**
- * Stateless routing policy with a bounded, thread-safe packet-id deduplicator.
- * Transport IO is deliberately performed by the caller, never from this class.
+ * Routing policy backed by an atomic replay store. Production supplies a Room-backed
+ * store; the in-memory implementation is reserved for isolated tests/fallback use.
  */
 class MeshRouter(
-    private val deduplicator: PacketDeduplicator = PacketDeduplicator()
+    private val replayStore: PacketReplayStore = PacketDeduplicator()
 ) {
-    @Synchronized
-    fun accept(
+    suspend fun accept(
         packet: MeshPacket,
         ingress: MeshTransportId?,
         availableTransports: Set<MeshTransportId>,
         bridgeEnabled: Boolean
     ): MeshRoutingDecision? {
-        if (!deduplicator.markIfNew(packet)) return null
+        // Persist the observation before local delivery or forwarding. A storage error
+        // propagates to the coordinator, which fails closed rather than bypassing replay checks.
+        if (!replayStore.markIfNew(packet)) return null
 
         val forwarded = packet.forwarded()
         val targets = if (forwarded == null) {
@@ -44,7 +45,4 @@ class MeshRouter(
             targetTransports = targets
         )
     }
-
-    @Synchronized
-    fun clearSeenPackets() = deduplicator.clear()
 }
