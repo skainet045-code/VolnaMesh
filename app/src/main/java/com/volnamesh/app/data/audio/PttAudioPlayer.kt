@@ -309,7 +309,7 @@ class PttAudioPlayer(
                                             qualityTelemetryFor(streamKey)?.onPlc()
                                             val concealed = PlayableFrame(
                                                 senderId = streamKey.senderId,
-                                                channelId = frame.channelId,
+                                                channelId = streamKey.channelId,
                                                 sessionId = streamKey.sessionId,
                                                 sequenceNumber = firstMissing + index,
                                                 sampleRateHz = OpusVoiceCodec.SAMPLE_RATE_HZ,
