@@ -33,7 +33,8 @@ class VoiceNoteReceiver(
                     val key = VoiceNoteSessionKey(senderId, channelId, signal.sessionId)
                     if (signal !is VoiceNoteSignal.Aborted && completed.containsKey(key)) return null
                     if (signal is VoiceNoteSignal.Aborted) {
-                        completed.remove(key)
+                        // Abort may clear an incomplete assembly, but must never erase
+                        // the replay guard for a session that was already completed.
                         assembler.acceptSignal(senderId, channelId, signal, nowMillis)
                         null
                     } else {
