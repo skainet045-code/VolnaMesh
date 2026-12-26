@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.provider.Settings
+import android.os.Build
 import android.location.Location
 import java.io.File
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -147,6 +148,7 @@ fun RadarScreen(
                 wifiConnected = radar.wifiTransportStatus == com.volnamesh.app.domain.transport.TransportStatus.CONNECTED,
                 wifiPeerCount = radar.wifiConnectedCount,
                 onEnableBluetooth = { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) },
+                onEnableWifi = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
                 onDiscoverWifi = {
                     ContextCompat.startForegroundService(context, MeshForegroundService.createStartIntent(context))
                     radarViewModel.discoverWifiPeers()
@@ -479,7 +481,7 @@ private fun ScaleMark(label: String, tint: androidx.compose.ui.graphics.Color) {
 private fun RadioStatusCard(
     bluetoothEnabled: Boolean, bleActive: Boolean, longRange: Boolean,
     wifiEnabled: Boolean, wifiGroupFormed: Boolean, wifiConnected: Boolean, wifiPeerCount: Int,
-    onEnableBluetooth: () -> Unit, onDiscoverWifi: () -> Unit
+    onEnableBluetooth: () -> Unit, onEnableWifi: () -> Unit, onDiscoverWifi: () -> Unit
 ) {
     TacticalPanel {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -497,6 +499,7 @@ private fun RadioStatusCard(
                 Text("Wi-Fi Direct • Голос и Фото P2P", style = MaterialTheme.typography.titleSmall)
                 Text(when { !wifiEnabled -> "Выключен Wi-Fi"; wifiConnected -> "Подключено: ${wifiPeerCount.coerceAtLeast(1)} устр."; wifiGroupFormed -> "Группа создана"; else -> "Поиск пиров..." }, color = if (wifiConnected || wifiGroupFormed) VolnaColors.RadarEmerald else VolnaColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
             }
+            if (!wifiEnabled) OutlinedButton(onClick = onEnableWifi, modifier = Modifier.fillMaxWidth()) { Text("Включить Wi-Fi") }
             OutlinedButton(onClick = onDiscoverWifi, modifier = Modifier.fillMaxWidth()) { Text("Найти по Wi-Fi Direct") }
         }
     }
