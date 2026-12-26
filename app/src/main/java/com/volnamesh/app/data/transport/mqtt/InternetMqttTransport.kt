@@ -1,6 +1,7 @@
 package com.volnamesh.app.data.transport.mqtt
 
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
+import com.volnamesh.app.core.settings.MqttIdentityFactory
 import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
@@ -27,7 +28,6 @@ import org.eclipse.paho.client.mqttv3.MqttCallback
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.MqttMessage
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
-import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -38,7 +38,7 @@ import java.util.concurrent.ConcurrentHashMap
  * test infrastructure and do not provide private topics, ACLs or delivery SLA.
  */
 class InternetMqttTransport(
-    private val clientId: String = newAnonymousMqttClientId(),
+    private val clientId: String = MqttIdentityFactory.newClientId(),
     private val brokerPool: PublicBrokerPool = PublicBrokerPool(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : MeshTransport {
@@ -242,5 +242,3 @@ class InternetMqttTransport(
 
 
 /** 23-character anonymous MQTT identifier; no phone number or account data. */
-private fun newAnonymousMqttClientId(): String =
-    "volna_" + UUID.randomUUID().toString().replace("-", "").take(17)
