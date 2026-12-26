@@ -15,6 +15,10 @@ import androidx.core.content.ContextCompat
 import com.volnamesh.app.core.crypto.ChannelKeyProvider
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.domain.audio.VoiceCodec
+import com.volnamesh.app.domain.audio.OpusVoiceCodec
+import com.volnamesh.app.domain.audio.VoiceCodecId
+import com.volnamesh.app.domain.audio.VoiceFrameV3
+import com.volnamesh.app.domain.audio.VoiceFrameV3Codec
 import com.volnamesh.app.domain.audio.VoiceFrame
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
 import com.volnamesh.app.domain.audio.VoiceNoteAssembler
@@ -58,7 +62,9 @@ class PttAudioRecorder(
     private val transportManager: HybridTransportManager,
     private val rogerBeep: RogerBeep = RogerBeep(context),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val sampleRateHz: Int = SAMPLE_RATE_HZ
+    private val sampleRateHz: Int = SAMPLE_RATE_HZ,
+    /** Must return true only after a confirmed all-receiver Opus negotiation for this channel. */
+    private val isHdVoiceNegotiated: suspend (Int) -> Boolean = { false }
 ) {
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
@@ -124,23 +130,28 @@ class PttAudioRecorder(
                 ) == PackageManager.PERMISSION_GRANTED
             ) { "Microphone permission is required for Push-to-Talk" }
 
-            val frameSamples = if (mode == CaptureMode.PUSH_TO_TALK) {
-                PTT_FRAME_SAMPLES * sampleRateHz / SAMPLE_RATE_HZ
-            } else {
-                VOICE_NOTE_FRAME_SAMPLES * sampleRateHz / SAMPLE_RATE_HZ
+            // HD is opt-in and fail-safe: without a confirmed channel-wide negotiation,
+            // keep the existing 8/16 kHz ADPCM path for every legacy receiver.
+            val useHdOpus = mode == CaptureMode.PUSH_TO_TALK && isHdVoiceNegotiated(channelId)
+            val captureRateHz = if (useHdOpus) OpusVoiceCodec.SAMPLE_RATE_HZ else sampleRateHz
+            val frameSamples = when {
+                useHdOpus -> OpusVoiceCodec.SAMPLES_PER_FRAME
+                mode == CaptureMode.PUSH_TO_TALK ->
+                    PTT_FRAME_SAMPLES * sampleRateHz / SAMPLE_RATE_HZ
+                else -> VOICE_NOTE_FRAME_SAMPLES * sampleRateHz / SAMPLE_RATE_HZ
             }
             val minimumBuffer = AudioRecord.getMinBufferSize(
-                sampleRateHz,
+                captureRateHz,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT
             )
-            check(minimumBuffer > 0) { "AudioRecord does not support $sampleRateHz Hz mono PCM16" }
+            check(minimumBuffer > 0) { "AudioRecord does not support $captureRateHz Hz mono PCM16" }
 
             val recorder = AudioRecord.Builder()
                 .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
                 .setAudioFormat(
                     AudioFormat.Builder()
-                        .setSampleRate(sampleRateHz)
+                        .setSampleRate(captureRateHz)
                         .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .build()
@@ -204,6 +215,7 @@ class PttAudioRecorder(
             frameChannel = queue
 
             sendJob = scope.launch(dispatcher) {
+                val opusEncoder = if (useHdOpus) OpusVoiceCodec.createEncoder() else null
                 var startDelivered = false
                 var sentFrames = 0
                 try {
@@ -216,22 +228,36 @@ class PttAudioRecorder(
                     }
 
                     for (samples in queue) {
-                        val encodedAudio = VoiceCodec.encode(samples)
                         val frameSequence = if (mode == CaptureMode.VOICE_NOTE) sentFrames.toLong() else sequenceNumber
-                        val voiceFrame = VoiceFrame(
-                            sessionId = sessionId,
-                            sequenceNumber = frameSequence,
-                            sampleRateHz = sampleRateHz,
-                            sampleCount = samples.size,
-                            encodedAudio = encodedAudio
-                        )
                         val payloadType = if (mode == CaptureMode.PUSH_TO_TALK) {
                             MeshPayloadType.PTT_AUDIO
                         } else {
                             MeshPayloadType.VOICE_NOTE
                         }
+                        val plaintext = if (useHdOpus) {
+                            val encodedAudio = checkNotNull(opusEncoder).encode(samples)
+                            VoiceFrameV3Codec.encode(
+                                VoiceFrameV3(
+                                    sessionId = sessionId,
+                                    sequenceNumber = frameSequence,
+                                    codec = VoiceCodecId.OPUS,
+                                    sampleRateHz = OpusVoiceCodec.SAMPLE_RATE_HZ,
+                                    sampleCount = samples.size,
+                                    encodedAudio = encodedAudio
+                                )
+                            )
+                        } else {
+                            val voiceFrame = VoiceFrame(
+                                sessionId = sessionId,
+                                sequenceNumber = frameSequence,
+                                sampleRateHz = sampleRateHz,
+                                sampleCount = samples.size,
+                                encodedAudio = VoiceCodec.encode(samples)
+                            )
+                            VoiceFrameCodec.encode(voiceFrame)
+                        }
                         val packet = packetEncryption.seal(
-                            plaintext = VoiceFrameCodec.encode(voiceFrame),
+                            plaintext = plaintext,
                             key = key,
                             senderId = nodeId,
                             channelId = channelId,
