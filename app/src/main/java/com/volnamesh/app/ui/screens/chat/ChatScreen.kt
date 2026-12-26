@@ -102,7 +102,8 @@ fun ChatScreen(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("ЧАТЫ", style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Monospace)
+        Text("СООБЩЕНИЯ", style = MaterialTheme.typography.headlineSmall, color = com.volnamesh.app.ui.theme.VolnaColors.TextPrimary)
+        Text("Mesh-канал • личные диалоги • фото • голосовые заметки", style = MaterialTheme.typography.bodySmall, color = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary)
         ScrollableTabRow(selectedTabIndex = if (state.tab == ChatTab.CHANNEL) 0 else 1) {
             Tab(selected = state.tab == ChatTab.CHANNEL, onClick = { viewModel.selectTab(ChatTab.CHANNEL) }) {
                 Text("ЭФИР КАНАЛА", modifier = Modifier.padding(14.dp))
@@ -155,11 +156,11 @@ fun ChatScreen(
                     modifier = Modifier.fillMaxWidth(0.88f)
                         .background(
                             when {
-                                isBatteryBeacon -> Color(0xFF7A1825)
-                                message.outgoing -> MaterialTheme.colorScheme.primaryContainer
-                                else -> MaterialTheme.colorScheme.surfaceVariant
+                                isBatteryBeacon -> Color(0xFF54232A)
+                                message.outgoing -> com.volnamesh.app.ui.theme.VolnaColors.SurfaceRaised
+                                else -> com.volnamesh.app.ui.theme.VolnaColors.SurfaceCard
                             },
-                            RoundedCornerShape(14.dp)
+                            RoundedCornerShape(16.dp)
                         ).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
