@@ -52,6 +52,8 @@ import kotlin.math.log10
 import kotlin.math.sqrt
 import javax.crypto.SecretKey
 
+data class SentVoiceNotePacket(val packet: MeshPacket, val sessionId: Long)
+
 /**
  * Captures mono PCM16 through VOICE_COMMUNICATION and sends IMA ADPCM Mesh frames.
  * Start capture from an explicit screen action, or from hardware PTT while a microphone FGS
