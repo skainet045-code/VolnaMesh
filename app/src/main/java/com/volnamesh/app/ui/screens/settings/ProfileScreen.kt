@@ -76,6 +76,28 @@ fun ProfileScreen(
         }
         Text("ID УЗЛА", style = MaterialTheme.typography.labelSmall)
         Text(state.nodeId, style = MaterialTheme.typography.titleMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Интернет-мост (Bridge Mode)", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Передавать Mesh-пакеты через публичные MQTT-брокеры, когда Интернет доступен",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = state.bridgeEnabled,
+                onCheckedChange = viewModel::setBridgeEnabled
+            )
+        }
+        Text(
+            "Публичные брокеры — best effort: они видят IP, время и объём трафика. TLS защищает канал до брокера, но не скрывает эти метаданные.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Text("ПЕРЕДАТЬ ПРИЛОЖЕНИЕ БЕЗ ИНТЕРНЕТА", style = MaterialTheme.typography.titleMedium)
         Button(
             onClick = { shareInstalledApk(context) },
