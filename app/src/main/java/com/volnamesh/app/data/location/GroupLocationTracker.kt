@@ -79,9 +79,9 @@ class GroupLocationTracker @Inject constructor(
         activeChannelId = channelId
         val request = LocationRequest.Builder(
             Priority.PRIORITY_BALANCED_POWER_ACCURACY,
-            UPDATE_INTERVAL_MILLIS
+            LOCATION_POLL_INTERVAL_MILLIS
         )
-            .setMinUpdateIntervalMillis(UPDATE_INTERVAL_MILLIS)
+            .setMinUpdateIntervalMillis(LOCATION_POLL_INTERVAL_MILLIS)
             .setMinUpdateDistanceMeters(0f)
             .build()
         try {
@@ -155,6 +155,7 @@ class GroupLocationTracker @Inject constructor(
 
     companion object {
         const val UPDATE_INTERVAL_MILLIS = 20_000L
+        private const val LOCATION_POLL_INTERVAL_MILLIS = 5_000L
         const val MIN_DISTANCE_METERS = 15f
     }
 }
