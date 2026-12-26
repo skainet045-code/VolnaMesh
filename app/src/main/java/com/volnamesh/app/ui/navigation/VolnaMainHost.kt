@@ -75,26 +75,11 @@ fun VolnaMainHost(
                 codedPhySupported = radio.codedPhySupported && radio.extendedAdvertisingSupported,
                 actualPhy = radio.actualPhy,
                 longRangeControlEnabled = radio.effectivePowerProfile == PowerProfile.BALANCED,
-                onLongRangeChange = radioViewModel::setLongRangeEnabled
+                onLongRangeChange = radioViewModel::setLongRangeEnabled,
+                bridgeEnabled = radio.bridgeEnabled,
+                onBridgeChange = radioViewModel::setBridgeEnabled,
+                onOpenProfile = { destination = MainDestination.PROFILE }
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                PowerProfileButton("ТУРБО", PowerProfile.TURBO, radio.selectedPowerProfile, Modifier.weight(1f)) {
-                    radioViewModel.setPowerProfile(PowerProfile.TURBO)
-                }
-                PowerProfileButton("БАЛАНС", PowerProfile.BALANCED, radio.selectedPowerProfile, Modifier.weight(1f)) {
-                    radioViewModel.setPowerProfile(PowerProfile.BALANCED)
-                }
-                PowerProfileButton("ВЫЖИВАНИЕ", PowerProfile.SURVIVAL, radio.selectedPowerProfile, Modifier.weight(1f)) {
-                    radioViewModel.setPowerProfile(PowerProfile.SURVIVAL)
-                }
-            }
-            if (radio.powerProfileAutomatic) {
-                Text(
-                    "ВЫЖИВАНИЕ АВТОМАТИЧЕСКИ • заряд ниже 20% или системное предупреждение",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
             when (destination) {
                 MainDestination.RADIO -> Box(Modifier.weight(1f).clipToBounds()) { RadioScreen(radioViewModel, Modifier.fillMaxSize()) }
                 MainDestination.RADAR -> Box(Modifier.weight(1f).clipToBounds()) { RadarScreen(radarViewModel, radioViewModel, Modifier.fillMaxSize()) }
@@ -114,6 +99,11 @@ fun VolnaMainHost(
                         onToggleAudioRoute = radioViewModel::toggleAudioRoute,
                         onOpenAutostartSettings = onOpenAutostartSettings,
                         batteryOptimizationGuidance = batteryOptimizationGuidance,
+                        longRangeEnabled = radio.longRangeEnabled,
+                        codedPhySupported = radio.codedPhySupported && radio.extendedAdvertisingSupported,
+                        actualPhy = radio.actualPhy,
+                        longRangeControlEnabled = radio.effectivePowerProfile == PowerProfile.BALANCED,
+                        onLongRangeChange = radioViewModel::setLongRangeEnabled,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
