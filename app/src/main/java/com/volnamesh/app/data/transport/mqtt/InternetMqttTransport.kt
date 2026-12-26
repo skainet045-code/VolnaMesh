@@ -2,6 +2,7 @@ package com.volnamesh.app.data.transport.mqtt
 
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.core.settings.MqttIdentityFactory
+import com.volnamesh.app.core.settings.MqttIdentityStore
 import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.TransportStatus
@@ -40,7 +41,9 @@ import java.util.concurrent.ConcurrentHashMap
 class InternetMqttTransport(
     private val clientId: String = MqttIdentityFactory.newClientId(),
     private val brokerPool: PublicBrokerPool = PublicBrokerPool(),
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val identityStore: MqttIdentityStore? = null,
+    private val localNodeId: String? = null
 ) : MeshTransport {
     init {
         require(clientId.matches(Regex("[A-Za-z0-9_-]{1,23}"))) {
@@ -58,6 +61,9 @@ class InternetMqttTransport(
         extraBufferCapacity = INCOMING_CAPACITY
     )
     override val incomingPackets: SharedFlow<ByteArray> = mutableIncoming.asSharedFlow()
+
+    private val topicResolver = MqttTopicResolver()
+    @Volatile private var activeClientId: String = clientId
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val reconnectSignals = Channel<Unit>(Channel.CONFLATED)
@@ -85,6 +91,8 @@ class InternetMqttTransport(
 
     override suspend fun start() {
         if (running) return
+        activeClientId = identityStore?.getOrCreateClientId() ?: clientId
+        localNodeId?.let(MqttIdentityFactory::validateSenderId)
         running = true
         mutableState.value = TransportStatus.CONNECTING
         connectionJob = scope.launch { connectionLoop() }
@@ -105,7 +113,11 @@ class InternetMqttTransport(
 
         val packet = runCatching { MeshPacketCodec.decode(encodedPacket) }.getOrNull()
             ?: return@withContext false
-        val topic = channelTopics[packet.channelId] ?: return@withContext false
+        val topic = if (packet.recipientId == com.volnamesh.app.domain.mesh.MeshPacket.BROADCAST_RECIPIENT) {
+            channelTopics[packet.channelId]
+        } else {
+            runCatching { topicResolver.resolveDirectMessage(packet.recipientId) }.getOrNull()
+        } ?: return@withContext false
         val client = mqttClient?.takeIf { it.isConnected } ?: return@withContext false
 
         runCatching {
@@ -147,13 +159,13 @@ class InternetMqttTransport(
         ordered.forEachIndexed { offset, endpoint ->
             if (!running) return false
             val endpointIndex = brokerPool.brokers.indexOf(endpoint)
-            val candidate = MqttAsyncClient(endpoint.serverUri, clientId, MemoryPersistence())
+            val candidate = MqttAsyncClient(endpoint.serverUri, activeClientId, MemoryPersistence())
             candidate.setCallback(createCallback())
 
             try {
                 withContext(dispatcher) {
                     candidate.connect(createConnectOptions()).waitForCompletion(CONNECT_TIMEOUT_MS)
-                    channelTopics.values.distinct().forEach { topic ->
+                    subscriptionTopics().forEach { topic ->
                         candidate.subscribe(topic, MESSAGE_QOS).waitForCompletion(SUBSCRIBE_TIMEOUT_MS)
                     }
                 }
@@ -212,7 +224,7 @@ class InternetMqttTransport(
         }
 
         override fun messageArrived(topic: String?, message: MqttMessage?) {
-            if (topic == null || topic !in channelTopics.values) return
+            if (topic == null || topic !in subscriptionTopics()) return
             val payload = message?.payload ?: return
             if (payload.isEmpty() || payload.size > MAX_PACKET_BYTES) return
             mutableIncoming.tryEmit(payload.copyOf())
@@ -221,8 +233,14 @@ class InternetMqttTransport(
         override fun deliveryComplete(token: IMqttDeliveryToken?) = Unit
     }
 
+    private fun subscriptionTopics(): Set<String> = buildSet {
+        addAll(channelTopics.values)
+        localNodeId?.let { add(topicResolver.resolveDirectMessage(it)) }
+    }
+
     private fun isAllowedTopic(topic: String): Boolean =
-        topic.startsWith(MqttTopicResolver.PRIVATE_TOPIC_PREFIX) &&
+        (topic.startsWith(MqttTopicResolver.PRIVATE_TOPIC_PREFIX) ||
+            topic.startsWith(MqttTopicResolver.DIRECT_MESSAGE_TOPIC_PREFIX)) &&
             topic.length <= MAX_TOPIC_LENGTH &&
             !topic.contains("//") &&
             topic.none { it.isWhitespace() || it == '#' || it == '+' }
