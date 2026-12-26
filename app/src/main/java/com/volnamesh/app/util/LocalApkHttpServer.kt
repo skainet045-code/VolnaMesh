@@ -71,7 +71,7 @@ class LocalApkHttpServer(private val context: Context) {
                 network.name.startsWith("swlan", ignoreCase = true)
             isWifiInterface && runCatching { network.isUp && !network.isLoopback }.getOrDefault(false)
         }
-        val preferredNames = listOf("ap0", "swlan0", "wlan0")
+        val preferredNames = listOf("wlan0", "ap0", "swlan0")
         val ordered = interfaces.sortedBy { network ->
             preferredNames.indexOf(network.name).let { if (it < 0) Int.MAX_VALUE else it }
         }
