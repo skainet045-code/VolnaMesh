@@ -76,6 +76,7 @@ class OfflineTranslatorManager @Inject constructor() {
             translator.downloadModelIfNeeded(
                 DownloadConditions.Builder().requireWifi().build()
             ).await()
+            refreshDownloadedModels()
             mutableModelStates.value = mutableModelStates.value + (
                 normalized to LanguageModelState(normalized, LanguageModelStatus.READY)
             )
@@ -120,6 +121,13 @@ class OfflineTranslatorManager @Inject constructor() {
         translator.downloadModelIfNeeded(
             DownloadConditions.Builder().requireWifi().build()
         ).await()
+        val currentModels = mutableModelStates.value.toMutableMap()
+        listOf(sourceTag.lowercase(), targetTag.lowercase()).forEach { tag ->
+            if (tag in SUPPORTED_LANGUAGES) {
+                currentModels[tag] = LanguageModelState(tag, LanguageModelStatus.READY)
+            }
+        }
+        mutableModelStates.value = currentModels
         return translator.translate(text.take(MAX_TEXT_CHARS)).await()
     }
 
