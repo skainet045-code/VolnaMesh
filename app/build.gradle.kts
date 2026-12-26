@@ -52,6 +52,10 @@ kapt {
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.10.00"))
+    implementation("androidx.room:room-runtime:2.8.3")
+    implementation("androidx.room:room-ktx:2.8.3")
+    kapt("androidx.room:room-compiler:2.8.3")
+    implementation("com.google.zxing:core:3.5.4")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
