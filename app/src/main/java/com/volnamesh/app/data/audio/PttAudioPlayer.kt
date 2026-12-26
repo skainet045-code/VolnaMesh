@@ -248,7 +248,7 @@ class PttAudioPlayer(
                                         pcm = recovered
                                     )
                                     enqueueDecodedFrame(recoveredFrame, recovered, now)
-                                } else if (decoder != null) {
+                                } else {
                                     val concealed = runCatching { decoder.concealLostFrame() }.getOrNull()
                                     if (concealed != null) {
                                         val recoveredFrame = frame.copy(
@@ -273,6 +273,7 @@ class PttAudioPlayer(
                                     // A long outage is not a short concealment event.
                                     // Reset predictor state before decoding the next packet.
                                     synchronized(opusDecoders) { opusDecoders.remove(streamKey) }
+                                    pendingFecRecovery.remove(streamKey)
                                 } else if (result.missingFrames > 1) {
                                     val decoder = synchronized(opusDecoders) { opusDecoders[streamKey] }
                                     if (decoder != null) {
