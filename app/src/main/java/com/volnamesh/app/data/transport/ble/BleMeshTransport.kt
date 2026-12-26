@@ -812,7 +812,11 @@ class BleMeshTransport(
                     responseStatus = BluetoothGatt.GATT_FAILURE
                     null
                 }
-                if (packet != null) mutableIncoming.tryEmit(packet)
+                if (packet != null && !mutableIncoming.tryEmit(packet)) {
+                    // Do not acknowledge the final fragment if the bounded inbound
+                    // queue cannot accept the completed packet.
+                    responseStatus = BluetoothGatt.GATT_FAILURE
+                }
             }
 
             if (responseNeeded) {
