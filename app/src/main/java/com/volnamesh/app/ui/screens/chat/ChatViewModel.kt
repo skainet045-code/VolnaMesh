@@ -199,6 +199,10 @@ class ChatViewModel @Inject constructor(
         observeSelectedMessages()
     }
 
+    fun reportUiError(message: String) {
+        mutableState.value = mutableState.value.copy(error = message)
+    }
+
     fun updateDraft(value: String) {
         mutableState.value = mutableState.value.copy(draft = value.take(ChatTextCodec.MAX_MESSAGE_CHARS))
     }
@@ -699,6 +703,7 @@ class ChatViewModel @Inject constructor(
 
         when (packet.payloadType) {
             MeshPayloadType.TEXT -> persistIncoming(packet, routeLabel)
+            MeshPayloadType.IMAGE_WEBP -> persistIncomingImage(packet, routeLabel)
             MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
             MeshPayloadType.CONTROL -> handleVoiceControl(packet)
             else -> Unit
