@@ -393,6 +393,15 @@ class WifiDirectTransport(
                             val socket = server.accept().apply {
                                 tcpNoDelay = true
                             }
+                            // accept() may return concurrently with a role switch or stop.
+                            // Never register a peer from a listener that is no longer current.
+                            if (!started.get() ||
+                                !kotlinx.coroutines.currentCoroutineContext().isActive ||
+                                serverSocket !== server
+                            ) {
+                                runCatching { socket.close() }
+                                break
+                            }
                             if (serverPeerSockets.size >= MAX_SERVER_PEERS) {
                                 // Bound peer sockets so a noisy or hostile local client
                                 // cannot exhaust this service's resources.
