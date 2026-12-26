@@ -96,6 +96,26 @@ class RoomVoiceNotePacketStoreTest {
     }
 
     @Test
+    fun incomingPacketReceiptIsIdempotentAndProcessedRowsStayOutOfPendingQueue() =
+        kotlinx.coroutines.runBlocking {
+            val dao = RecordingChatMessageDao()
+            val row = IncomingPacketEntity(
+                packetId = "123e4567-e89b-12d3-a456-426614174099",
+                ingress = "BLE",
+                receivedAtEpochMillis = 1_700_000_000_000L,
+                encodedPacket = byteArrayOf(1, 2, 3)
+            )
+
+            assertEquals(1L, dao.insertIncomingPacket(row))
+            assertEquals(-1L, dao.insertIncomingPacket(row))
+            assertEquals(listOf(row), dao.getPendingIncomingPackets(10))
+
+            assertEquals(1, dao.markIncomingPacketProcessed(row.packetId))
+            assertEquals(0, dao.getPendingIncomingPackets(10).size)
+            assertEquals(-1L, dao.insertIncomingPacket(row))
+        }
+
+    @Test
     fun rejectsNonVoicePacketWithoutWritingToRoom() {
         val dao = RecordingChatMessageDao()
         val store = RoomVoiceNotePacketStore(dao)
@@ -152,7 +172,11 @@ class RoomVoiceNotePacketStoreTest {
             incomingRows[packetId] = row.copy(processed = true)
             return 1
         }
-        override suspend fun deleteOldIncomingPackets(olderThan: Long): Int = 0
+        override suspend fun deleteOldIncomingPackets(olderThan: Long): Int {
+            val expired = incomingRows.values.filter { it.processed && it.receivedAtEpochMillis < olderThan }
+            expired.forEach { incomingRows.remove(it.packetId) }
+            return expired.size
+        }
 
         override suspend fun getPendingVoiceNotePackets(limit: Int): List<ChatMessageEntity> =
             rows.filter { it.routeLabel == "voice-note-pending" }
