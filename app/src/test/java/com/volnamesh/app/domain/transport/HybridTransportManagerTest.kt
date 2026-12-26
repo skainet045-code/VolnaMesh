@@ -71,6 +71,33 @@ class HybridTransportManagerTest {
         manager.stop()
     }
 
+
+    @Test
+    fun briefInternetValidationDropDoesNotStopMqttBridge() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
+        val internet = MutableStateFlow(true)
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(),
+            internetValidated = internet,
+            batteryStatus = MutableStateFlow(BatteryStatus(90, false))
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        waitUntil { mqtt.state.value == TransportStatus.CONNECTED }
+
+        internet.value = false
+        delay(50)
+        internet.value = true
+        delay(100)
+
+        assertEquals(0, mqtt.stopCount)
+        assertEquals(TransportStatus.CONNECTED, mqtt.state.value)
+        manager.stop()
+    }
+
     @Test
     fun onlineModeRequiresAnActuallyConnectedAndEnabledMqttBridge() = runBlocking {
         val ble = FakeTransport(MeshTransportId.BLE)
@@ -257,6 +284,7 @@ class HybridTransportManagerTest {
         override val incomingPackets: Flow<ByteArray> = mutableIncoming
         val sentPackets = mutableListOf<ByteArray>()
         var sendResult: Boolean = true
+        var stopCount: Int = 0
         var startFailure: Exception? = null
         var configuredTopics: Map<Int, String> = emptyMap()
         var emitOnStart: MeshPacket? = null
@@ -275,6 +303,7 @@ class HybridTransportManagerTest {
         }
 
         override suspend fun stop() {
+            stopCount += 1
             mutableState.value = TransportStatus.STOPPED
         }
 
