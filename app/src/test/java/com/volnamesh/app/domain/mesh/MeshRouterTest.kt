@@ -1,0 +1,112 @@
+package com.volnamesh.app.domain.mesh
+
+import com.volnamesh.app.domain.transport.MeshTransportId
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.UUID
+
+class MeshRouterTest {
+    private val transports = setOf(
+        MeshTransportId.BLE,
+        MeshTransportId.WIFI_DIRECT,
+        MeshTransportId.INTERNET_MQTT
+    )
+
+    private fun packet(ttl: Int = 5) = MeshPacket(
+        packetId = UUID.randomUUID(),
+        senderId = "0123456789abcdef",
+        channelId = 7,
+        ttl = ttl,
+        payloadType = MeshPayloadType.TEXT,
+        nonce = ByteArray(12),
+        encryptedPayload = byteArrayOf(1, 2, 3)
+    )
+
+    @Test
+    fun duplicatePacketFromDifferentTransportsIsIgnored() = runBlocking {
+        val router = MeshRouter()
+        val original = packet()
+
+        val first = router.accept(original, MeshTransportId.BLE, transports, bridgeEnabled = true)
+        assertNotNull(first)
+        assertEquals(
+            setOf(MeshTransportId.WIFI_DIRECT, MeshTransportId.INTERNET_MQTT),
+            first!!.targetTransports
+        )
+        assertEquals(4, first.forwardedPacket!!.ttl)
+
+        val duplicate = router.accept(
+            first.forwardedPacket!!,
+            MeshTransportId.INTERNET_MQTT,
+            transports,
+            bridgeEnabled = true
+        )
+        assertNull(duplicate)
+    }
+
+    @Test
+    fun forgedPacketWithReusedUuidCannotPoisonLegitimatePacket() = runBlocking {
+        val router = MeshRouter()
+        val legitimate = packet()
+        val forged = legitimate.copy(encryptedPayload = byteArrayOf(9, 8, 7))
+
+        // A different ciphertext cannot reserve the legitimate packet's UUID.
+        assertNotNull(
+            router.accept(forged, MeshTransportId.BLE, transports, bridgeEnabled = true)
+        )
+        assertNotNull(
+            router.accept(legitimate, MeshTransportId.WIFI_DIRECT, transports, bridgeEnabled = true)
+        )
+        assertNull(
+            router.accept(legitimate, MeshTransportId.INTERNET_MQTT, transports, bridgeEnabled = true)
+        )
+    }
+
+    @Test
+    fun ttlOneIsDeliveredLocallyButNotForwarded() = runBlocking {
+        val decision = MeshRouter().accept(
+            packet(ttl = 1),
+            MeshTransportId.WIFI_DIRECT,
+            transports,
+            bridgeEnabled = true
+        )
+
+        assertNotNull(decision)
+        assertNull(decision!!.forwardedPacket)
+        assertTrue(decision.targetTransports.isEmpty())
+    }
+
+    @Test
+    fun ttlZeroIsAlsoNeverForwarded() = runBlocking {
+        val decision = MeshRouter().accept(
+            packet(ttl = 0),
+            MeshTransportId.BLE,
+            transports,
+            bridgeEnabled = true
+        )
+
+        assertNotNull(decision)
+        assertNull(decision!!.forwardedPacket)
+        assertTrue(decision.targetTransports.isEmpty())
+    }
+
+    @Test
+    fun bridgeDisabledNeverSelectsMqttAsOutboundTransport() = runBlocking {
+        val decision = MeshRouter().accept(
+            packet(),
+            ingress = null,
+            availableTransports = transports,
+            bridgeEnabled = false
+        )
+
+        assertNotNull(decision)
+        assertFalse(decision!!.targetTransports.contains(MeshTransportId.INTERNET_MQTT))
+        assertTrue(decision.targetTransports.contains(MeshTransportId.BLE))
+        assertTrue(decision.targetTransports.contains(MeshTransportId.WIFI_DIRECT))
+    }
+}

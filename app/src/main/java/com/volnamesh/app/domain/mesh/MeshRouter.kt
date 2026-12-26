@@ -1,0 +1,48 @@
+package com.volnamesh.app.domain.mesh
+
+import com.volnamesh.app.domain.transport.MeshTransportId
+
+/**
+ * One accepted packet and the routes that may receive its decremented-TTL copy.
+ * Local delivery always receives the original packet; relay uses forwardedPacket.
+ */
+data class MeshRoutingDecision(
+    val packetForLocalDelivery: MeshPacket,
+    val forwardedPacket: MeshPacket?,
+    val targetTransports: Set<MeshTransportId>
+)
+
+/**
+ * Routing policy backed by an atomic replay store. Production supplies a Room-backed
+ * store; the in-memory implementation is reserved for isolated tests/fallback use.
+ */
+class MeshRouter(
+    private val replayStore: PacketReplayStore = PacketDeduplicator()
+) {
+    suspend fun accept(
+        packet: MeshPacket,
+        ingress: MeshTransportId?,
+        availableTransports: Set<MeshTransportId>,
+        bridgeEnabled: Boolean
+    ): MeshRoutingDecision? {
+        // Persist the observation before local delivery or forwarding. A storage error
+        // propagates to the coordinator, which fails closed rather than bypassing replay checks.
+        if (!replayStore.markIfNew(packet)) return null
+
+        val forwarded = packet.forwarded()
+        val targets = if (forwarded == null) {
+            emptySet()
+        } else {
+            availableTransports.filterTo(linkedSetOf()) { transport ->
+                transport != ingress &&
+                    (transport != MeshTransportId.INTERNET_MQTT || bridgeEnabled)
+            }
+        }
+
+        return MeshRoutingDecision(
+            packetForLocalDelivery = packet,
+            forwardedPacket = forwarded,
+            targetTransports = targets
+        )
+    }
+}
