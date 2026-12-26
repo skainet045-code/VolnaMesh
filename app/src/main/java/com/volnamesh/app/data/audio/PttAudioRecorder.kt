@@ -132,11 +132,13 @@ class PttAudioRecorder(
     fun applyRemoteVoiceQuality(
         sessionId: Long,
         lossPercent: Int,
-        jitterMillis: Int
+        jitterMillis: Int,
+        plcFrames: Int = 0,
+        decodeErrors: Int = 0
     ): Boolean {
         if (sessionId == 0L || activeAdaptiveSessionId != sessionId) return false
         val controller = activeAdaptiveVoiceController ?: return false
-        controller.observeRemoteQuality(lossPercent, jitterMillis)
+        controller.observeRemoteQuality(lossPercent, jitterMillis, plcFrames, decodeErrors)
         return true
     }
 
