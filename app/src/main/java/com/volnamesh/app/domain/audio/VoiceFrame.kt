@@ -4,6 +4,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 data class VoiceFrame(
+    val sessionId: Long,
     val sequenceNumber: Long,
     val sampleRateHz: Int,
     val sampleCount: Int,
@@ -12,7 +13,7 @@ data class VoiceFrame(
 
 /** Strict binary wrapper around one IMA ADPCM voice frame. */
 object VoiceFrameCodec {
-    const val HEADER_BYTES = 22
+    const val HEADER_BYTES = 30
     const val MAX_ENCODED_AUDIO_BYTES = 8 * 1024
 
     private const val MAGIC = 0x564d5631 // "VMV1"
@@ -24,6 +25,7 @@ object VoiceFrameCodec {
         return ByteBuffer.allocate(HEADER_BYTES + frame.encodedAudio.size)
             .order(ByteOrder.BIG_ENDIAN)
             .putInt(MAGIC)
+            .putLong(frame.sessionId)
             .putLong(frame.sequenceNumber)
             .putInt(frame.sampleRateHz)
             .putShort(frame.sampleCount.toShort())
@@ -37,6 +39,7 @@ object VoiceFrameCodec {
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
         require(buffer.int == MAGIC) { "Invalid voice frame magic" }
 
+        val sessionId = buffer.long
         val sequenceNumber = buffer.long
         val sampleRateHz = buffer.int
         val sampleCount = buffer.short.toInt() and 0xffff
@@ -46,12 +49,13 @@ object VoiceFrameCodec {
         require(buffer.remaining() == audioLength) { "Voice frame length mismatch or trailing bytes" }
 
         val audio = ByteArray(audioLength).also(buffer::get)
-        val frame = VoiceFrame(sequenceNumber, sampleRateHz, sampleCount, audio)
+        val frame = VoiceFrame(sessionId, sequenceNumber, sampleRateHz, sampleCount, audio)
         validate(frame)
         return frame
     }
 
     private fun validate(frame: VoiceFrame) {
+        require(frame.sessionId >= 0) { "Voice session ID must be non-negative" }
         require(frame.sequenceNumber >= 0) { "Voice sequence number must be non-negative" }
         require(frame.sampleRateHz == MIN_SAMPLE_RATE || frame.sampleRateHz == MAX_SAMPLE_RATE) {
             "Voice sample rate must be 8000 or 16000 Hz"
