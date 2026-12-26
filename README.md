@@ -16,7 +16,7 @@
 - MeshRouter, TTL relay, packet-ID дедупликация
 - AES-256-GCM, PBKDF2-HMAC-SHA256, HMAC topic ID
 - IMA ADPCM 4-bit, AudioRecord, AudioTrack, optional NoiseSuppressor/AEC
-- Foreground Service с отдельным подключением microphone FGS type только на время пользовательской PTT-сессии
+- Foreground Service для активного Mesh, headset MediaSession, hardware PTT и ограниченного PARTIAL_WAKE_LOCK на время аудио
 
 ## Требования
 
@@ -37,7 +37,7 @@ MQTT использует публичные тестовые брокеры, н
 
 Адаптер независимо проверяет Coded PHY и Extended Advertising. В Turbo Coded PHY запрашивается только при наличии обеих возможностей; иначе используется legacy advertising с высоким запрашиваемым TX power. Фактический PHY отдельно отображается по GATT callback. TX_POWER_HIGH — запрос контроллеру, а не гарантия дальности или фактической мощности.
 
-ScanFilter по UUID повышает адресность сканирования, но не отменяет Android/OEM ограничения фонового сканирования, Doze, App Standby, force-stop, отключённый Bluetooth или ограничения конкретной прошивки. Screen-on/PTT использует low-latency scan, screen-off — balanced duty-cycle; при заряде 15% и ниже или системном low-battery MQTT bridge отключается и BLE переходит в экономный режим. Непрерывное обнаружение при выключенном экране не гарантируется на всех Samsung, Xiaomi, HONOR и других устройствах.
+ScanFilter по UUID повышает адресность сканирования, но не отменяет Android/OEM ограничения фонового сканирования, Doze, App Standby, force-stop, отключённый Bluetooth или ограничения конкретной прошивки. Screen-on/PTT использует low-latency scan, screen-off — balanced duty-cycle; при заряде ниже 20% или системном low-battery автоматически включается профиль «Выживание»: MQTT bridge отключается, BLE переходит в ECO/экономное сканирование, локальная исходящая передача ограничивается SOS. Непрерывное обнаружение при выключенном экране не гарантируется на всех Samsung, Xiaomi, HONOR и других устройствах.
 
 ## Аудио PTT
 
@@ -74,3 +74,54 @@ ScanFilter по UUID повышает адресность сканирован�
 ## Что пока не входит в транспортный инкремент
 
 Bluetooth Classic RFCOMM не реализован в текущей интеграционной ветке. Публичные MQTT-брокеры не дают гарантированной доставки, broker-side privacy или ACL. Persistent history/dedup в Room, чат, профиль, APK transfer/QR и release engineering остаются в следующем блоке (шаг Б).
+
+## Аппаратная тангента и аудиовыход
+
+- Аппаратные клавиши громкости можно использовать как PTT при включённом переключателе в настройках. Это работает, пока Activity находится на переднем плане; в фоне кнопки громкости остаются системной регулировкой громкости.
+- Поддерживаемые проводные и Bluetooth-гарнитуры могут передавать медиакнопки через MediaSession фоновой службы. Доставка ACTION_DOWN/ACTION_UP зависит от гарнитуры и прошивки; требуется проверка на реальных устройствах.
+- Маршрут звука можно переключать между динамиком и гарнитурой. На Android 12+ приложение запрашивает communication-device routing для доступных устройств, в том числе Bluetooth LE Audio; на Android 8–11 используется совместимый SCO/системный маршрут.
+- При активной записи или воспроизведении foreground-служба удерживает ограниченный PARTIAL_WAKE_LOCK, регулярно обновляя timeout только пока AudioRecord/AudioTrack активны. На паузе lock освобождается.
+- Для PTT в фоне необходимы RECORD_AUDIO и активная microphone foreground-служба, запущенная из доступного пользователю foreground-состояния. Android может отказать в запуске микрофонной FGS из фона; force-stop и OEM restrictions не обходятся.
+
+## Профили энергопотребления
+
+- **Турбо / Дальнобой** — запрашивает BLE TURBO/Coded PHY + Extended Advertising, low-latency сканирование и включает запрос Интернет-шлюза. Реальный PHY и дальность зависят от аппаратной поддержки.
+- **Баланс** — адаптивное сканирование: low-latency при активном экране/PTT и balanced duty-cycle при выключенном экране.
+- **Выживание (Эконом)** — доступно вручную и автоматически при заряде строго ниже 20% либо системном ACTION_BATTERY_LOW. MQTT отключается, BLE переходит в ECO/ECONOMY; исходящие пакеты ограничены SOS, входящий Mesh-трафик продолжает приниматься и ретранслироваться. После восстановления заряда возвращается ранее выбранный пользователем профиль.
+
+## Помощник батареи и OEM
+
+На странице профиля доступны стандартный запрос Android на исключение из оптимизации батареи и best-effort переходы на настройки автозапуска Xiaomi/Redmi/POCO и HONOR/Huawei. Для Samsung и остальных устройств показываются инструкции. Имена системных экранов и доступность автозапуска различаются по версиям прошивки; подсказка не означает гарантированное отключение всех ограничений.
+
+## Подписание релиза для RuStore
+
+В репозитории есть шаблон keystore.properties.example. Скопируйте его локально в keystore.properties, укажите путь к release keystore, пароль хранилища, alias и пароль ключа. Файл keystore.properties, приватные keystore-файлы (*.jks, *.keystore, *.p12, *.pfx) игнорируются Git и не должны попадать в commit.
+
+Локальные шаги:
+
+1. Создайте защищённый release keystore и сохраните его резервную копию в безопасном хранилище. Потеря ключа может помешать обновлять опубликованное приложение тем же signing identity.
+2. Скопируйте keystore.properties.example как keystore.properties; задайте storeFile, storePassword, keyAlias, keyPassword.
+3. Соберите подписанный APK: gradle :app:assembleRelease.
+4. Соберите Android App Bundle: gradle :app:bundleRelease.
+5. Проверьте APK и AAB локальными Android SDK build-tools (например, через apksigner / bundletool) до загрузки в консоль RuStore.
+6. Загрузите APK или AAB в RuStore Console. Для AAB отдельно подготовьте и загрузите сертификат/данные подписи, которые запрашивает консоль RuStore. Следуйте актуальным подсказкам консоли по формату и сертификату.
+
+Если keystore.properties отсутствует и переменные окружения не заданы, Gradle оставляет release без release signing configuration; такой артефакт подходит для проверки сборки, но не для публикации. Подписывать production-релиз debug-ключом нельзя.
+
+### Подпись в GitHub Actions
+
+При необходимости добавьте в GitHub Actions Secrets репозитория:
+
+- RELEASE_KEYSTORE_BASE64 — приватный keystore в Base64;
+- RELEASE_STORE_PASSWORD;
+- RELEASE_KEY_ALIAS;
+- RELEASE_KEY_PASSWORD.
+
+Workflow декодирует keystore во временную папку runner и передаёт переменные Gradle. Никогда не храните Base64 keystore или пароли в README, исходном коде, issue или открытом workflow output. Если секреты не заданы, CI собирает непубликационный unsigned release для проверки компиляции.
+
+Выходные пути Gradle:
+
+- APK: app/build/outputs/apk/release/app-release.apk
+- AAB: app/build/outputs/bundle/release/app-release.aab
+
+Подробные тексты карточки и заголовки скриншотов: docs/rustore-listing.md.
