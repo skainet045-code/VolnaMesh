@@ -159,6 +159,8 @@ class BleMeshTransport(
     private class GattPeer(val gatt: BluetoothGatt, val attemptId: Long) {
         @Volatile var mtu: Int = DEFAULT_ATT_MTU
         @Volatile var characteristic: BluetoothGattCharacteristic? = null
+        @Volatile var identityCharacteristic: BluetoothGattCharacteristic? = null
+        @Volatile var observedIdentityHello: BleIdentityHello? = null
         @Volatile var pendingWrite: CompletableDeferred<Boolean>? = null
         val writeMutex = Mutex()
     }
@@ -850,12 +852,13 @@ class BleMeshTransport(
             if (!connectionAttempts.isCurrent(address, attemptId)) return
             val peer = connectedGattPeers[address] ?: return
             if (peer.gatt !== gatt || peer.attemptId != attemptId) return
-            val characteristic = if (status == BluetoothGatt.GATT_SUCCESS) {
+            val service = if (status == BluetoothGatt.GATT_SUCCESS) {
                 gatt.getService(SERVICE_UUID)
-                    ?.getCharacteristic(PACKET_CHARACTERISTIC_UUID)
             } else {
                 null
             }
+            val characteristic = service?.getCharacteristic(PACKET_CHARACTERISTIC_UUID)
+            val identityCharacteristic = service?.getCharacteristic(IDENTITY_CHARACTERISTIC_UUID)
             if (characteristic == null) {
                 connectedGattPeers.remove(address, peer)
                 releaseConnectionReservation(address, attemptId, finishAttempt = true)
@@ -866,7 +869,31 @@ class BleMeshTransport(
                 return
             }
             peer.characteristic = characteristic
+            peer.identityCharacteristic = identityCharacteristic
+            // Newer peers expose a per-connection signed identity hello. Older peers
+            // remain legacy/unverified; the packet path is not upgraded by this read.
+            if (identityCharacteristic != null) {
+                runCatching { gatt.readCharacteristic(identityCharacteristic) }
+            }
             updatePeerCount()
+        }
+
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int
+        ) {
+            val value = characteristic.value?.copyOf() ?: return
+            acceptObservedIdentityHello(address, attemptId, gatt, characteristic, value, status)
+        }
+
+        override fun onCharacteristicRead(
+            gatt: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            value: ByteArray,
+            status: Int
+        ) {
+            acceptObservedIdentityHello(address, attemptId, gatt, characteristic, value, status)
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
@@ -904,6 +931,37 @@ class BleMeshTransport(
                 ?.pendingWrite
                 ?.complete(status == BluetoothGatt.GATT_SUCCESS)
         }
+    }
+
+    private fun acceptObservedIdentityHello(
+        address: String,
+        attemptId: Long,
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+        status: Int
+    ) {
+        if (!connectionAttempts.isCurrent(address, attemptId)) return
+        val peer = connectedGattPeers[address] ?: return
+        if (peer.gatt !== gatt || peer.attemptId != attemptId ||
+            peer.identityCharacteristic !== characteristic
+        ) return
+        val hello = if (status == BluetoothGatt.GATT_SUCCESS) {
+            runCatching { BleIdentityHandshakeV2.decodeHello(value) }.getOrNull()
+        } else {
+            null
+        }
+        if (hello == null || !BleIdentityHandshakeV2.verifyHello(hello) ||
+            hello.fullNodeId == NodeIdentityFingerprint.fullNodeIdForPublicKey(
+                identityStore.getSigningPublicKeyEncoded()
+            )
+        ) {
+            // A malformed or self-claimed identity is not accepted. The legacy packet
+            // path remains separately marked as unauthenticated until mutual proof is added.
+            invalidatePeer(address, peer)
+            return
+        }
+        peer.observedIdentityHello = hello
     }
 
     private fun phyName(phy: Int): String = when (phy) {
