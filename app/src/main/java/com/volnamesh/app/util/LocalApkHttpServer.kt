@@ -1,7 +1,9 @@
 package com.volnamesh.app.util
 
 import android.content.Context
-import java.net.Inet4Address\nimport java.net.NetworkInterface\nimport java.io.BufferedReader
+import java.io.BufferedReader
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.io.File
 import java.io.InputStreamReader
 import java.net.InetAddress
