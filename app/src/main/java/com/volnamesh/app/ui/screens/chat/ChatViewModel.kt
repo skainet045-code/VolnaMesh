@@ -966,7 +966,7 @@ class ChatViewModel @Inject constructor(
             return true
         }
 
-        val signalId: Long?
+        val signalId: Long
         val aborted: Boolean
         try {
             when (ByteBuffer.wrap(plaintext, 0, MAGIC_BYTES).int) {
