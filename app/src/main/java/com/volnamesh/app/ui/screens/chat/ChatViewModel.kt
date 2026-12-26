@@ -8,6 +8,9 @@ import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.chat.ChatMessageEntity
+import com.volnamesh.app.domain.audio.VoiceFrameCodec
+import com.volnamesh.app.domain.audio.VoiceNoteSignal
+import com.volnamesh.app.domain.audio.VoiceNoteSignalCodec
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
@@ -24,6 +27,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 
@@ -71,10 +75,15 @@ class ChatViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             transport.incomingPackets.collect { packet ->
-                if (packet.payloadType == MeshPayloadType.TEXT &&
-                    packet.recipientId in listOf(MeshPacket.BROADCAST_RECIPIENT, localNodeId) &&
-                    packet.senderId != localNodeId
-                ) persistIncoming(packet)
+                if (packet.recipientId !in listOf(MeshPacket.BROADCAST_RECIPIENT, localNodeId) ||
+                    packet.senderId == localNodeId
+                ) return@collect
+
+                when (packet.payloadType) {
+                    MeshPayloadType.TEXT -> persistIncoming(packet)
+                    MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
+                    else -> Unit
+                }
             }
         }
         viewModelScope.launch {
@@ -235,7 +244,36 @@ class ChatViewModel @Inject constructor(
             throw cancelled
         } catch (_: Exception) {
             // Invalid ciphertext or an unavailable local key must not terminate packet collection.
-            // Authentication failures are intentionally not exposed as message content.
+        }
+    }
+
+    /**
+     * Persist the original authenticated ciphertext, never decoded audio bytes.
+     * A deterministic conversation key groups STARTED, frame and FINISHED packets.
+     */
+    private suspend fun persistIncomingVoiceNote(packet: MeshPacket) {
+        try {
+            val key = channelKeys.keyFor(packet.channelId) ?: return
+            val plaintext = encryption.open(packet, key)
+            if (plaintext.size < MAGIC_BYTES) return
+            val sessionId = when (ByteBuffer.wrap(plaintext, 0, MAGIC_BYTES).int) {
+                VOICE_NOTE_SIGNAL_MAGIC -> {
+                    when (val signal = VoiceNoteSignalCodec.decode(plaintext)) {
+                        is VoiceNoteSignal.Aborted -> {
+                            dao.deleteVoiceNotePackets(voiceNoteSessionKey(packet, signal.sessionId))
+                            return
+                        }
+                        else -> signal.sessionId
+                    }
+                }
+                VOICE_FRAME_MAGIC -> VoiceFrameCodec.decode(plaintext).sessionId
+                else -> return
+            }
+            dao.insert(packet.toVoiceNoteEntity(sessionId))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Malformed or unauthenticated voice-note packets are not persisted.
         }
     }
 
@@ -255,6 +293,22 @@ class ChatViewModel @Inject constructor(
             routeLabel = "маршрут не подтверждён"
         )
     }
+
+    private fun MeshPacket.toVoiceNoteEntity(sessionId: Long): ChatMessageEntity =
+        ChatMessageEntity(
+            packetId = packetId.toString(),
+            channelId = channelId,
+            senderId = senderId,
+            recipientId = recipientId,
+            conversationId = voiceNoteSessionKey(this, sessionId),
+            payloadType = payloadType.wireValue,
+            timestampEpochMillis = timestampEpochMillis,
+            encodedPacket = MeshPacketCodec.encode(this),
+            routeLabel = "voice-note"
+        )
+
+    private fun voiceNoteSessionKey(packet: MeshPacket, sessionId: Long): String =
+        "voice-note:${packet.channelId}:${packet.senderId}:$sessionId"
 
     private fun toUi(row: ChatMessageEntity): ChatMessageUi? = try {
         val packet = MeshPacketCodec.decode(row.encodedPacket)
@@ -278,6 +332,9 @@ class ChatViewModel @Inject constructor(
     companion object {
         private const val MAX_MESSAGE_CHARS = 4_000
         private const val NODE_ID_LENGTH = 16
+        private const val MAGIC_BYTES = 4
+        private const val VOICE_NOTE_SIGNAL_MAGIC = 0x564d4e31 // VMN1
+        private const val VOICE_FRAME_MAGIC = 0x564d5632 // VMV2
         private val NODE_ID_REGEX = Regex("[a-f0-9]{16}")
     }
 }
