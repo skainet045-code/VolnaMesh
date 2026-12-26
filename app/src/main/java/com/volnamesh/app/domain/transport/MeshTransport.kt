@@ -1,5 +1,6 @@
 package com.volnamesh.app.domain.transport
 
+import com.volnamesh.app.core.power.PowerProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -27,6 +28,9 @@ interface MeshTransport {
         batteryPercent: Int,
         batteryLow: Boolean
     ) = Unit
+
+    /** Effective power mode may override advertising/scanning and Internet relay policy. */
+    fun updatePowerProfile(profile: PowerProfile) = Unit
 
     suspend fun start()
     suspend fun stop()
