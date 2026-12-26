@@ -70,6 +70,7 @@ class PttAudioPlayer(
     // Access is synchronized because receive/stop may race during service shutdown.
     private val opusDecoders = LinkedHashMap<VoiceStreamKey, OpusVoiceCodec.Decoder>(16, 0.75f, true)
     private val voiceJitterBuffers = LinkedHashMap<VoiceStreamKey, VoiceJitterBuffer<PlayableFrame>>(16, 0.75f, true)
+    private val streamCodecs = LinkedHashMap<VoiceStreamKey, VoiceCodecId>(16, 0.75f, true)
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
     private val lastFrameAt = ConcurrentHashMap<String, Long>()
     private val voiceNoteRequests = Channel<VoiceNotePlaybackRequest>(capacity = 1)
@@ -130,6 +131,7 @@ class PttAudioPlayer(
 
                 val streamKey = VoiceStreamKey(packet.senderId, playable.sessionId)
                 synchronized(voiceJitterBuffers) {
+                    streamCodecs[streamKey] = playable.codec
                     val jitterBuffer = voiceJitterBuffers[streamKey]
                         ?: VoiceJitterBuffer<PlayableFrame>().also {
                             voiceJitterBuffers[streamKey] = it
@@ -153,8 +155,12 @@ class PttAudioPlayer(
      * Live PTT always has priority: a newly queued speaker interrupts archive playback
      * at the next audio-frame boundary.
      */
+    /**
+     * Parse the wire frame but defer stateful Opus decoding until the jitter buffer
+     * emits it in sequence order. Decoding packets in network-arrival order corrupts
+     * Opus predictor state when transports reorder packets.
+     */
     private fun decodePttFrame(senderId: String, plaintext: ByteArray): PlayableFrame? {
-        // Explicit magic keeps V3 decoding separate from legacy V2 frames.
         if (plaintext.size >= 4 &&
             plaintext[0] == 0x56.toByte() &&
             plaintext[1] == 0x4d.toByte() &&
@@ -163,36 +169,105 @@ class PttAudioPlayer(
         ) {
             val frame = runCatching { VoiceFrameV3Codec.decode(plaintext) }.getOrNull()
                 ?: return null
-            val pcm = when (frame.codec) {
-                VoiceCodecId.IMA_ADPCM ->
-                    runCatching { VoiceCodec.decode(frame.encodedAudio) }.getOrNull()
-                VoiceCodecId.OPUS -> {
-                    val key = VoiceStreamKey(senderId, frame.sessionId)
-                    val decoder = synchronized(opusDecoders) {
-                        opusDecoders[key] ?: OpusVoiceCodec.createDecoder().also {
-                            opusDecoders[key] = it
-                            while (opusDecoders.size > MAX_OPUS_DECODERS) {
-                                val oldest = opusDecoders.entries.iterator()
-                                if (oldest.hasNext()) {
-                                    oldest.next()
-                                    oldest.remove()
-                                }
-                            }
-                        }
-                    }
-                    runCatching { decoder.decode(frame.encodedAudio) }.getOrNull()
-                }
-            } ?: return null
-            if (pcm.size != frame.sampleCount) return null
-            return PlayableFrame(senderId, frame.sessionId, frame.sequenceNumber, frame.sampleRateHz, pcm)
+            return PlayableFrame(
+                senderId = senderId,
+                sessionId = frame.sessionId,
+                sequenceNumber = frame.sequenceNumber,
+                sampleRateHz = frame.sampleRateHz,
+                codec = frame.codec,
+                sampleCount = frame.sampleCount,
+                encodedAudio = frame.encodedAudio,
+                pcm = null
+            )
         }
 
         val legacy = runCatching { VoiceFrameCodec.decode(plaintext) }.getOrNull()
             ?: return null
-        val pcm = runCatching { VoiceCodec.decode(legacy.encodedAudio) }.getOrNull()
-            ?: return null
-        if (pcm.size != legacy.sampleCount) return null
-        return PlayableFrame(senderId, legacy.sessionId, legacy.sequenceNumber, legacy.sampleRateHz, pcm)
+        return PlayableFrame(
+            senderId = senderId,
+            sessionId = legacy.sessionId,
+            sequenceNumber = legacy.sequenceNumber,
+            sampleRateHz = legacy.sampleRateHz,
+            codec = VoiceCodecId.IMA_ADPCM,
+            sampleCount = legacy.sampleCount,
+            encodedAudio = legacy.encodedAudio,
+            pcm = null
+        )
+    }
+
+    private fun decodeOrderedFrame(frame: PlayableFrame): ShortArray? {
+        frame.pcm?.let { return it }
+        return when (frame.codec) {
+            VoiceCodecId.IMA_ADPCM -> runCatching {
+                VoiceCodec.decode(frame.encodedAudio)
+            }.getOrNull()
+            VoiceCodecId.OPUS -> {
+                val key = VoiceStreamKey(frame.senderId, frame.sessionId)
+                val decoder = synchronized(opusDecoders) {
+                    opusDecoders[key] ?: OpusVoiceCodec.createDecoder().also {
+                        opusDecoders[key] = it
+                        while (opusDecoders.size > MAX_OPUS_DECODERS) {
+                            val oldest = opusDecoders.entries.iterator()
+                            if (oldest.hasNext()) {
+                                oldest.next()
+                                oldest.remove()
+                            }
+                        }
+                    }
+                }
+                runCatching { decoder.decode(frame.encodedAudio) }.getOrNull()
+            }
+        }?.takeIf { it.size == frame.sampleCount }
+    }
+
+    private fun drainJitterBuffers() {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(voiceJitterBuffers) {
+            voiceJitterBuffers.forEach { (streamKey, buffer) ->
+                while (true) {
+                    when (val result = buffer.poll(now)) {
+                        is VoiceJitterBuffer.PollResult.Frame -> {
+                            val frame = result.value
+                            val pcm = decodeOrderedFrame(frame) ?: continue
+                            enqueueDecodedFrame(frame, pcm, now)
+                        }
+                        is VoiceJitterBuffer.PollResult.Gap -> {
+                            if (streamCodecs[streamKey] == VoiceCodecId.OPUS) {
+                                val decoder = synchronized(opusDecoders) { opusDecoders[streamKey] }
+                                if (decoder != null) {
+                                    val firstMissing = buffer.expectedSequence() - result.missingFrames
+                                    repeat(result.missingFrames.coerceAtMost(MAX_PLC_FRAMES_PER_GAP)) { index ->
+                                        val pcm = runCatching { decoder.concealLostFrame() }.getOrNull()
+                                            ?: return@repeat
+                                        val concealed = PlayableFrame(
+                                            senderId = streamKey.senderId,
+                                            sessionId = streamKey.sessionId,
+                                            sequenceNumber = firstMissing + index,
+                                            sampleRateHz = OpusVoiceCodec.SAMPLE_RATE_HZ,
+                                            codec = VoiceCodecId.OPUS,
+                                            sampleCount = pcm.size,
+                                            encodedAudio = ByteArray(0),
+                                            pcm = pcm
+                                        )
+                                        enqueueDecodedFrame(concealed, pcm, now)
+                                    }
+                                }
+                            }
+                        }
+                        null -> break
+                    }
+                }
+            }
+        }
+    }
+
+    private fun enqueueDecodedFrame(frame: PlayableFrame, pcm: ShortArray, now: Long) {
+        val playable = frame.copy(pcm = pcm)
+        val queueWasEmpty = speakerQueue.queuedFrameCount(frame.senderId) == 0
+        if (speakerQueue.offer(frame.senderId, playable)) {
+            if (queueWasEmpty) firstFrameAt[frame.senderId] = now
+            lastFrameAt[frame.senderId] = now
+        }
     }
 
     private fun drainJitterBuffers() {
@@ -248,6 +323,7 @@ class PttAudioPlayer(
         frameDeduplicator.clear()
         synchronized(opusDecoders) { opusDecoders.clear() }
         synchronized(voiceJitterBuffers) { voiceJitterBuffers.clear() }
+        synchronized(voiceJitterBuffers) { streamCodecs.clear() }
         firstFrameAt.clear()
         lastFrameAt.clear()
         mutableActiveSpeaker.value = null
@@ -454,7 +530,10 @@ class PttAudioPlayer(
         val sessionId: Long,
         val sequenceNumber: Long,
         val sampleRateHz: Int,
-        val pcm: ShortArray
+        val codec: VoiceCodecId,
+        val sampleCount: Int,
+        val encodedAudio: ByteArray,
+        val pcm: ShortArray?
     )
 
     companion object {
@@ -465,6 +544,7 @@ class PttAudioPlayer(
         private const val MAX_SPEAKERS = 4
         private const val MAX_SEEN_FRAME_IDENTITIES = 2_048
         private const val MAX_OPUS_DECODERS = 32
+        private const val MAX_PLC_FRAMES_PER_GAP = 3
         private const val MAX_COMPLETED_NOTES_REPLAY = 4
     }
 }
