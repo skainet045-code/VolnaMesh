@@ -302,7 +302,7 @@ class HybridTransportManager(
         // Survival permits only locally originated SOS; incoming packets are still received
         // and relayed by routeIncoming so the rest of the mesh remains useful.
         if (mutableEffectivePowerProfile.value.effective == PowerProfile.SURVIVAL &&
-            packet.payloadType != MeshPayloadType.SOS
+            packet.payloadType !in setOf(MeshPayloadType.SOS, MeshPayloadType.SOS_BEACON)
         ) return false
         val decision = try {
             router.accept(
