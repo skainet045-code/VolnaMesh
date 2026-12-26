@@ -14,6 +14,7 @@ import com.volnamesh.app.domain.audio.VoiceControlMessage
 import com.volnamesh.app.domain.audio.VoiceControlMessageCodec
 import com.volnamesh.app.domain.audio.VoiceControlType
 import com.volnamesh.app.domain.audio.VoiceNegotiationSessionStore
+import com.volnamesh.app.domain.audio.VoiceQualitySnapshot
 import com.volnamesh.app.domain.audio.VoiceNoteArchiveAbortPolicy
 import com.volnamesh.app.domain.audio.VoiceNoteArchiveRestorer
 import com.volnamesh.app.domain.audio.VoiceNoteSignal
@@ -122,6 +123,11 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             dao.observeConversationIds().collect { ids ->
                 mutableState.value = mutableState.value.copy(conversations = ids)
+            }
+        }
+        viewModelScope.launch {
+            audioPlayer.qualityReports.collect { report ->
+                sendVoiceQualityReport(report)
             }
         }
         viewModelScope.launch {
@@ -376,8 +382,41 @@ class ChatViewModel @Inject constructor(
                     nowEpochMillis = now
                 )
             }
-            VoiceControlType.QUALITY_REPORT -> Unit
+            VoiceControlType.QUALITY_REPORT -> {
+                if (packet.recipientId != localNodeId) return
+                if (!voiceNegotiation.isCurrentPeerSession(
+                        peerId = packet.senderId,
+                        channelId = message.channelId,
+                        sessionId = message.sessionId,
+                        nowEpochMillis = now
+                    )
+                ) return
+                recorder.applyRemoteVoiceQuality(
+                    sessionId = message.sessionId,
+                    lossPercent = message.lossPercent,
+                    jitterMillis = message.jitterMillis
+                )
+            }
         }
+    }
+
+    private suspend fun sendVoiceQualityReport(report: VoiceQualitySnapshot) {
+        val now = System.currentTimeMillis()
+        val message = VoiceControlMessage(
+            type = VoiceControlType.QUALITY_REPORT,
+            channelId = report.channelId,
+            sessionId = report.sessionId,
+            issuedAtEpochMillis = now,
+            expiresAtEpochMillis = now + 10_000L,
+            supportsAdpcm = true,
+            supportsOpus48Khz = true,
+            lossPercent = report.lossPercent,
+            jitterMillis = report.jitterMillis,
+            fecRecoveries = report.fecRecoveries,
+            plcFrames = report.plcFrames,
+            decodeErrors = report.decodeErrors
+        )
+        sendVoiceControl(message, report.senderId)
     }
 
     private suspend fun sendVoiceControl(
