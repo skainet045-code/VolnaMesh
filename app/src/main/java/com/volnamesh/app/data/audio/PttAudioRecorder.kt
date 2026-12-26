@@ -327,6 +327,10 @@ class PttAudioRecorder(
                         }
                         val sendStartedAt = SystemClock.elapsedRealtime()
                         val delivered = transportManager.send(packet)
+                        if (mode == CaptureMode.VOICE_NOTE && delivered) {
+                            // If this status write fails, the durable outbox safely retries the packet.
+                            runCatching { voiceNotePacketStore.markTransportAccepted(packet.packetId) }
+                        }
                         if (mode != CaptureMode.VOICE_NOTE) {
                             check(delivered) {
                                 "Не удалось передать аудиокадр " + (frameSequence + 1)
@@ -529,7 +533,11 @@ class PttAudioRecorder(
         )
         // Persist STARTED / FINISHED / ABORTED before any transport attempt.
         voiceNotePacketStore.persist(packet, signal.sessionId)
-        return transportManager.send(packet)
+        val accepted = transportManager.send(packet)
+        if (accepted) {
+            runCatching { voiceNotePacketStore.markTransportAccepted(packet.packetId) }
+        }
+        return accepted
     }
 
     private fun attachAudioEffects(recorder: AudioRecord) {
