@@ -100,6 +100,7 @@ class MeshForegroundService : Service() {
                 runCatching { audioRouteManager.stop() }
                 systemMonitor.stop()
                 microphoneForegroundEnabled = false
+                microphoneForegroundActive = false
                 releaseAudioWakeLock()
                 ServiceCompat.stopForeground(this@MeshForegroundService, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 serviceRunning = false
@@ -117,6 +118,7 @@ class MeshForegroundService : Service() {
         // microphone type until the service is explicitly stopped. AudioRecord is still opened
         // only for a PTT press and is closed on release.
         microphoneForegroundEnabled = microphoneForegroundEnabled || requestedMicrophone
+        microphoneForegroundActive = microphoneForegroundEnabled
 
         val foregroundTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
@@ -149,6 +151,7 @@ class MeshForegroundService : Service() {
 
     override fun onDestroy() {
         serviceRunning = false
+        microphoneForegroundActive = false
         hardwarePttTimeoutJob?.cancel()
         hardwarePttJob?.cancel()
         wakeLockRenewalJob?.cancel()
@@ -399,7 +402,9 @@ class MeshForegroundService : Service() {
 
     companion object {
         @Volatile private var serviceRunning = false
+        @Volatile private var microphoneForegroundActive = false
         val isRunning: Boolean get() = serviceRunning
+        val isMicrophoneForegroundEnabled: Boolean get() = microphoneForegroundActive
 
         private const val CHANNEL_ID = "volnamesh_active_radio"
         private const val NOTIFICATION_ID = 4101
