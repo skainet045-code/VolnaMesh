@@ -81,6 +81,7 @@ class PttAudioRecorder(
     private var noiseSuppressor: NoiseSuppressor? = null
     private var echoCanceler: AcousticEchoCanceler? = null
     private var sequenceNumber = 0L
+    private var activeSessionId = 0L
 
     init {
         require(nodeId.matches(Regex("[a-fA-F0-9]{16}"))) {
@@ -161,6 +162,7 @@ class PttAudioRecorder(
             activeRecorder = recorder
             activeMode = mode
             sequenceNumber = 0L
+            activeSessionId = (java.security.SecureRandom().nextLong() and Long.MAX_VALUE)
             mutableVoiceNoteMode.value = mode == CaptureMode.VOICE_NOTE
             mutableRecording.value = true
             transportManager.setPttActive(true)
@@ -177,6 +179,7 @@ class PttAudioRecorder(
                     for (samples in queue) {
                         val encodedAudio = VoiceCodec.encode(samples)
                         val voiceFrame = VoiceFrame(
+                            sessionId = activeSessionId,
                             sequenceNumber = sequenceNumber++,
                             sampleRateHz = sampleRateHz,
                             sampleCount = samples.size,
