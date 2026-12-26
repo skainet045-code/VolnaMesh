@@ -4,9 +4,14 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.volnamesh.app.domain.mesh.NodeIdentityFingerprint
 import java.nio.charset.StandardCharsets
+import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.PrivateKey
 import java.security.SecureRandom
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -14,8 +19,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Local anonymous node identity and encrypted profile storage.
- * The public node ID is an 8-byte random value; profile secrets are encrypted
- * with an Android Keystore AES-GCM key that is not exported from the device.
+ * The stable node ID is the first 8 bytes of SHA-256(device EC public key).
+ * The signing private key is generated and retained by Android Keystore.
  */
 class NodeIdentityStore(
     context: Context,
@@ -28,17 +33,27 @@ class NodeIdentityStore(
 
     @Synchronized
     fun getOrCreateNodeId(): String {
+        val derivedNodeId = NodeIdentityFingerprint.nodeIdForPublicKey(getSigningPublicKeyEncoded())
         val existing = preferences.getString(KEY_NODE_ID, null)
-        if (existing != null && NODE_ID_PATTERN.matches(existing)) return existing
+        if (existing != derivedNodeId) {
+            check(preferences.edit().putString(KEY_NODE_ID, derivedNodeId).commit()) {
+                "Unable to persist node identity"
+            }
+        }
+        return derivedNodeId
+    }
 
-        val bytes = ByteArray(NODE_ID_BYTES).also(secureRandom::nextBytes)
-        val nodeId = bytes.joinToString(separator = "") { byte ->
-            "%02x".format(byte.toInt() and 0xff)
-        }
-        check(preferences.edit().putString(KEY_NODE_ID, nodeId).commit()) {
-            "Unable to persist node identity"
-        }
-        return nodeId
+    @Synchronized
+    fun getSigningPublicKeyEncoded(): ByteArray =
+        loadOrCreateSigningKeyPair().public.encoded.copyOf()
+
+    @Synchronized
+    fun signWithDeviceKey(message: ByteArray): ByteArray {
+        require(message.isNotEmpty()) { "Signing input must not be empty" }
+        val signer = Signature.getInstance(SIGNATURE_ALGORITHM)
+        signer.initSign(loadOrCreateSigningKeyPair().private, secureRandom)
+        signer.update(message)
+        return signer.sign()
     }
 
     @Synchronized
@@ -83,15 +98,38 @@ class NodeIdentityStore(
         preferences.edit().remove(PROFILE_PREFIX + name).apply()
     }
 
+    private fun loadOrCreateSigningKeyPair(): java.security.KeyPair {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existingPrivateKey = keyStore.getKey(SIGNING_KEY_ALIAS, null) as? PrivateKey
+        val existingCertificate = keyStore.getCertificate(SIGNING_KEY_ALIAS)
+        if (existingPrivateKey != null && existingCertificate != null) {
+            return java.security.KeyPair(existingCertificate.publicKey, existingPrivateKey)
+        }
+
+        return KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE).run {
+            initialize(
+                KeyGenParameterSpec.Builder(
+                    SIGNING_KEY_ALIAS,
+                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+                )
+                    .setAlgorithmParameterSpec(ECGenParameterSpec(EC_CURVE))
+                    .setDigests(KeyProperties.DIGEST_SHA256)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+            )
+            generateKeyPair()
+        }
+    }
+
     private fun getOrCreateEncryptionKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        val existing = keyStore.getKey(ENCRYPTION_KEY_ALIAS, null) as? SecretKey
         if (existing != null) return existing
 
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
             init(
                 KeyGenParameterSpec.Builder(
-                    KEY_ALIAS,
+                    ENCRYPTION_KEY_ALIAS,
                     KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
                 )
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -107,14 +145,15 @@ class NodeIdentityStore(
         private const val PREFERENCES_NAME = "volnamesh_identity"
         private const val KEY_NODE_ID = "node_id"
         private const val PROFILE_PREFIX = "encrypted_profile:"
-        private const val KEY_ALIAS = "volnamesh_profile_aes_gcm_v1"
+        private const val SIGNING_KEY_ALIAS = "volnamesh_device_signing_ec_p256_v1"
+        private const val ENCRYPTION_KEY_ALIAS = "volnamesh_profile_aes_gcm_v1"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
-        private const val NODE_ID_BYTES = 8
+        private const val SIGNATURE_ALGORITHM = "SHA256withECDSA"
+        private const val EC_CURVE = "secp256r1"
         private const val GCM_NONCE_BYTES = 12
         private const val GCM_TAG_BITS = 128
         private const val GCM_TAG_BYTES = GCM_TAG_BITS / 8
-        private val NODE_ID_PATTERN = Regex("[a-f0-9]{16}")
         private val PROFILE_KEY_PATTERN = Regex("[A-Za-z0-9_.-]{1,64}")
     }
 }
