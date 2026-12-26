@@ -14,6 +14,7 @@ import android.media.audiofx.NoiseSuppressor
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.core.crypto.ChannelKeyProvider
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
+import com.volnamesh.app.data.chat.VoiceNotePacketStore
 import com.volnamesh.app.domain.audio.VoiceCodec
 import com.volnamesh.app.domain.audio.AdaptiveVoiceController
 import com.volnamesh.app.domain.audio.OpusVoiceCodec
@@ -40,8 +41,6 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -52,8 +51,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.math.log10
 import kotlin.math.sqrt
 import javax.crypto.SecretKey
-
-data class SentVoiceNotePacket(val packet: MeshPacket, val sessionId: Long)
 
 /**
  * Captures mono PCM16 through VOICE_COMMUNICATION and sends IMA ADPCM Mesh frames.
@@ -66,6 +63,7 @@ class PttAudioRecorder(
     private val channelKeys: ChannelKeyProvider,
     private val packetEncryption: MeshPacketEncryption,
     private val transportManager: HybridTransportManager,
+    private val voiceNotePacketStore: VoiceNotePacketStore,
     private val rogerBeep: RogerBeep = RogerBeep(context),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val sampleRateHz: Int = SAMPLE_RATE_HZ,
@@ -95,13 +93,6 @@ class PttAudioRecorder(
 
     private val mutableVoiceNoteMode = MutableStateFlow(false)
     val isVoiceNoteMode: StateFlow<Boolean> = mutableVoiceNoteMode.asStateFlow()
-    private val mutableSentVoiceNotePackets = MutableSharedFlow<SentVoiceNotePacket>(
-        extraBufferCapacity = 64,
-        onBufferOverflow = BufferOverflow.SUSPEND
-    )
-    val sentVoiceNotePackets: SharedFlow<SentVoiceNotePacket> =
-        mutableSentVoiceNotePackets
-
     @Volatile
     private var activeRecorder: AudioRecord? = null
 
@@ -330,13 +321,13 @@ class PttAudioRecorder(
                             channelId = channelId,
                             payloadType = payloadType
                         )
+                        if (mode == CaptureMode.VOICE_NOTE) {
+                            // Commit the encrypted archive packet before attempting network delivery.
+                            voiceNotePacketStore.persist(packet, sessionId)
+                        }
                         val sendStartedAt = SystemClock.elapsedRealtime()
                         val delivered = transportManager.send(packet)
-                        if (mode == CaptureMode.VOICE_NOTE) {
-                            // Persist the encrypted ADPCM frame locally even when no Mesh route
-                            // is currently available; transport delivery remains best-effort.
-                            mutableSentVoiceNotePackets.emit(SentVoiceNotePacket(packet, sessionId))
-                        } else {
+                        if (mode != CaptureMode.VOICE_NOTE) {
                             check(delivered) {
                                 "Не удалось передать аудиокадр " + (frameSequence + 1)
                             }
@@ -536,10 +527,9 @@ class PttAudioRecorder(
             channelId = channelId,
             payloadType = MeshPayloadType.VOICE_NOTE
         )
-        val sent = transportManager.send(packet)
-        // Store STARTED / FINISHED / ABORTED controls locally as part of the archive.
-        mutableSentVoiceNotePackets.emit(SentVoiceNotePacket(packet, signal.sessionId))
-        return sent
+        // Persist STARTED / FINISHED / ABORTED before any transport attempt.
+        voiceNotePacketStore.persist(packet, signal.sessionId)
+        return transportManager.send(packet)
     }
 
     private fun attachAudioEffects(recorder: AudioRecord) {
