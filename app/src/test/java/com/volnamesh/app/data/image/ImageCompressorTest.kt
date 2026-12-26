@@ -2,7 +2,6 @@ package com.volnamesh.app.data.image
 
 import android.graphics.Bitmap
 import android.net.Uri
-import androidx.test.core.app.ApplicationProvider
 import android.content.Context
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
@@ -19,7 +18,7 @@ import kotlin.random.Random
 class ImageCompressorTest {
     @Test
     fun compressesPhotoToAtMost48KiBAnd800Pixels() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        val context = org.robolectric.RuntimeEnvironment.getApplication() as Context
         val source = File.createTempFile("volnamesh-image-test", ".jpg", context.cacheDir)
         try {
             val bitmap = Bitmap.createBitmap(1_200, 900, Bitmap.Config.ARGB_8888)
