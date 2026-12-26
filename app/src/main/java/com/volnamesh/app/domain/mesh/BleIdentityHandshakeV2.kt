@@ -38,7 +38,7 @@ enum class BleHandshakeRole(val wireValue: Int) {
 
     companion object {
         fun fromWire(value: Int): BleHandshakeRole =
-            entries.firstOrNull { it.wireValue == value }
+            values().firstOrNull { it.wireValue == value }
                 ?: throw IllegalArgumentException("Invalid BLE handshake role")
     }
 }
