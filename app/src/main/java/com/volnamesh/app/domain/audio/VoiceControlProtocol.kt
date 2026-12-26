@@ -164,7 +164,8 @@ class VoiceNegotiationLedger {
     }
 
     @Synchronized
-    fun selectedCodec(nowEpochMillis: Long): VoiceCodecId {
+    fun selectedCodec(channelId: Int, nowEpochMillis: Long): VoiceCodecId {
+        if (this.channelId != channelId) return VoiceCodecId.IMA_ADPCM
         if (!rosterComplete || nowEpochMillis > expiresAtEpochMillis || intendedPeers.isEmpty()) {
             return VoiceCodecId.IMA_ADPCM
         }
