@@ -14,6 +14,8 @@ import android.location.Location
 import android.location.LocationManager
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -50,6 +52,7 @@ import com.volnamesh.app.domain.mesh.SosLocationPayload
 import com.volnamesh.app.domain.mesh.SosLocationPayloadCodec
 import com.volnamesh.app.domain.mesh.SignedSosEnvelope
 import com.volnamesh.app.domain.mesh.SignedSosEnvelopeCodec
+import com.volnamesh.app.domain.mesh.SosFreshnessPolicy
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.domain.audio.PttKeyAction
@@ -98,6 +101,7 @@ class MeshForegroundService : Service() {
     private var managerStartJob: Job? = null
     private var voiceNoteOutboxRetryJob: Job? = null
     private var incomingInboxJob: Job? = null
+    private var incomingSosAlertJob: Job? = null
     private var notificationJob: Job? = null
     private var hardwarePttJob: Job? = null
     private var wakeLockObserverJob: Job? = null
@@ -153,6 +157,8 @@ class MeshForegroundService : Service() {
                 voiceNoteOutboxRetryJob = null
                 incomingInboxJob?.cancel()
                 incomingInboxJob = null
+                incomingSosAlertJob?.cancel()
+                incomingSosAlertJob = null
                 runCatching { pttAudioRecorder.stop(downgradeForegroundService = false) }
                 runCatching { pttAudioPlayer.stop() }
                 runCatching { transportManager.stop() }
@@ -213,6 +219,7 @@ class MeshForegroundService : Service() {
                 try {
                     transportManager.start()
                     startIncomingInboxPersistence()
+                    startIncomingSosAlerts()
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (exception: Exception) {
@@ -378,6 +385,58 @@ class MeshForegroundService : Service() {
             .maxByOrNull { it.time }
     }
 
+    private fun startIncomingSosAlerts() {
+        if (incomingSosAlertJob?.isActive == true) return
+        incomingSosAlertJob = serviceScope.launch(Dispatchers.IO) {
+            transportManager.incomingPackets.collect { packet ->
+                if (packet.payloadType !in setOf(MeshPayloadType.SOS, MeshPayloadType.SOS_BEACON) ||
+                    packet.channelId == 1 ||
+                    packet.senderId == identityStore.getOrCreateNodeId()
+                ) return@collect
+                val key = channelKeys.keyFor(packet.channelId) ?: return@collect
+                val payload = runCatching {
+                    SignedSosEnvelopeCodec.verifyAndDecode(
+                        encoded = packetEncryption.open(packet, key),
+                        expectedSenderNodeId = packet.senderId,
+                        expectedPacketId = packet.packetId,
+                        expectedChannelId = packet.channelId
+                    )
+                }.getOrNull() ?: return@collect
+                val now = System.currentTimeMillis()
+                if (!SosFreshnessPolicy.isFresh(
+                        createdAtEpochMillis = payload.createdAtEpochMillis,
+                        nowEpochMillis = now,
+                        maxAgeMillis = SOS_ALERT_MAX_AGE_MILLIS,
+                        futureToleranceMillis = SOS_ALERT_FUTURE_TOLERANCE_MILLIS
+                    )
+                ) return@collect
+                playIncomingSosAlert(packet.senderId)
+            }
+        }
+    }
+
+    private fun playIncomingSosAlert(senderId: String) {
+        val tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 85) }.getOrNull()
+        tone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 900)
+        runCatching {
+            val effect = VibrationEffect.createWaveform(
+                longArrayOf(0L, 300L, 150L, 450L),
+                -1
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator?.vibrate(effect)
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Vibrator::class.java)?.vibrate(effect)
+            }
+        }
+        serviceScope.launch {
+            delay(950L)
+            tone?.release()
+        }
+        showPttMessage("ТРЕВОГА SOS • проверенный маяк от узла $senderId")
+    }
+
     private fun startIncomingInboxPersistence() {
         if (incomingInboxJob?.isActive == true) return
         incomingInboxJob = serviceScope.launch(Dispatchers.IO) {
@@ -475,6 +534,7 @@ class MeshForegroundService : Service() {
         wakeLockObserverJob?.cancel()
         notificationJob?.cancel()
         incomingInboxJob?.cancel()
+        incomingSosAlertJob?.cancel()
         runCatching { mediaSession?.isActive = false }
         runCatching { mediaSession?.release() }
         mediaSession = null
@@ -740,6 +800,8 @@ class MeshForegroundService : Service() {
         private const val AUDIO_WAKE_LOCK_TIMEOUT_MILLIS = 5 * 60 * 1_000L
         private const val AUDIO_WAKE_LOCK_RENEW_INTERVAL_MILLIS = 2 * 60 * 1_000L
         private const val MAX_BATTERY_BEACON_LOCATION_AGE_MILLIS = 15 * 60 * 1_000L
+        private const val SOS_ALERT_MAX_AGE_MILLIS = 5 * 60 * 1_000L
+        private const val SOS_ALERT_FUTURE_TOLERANCE_MILLIS = 30_000L
 
         fun createStartIntent(
             context: Context,
