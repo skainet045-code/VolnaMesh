@@ -26,7 +26,7 @@ class VoiceFrameDeduplicatorTest {
         val deduplicator = VoiceFrameDeduplicator(maxEntries = 2)
         assertTrue(deduplicator.accept("a", 1L, 1L))
         assertTrue(deduplicator.accept("b", 1L, 1L))
-        assertTrue(deduplicator.accept("a", 1L, 1L)) // refresh A
+        assertFalse(deduplicator.accept("a", 1L, 1L)) // duplicate is rejected while refreshing A
         assertTrue(deduplicator.accept("c", 1L, 1L)) // evict B
         assertFalse(deduplicator.accept("a", 1L, 1L))
         assertTrue(deduplicator.accept("b", 1L, 1L))
