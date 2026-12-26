@@ -659,6 +659,17 @@ class BleMeshTransport(
 
     private fun createGattCallback(address: String) = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+            if (!running) {
+                connectingAddresses.remove(address)
+                val peer = connectedGattPeers[address]
+                if (peer?.gatt === gatt) {
+                    connectedGattPeers.remove(address, peer)
+                    peer.pendingWrite?.complete(false)
+                }
+                runCatching { gatt.close() }
+                updatePeerCount()
+                return
+            }
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 val peer = connectedGattPeers[address] ?: GattPeer(gatt).also {
                     connectedGattPeers[address] = it
@@ -759,6 +770,11 @@ class BleMeshTransport(
             status: Int,
             newState: Int
         ) {
+            if (!running) {
+                serverPeers.remove(device.address)
+                updatePeerCount()
+                return
+            }
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 serverPeers.add(device.address)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
