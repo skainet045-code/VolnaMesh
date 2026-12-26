@@ -1,5 +1,8 @@
 package com.volnamesh.app.ui.screens.chat
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -85,6 +88,12 @@ fun ChatScreen(
         val uri = cameraUri
         cameraUri = null
         if (saved && uri != null) viewModel.sendPhoto(uri)
+    }
+    val galleryPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) expandedPhoto?.let(viewModel::saveImageToGallery)
+        else viewModel.reportUiError("Разрешение на запись в галерею не предоставлено.")
     }
     val voiceElapsedSeconds by produceState(0, state.recordingVoiceNote) {
         value = 0
@@ -343,7 +352,18 @@ fun ChatScreen(
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { viewModel.saveImageToGallery(message) }) {
+                    Button(onClick = {
+                        if (Build.VERSION.SDK_INT < 29 &&
+                            androidx.core.content.ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            galleryPermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        } else {
+                            viewModel.saveImageToGallery(message)
+                        }
+                    }) {
                         Text("СОХРАНИТЬ")
                     }
                     OutlinedButton(onClick = { expandedPhoto = null }) {
