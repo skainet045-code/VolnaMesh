@@ -266,6 +266,7 @@ class PttAudioPlayer(
                                 } else {
                                     val concealed = runCatching { decoder.concealLostFrame() }.getOrNull()
                                     if (concealed != null) {
+                                        qualityTelemetryFor(streamKey)?.onPlc()
                                         val recoveredFrame = frame.copy(
                                             sequenceNumber = missingSequence,
                                             sampleCount = concealed.size,
