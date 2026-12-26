@@ -678,27 +678,43 @@ class BleMeshTransport(
                 updatePeerCount()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 connectingAddresses.remove(address)
-                connectedGattPeers.remove(address)?.pendingWrite?.complete(false)
+                val peer = connectedGattPeers[address]
+                // A delayed callback from an old GATT instance must not evict a newer link
+                // that has already reconnected using the same Bluetooth address.
+                if (peer?.gatt === gatt) {
+                    connectedGattPeers.remove(address, peer)
+                    peer.pendingWrite?.complete(false)
+                }
                 runCatching { gatt.close() }
                 updatePeerCount()
             }
         }
 
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
-            if (status != BluetoothGatt.GATT_SUCCESS) return
-            val characteristic = gatt.getService(SERVICE_UUID)
-                ?.getCharacteristic(PACKET_CHARACTERISTIC_UUID)
             val peer = connectedGattPeers[address] ?: return
+            if (peer.gatt !== gatt) return
+            val characteristic = if (status == BluetoothGatt.GATT_SUCCESS) {
+                gatt.getService(SERVICE_UUID)
+                    ?.getCharacteristic(PACKET_CHARACTERISTIC_UUID)
+            } else {
+                null
+            }
             if (characteristic == null) {
+                connectedGattPeers.remove(address, peer)
+                peer.pendingWrite?.complete(false)
                 runCatching { gatt.disconnect() }
+                runCatching { gatt.close() }
+                updatePeerCount()
                 return
             }
             peer.characteristic = characteristic
+            updatePeerCount()
         }
 
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
-            if (status == BluetoothGatt.GATT_SUCCESS) {
-                connectedGattPeers[address]?.mtu = mtu
+            val peer = connectedGattPeers[address] ?: return
+            if (peer.gatt === gatt && status == BluetoothGatt.GATT_SUCCESS) {
+                peer.mtu = mtu
             }
         }
 
@@ -717,7 +733,9 @@ class BleMeshTransport(
             characteristic: BluetoothGattCharacteristic,
             status: Int
         ) {
-            connectedGattPeers[address]?.pendingWrite
+            connectedGattPeers[address]
+                ?.takeIf { it.gatt === gatt }
+                ?.pendingWrite
                 ?.complete(status == BluetoothGatt.GATT_SUCCESS)
         }
     }
