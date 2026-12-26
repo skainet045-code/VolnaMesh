@@ -181,6 +181,25 @@ fun ChatScreen(
                         Text("WEBP • ${message.imageBytes.size / 1024} КБ", style = MaterialTheme.typography.labelSmall)
                     } else {
                         Text(message.text)
+                        state.translatedMessages[message.packetId]?.let { translated ->
+                            Text(
+                                translated,
+                                color = MaterialTheme.colorScheme.tertiary,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        if (!message.outgoing && message.text.isNotBlank() &&
+                            state.translatedMessages[message.packetId] == null
+                        ) {
+                            TextButton(
+                                onClick = { viewModel.translateMessage(message) },
+                                enabled = message.packetId !in state.translatingMessageIds
+                            ) {
+                                Text(
+                                    if (message.packetId in state.translatingMessageIds) "ПЕРЕВОД…" else "ПЕРЕВЕСТИ ОФЛАЙН"
+                                )
+                            }
+                        }
                     }
                     Text(
                         "${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(message.timestampEpochMillis))} • ${message.routeLabel}",
