@@ -54,6 +54,7 @@ class PttAudioRecorder(
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lifecycleMutex = Mutex()
+    private val sessionRandom = java.security.SecureRandom()
 
     private val mutableLevel = MutableStateFlow(0f)
     val audioLevel: StateFlow<Float> = mutableLevel.asStateFlow()
@@ -162,7 +163,7 @@ class PttAudioRecorder(
             activeRecorder = recorder
             activeMode = mode
             sequenceNumber = 0L
-            activeSessionId = (java.security.SecureRandom().nextLong() and Long.MAX_VALUE)
+            activeSessionId = (sessionRandom.nextLong() and Long.MAX_VALUE)
             mutableVoiceNoteMode.value = mode == CaptureMode.VOICE_NOTE
             mutableRecording.value = true
             transportManager.setPttActive(true)
