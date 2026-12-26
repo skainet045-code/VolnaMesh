@@ -43,7 +43,7 @@ class InternetMqttTransport(
     private val brokerPool: PublicBrokerPool = PublicBrokerPool(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val identityStore: MqttIdentityStore? = null,
-    private val localNodeId: String? = null
+    initialNodeId: String? = null
 ) : MeshTransport {
     init {
         require(clientId.matches(Regex("[A-Za-z0-9_-]{1,23}"))) {
@@ -64,6 +64,7 @@ class InternetMqttTransport(
 
     private val topicResolver = MqttTopicResolver()
     @Volatile private var activeClientId: String = clientId
+    @Volatile private var localNodeId: String? = initialNodeId
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val reconnectSignals = Channel<Unit>(Channel.CONFLATED)
@@ -92,7 +93,9 @@ class InternetMqttTransport(
     override suspend fun start() {
         if (running) return
         activeClientId = identityStore?.getOrCreateClientId() ?: clientId
-        localNodeId?.let(MqttIdentityFactory::validateSenderId)
+        localNodeId = localNodeId?.let { nodeId ->
+            identityStore?.getOrCreateSenderId(nodeId) ?: MqttIdentityFactory.validateSenderId(nodeId)
+        }
         running = true
         mutableState.value = TransportStatus.CONNECTING
         connectionJob = scope.launch { connectionLoop() }
