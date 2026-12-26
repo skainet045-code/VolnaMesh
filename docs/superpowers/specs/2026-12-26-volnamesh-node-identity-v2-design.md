@@ -148,11 +148,14 @@ The v1 legacy ID is the same 8-byte prefix, preserving the current derivation an
 - This remains a domain state machine, not yet wired to Android GATT callbacks or packet routing. Until that integration is complete, existing BLE peers must be treated as unauthenticated. No production transport behavior is changed in this increment.
 
 
-## First Android GATT identity exchange increment
+## Android GATT mutual identity handshake integration
 
-- `BleMeshTransport` now registers a separate read-only `IDENTITY_CHARACTERISTIC_UUID` alongside the existing packet-write characteristic. Existing packet framing is unchanged.
-- For each inbound GATT server connection, the transport creates a fresh VMH2 hello using the local Android Keystore public key and a new 32-byte `SecureRandom` nonce. The hello is retained only for that connection and removed on disconnect/transport stop.
-- The GATT server serves the hello through characteristic reads, including offset reads for long values.
-- The GATT client discovers the optional identity characteristic, reads it, decodes the VMH2 frame, and verifies the 128-bit public-key fingerprint and P-256 key before storing it as an observed (not authenticated) peer identity.
-- A malformed, invalid, or self-identity hello causes that client-side GATT link to be retired. Older peers without the new characteristic can still connect as legacy peers.
-- Critical boundary: this is only server-identity observation, not mutual authentication. The packet characteristic and packet routing are not yet gated by the handshake. No UI or transport status should describe these links as cryptographically authenticated. The next increment must add client hello/proof exchange, server proof response, per-connection mutual state, and an authenticated-only packet gate before claiming authenticated BLE.
+- `BleMeshTransport` registers a dedicated read/write identity characteristic next to the existing packet-write characteristic. Packet fragment encoding remains unchanged.
+- The GATT server creates one VMH2 hello per connection, using its Android Keystore public key and a fresh 32-byte `SecureRandom` nonce. The exact hello is retained and reused in the responder transcript; it is not regenerated during proof processing.
+- The GATT client reads the server hello, creates its own fresh hello, and writes it. The server verifies the client hello and returns its role-bound VMP2 proof on the next characteristic read.
+- The client verifies the server proof, writes its own proof, and becomes locally authenticated only after the GATT write response succeeds. The server becomes authenticated only after it verifies that client proof.
+- Client-side incomplete handshakes have a 10-second timeout. Server-side incomplete sessions are expired by the peer-expiry loop. Disconnect/stop clears per-connection session material.
+- Outbound packet fragments are sent only to authenticated client-side peers. The GATT server rejects inbound packet fragments until that address has completed the responder-side proof check. Authenticated peer counts exclude unauthenticated/legacy GATT links.
+- A peer without the identity characteristic may still establish a legacy GATT connection, but packet exchange is deliberately disabled for that link; there is no silent unauthenticated fallback.
+- The domain state machine tests cover role-bound mutual proof, nonce/transcript binding, spoofed IDs, timeout, and replay/duplicate proof rejection. GitHub Actions must still pass for the integrated Android transport code.
+- Physical two-device validation remains outstanding. This integration is not yet proven across OEM Bluetooth stacks, MTU variations, or real radio conditions; do not claim device-level verification.
