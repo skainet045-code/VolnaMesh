@@ -696,13 +696,13 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun resolveReplyLanguage(state: ChatUiState): String? {
-        val cached = if (state.tab == ChatTab.PRIVATE) {
-            state.selectedPeerId?.let(replyLanguageByPeer::get)?.second
-        } else {
-            replyLanguageByChannel[state.channelId]?.second
-        }
-        if (cached != null) return cached
         val latestIncoming = state.messages.lastOrNull { !it.outgoing && it.text.isNotBlank() } ?: return null
+        val cached = if (state.tab == ChatTab.PRIVATE) {
+            state.selectedPeerId?.let(replyLanguageByPeer::get)
+        } else {
+            replyLanguageByChannel[state.channelId]
+        }
+        if (cached != null && cached.first >= latestIncoming.timestampEpochMillis) return cached.second
         val detected = withContext(Dispatchers.IO) { translator.detectLanguage(latestIncoming.text) }
         if (detected != null) {
             rememberReplyLanguage(
