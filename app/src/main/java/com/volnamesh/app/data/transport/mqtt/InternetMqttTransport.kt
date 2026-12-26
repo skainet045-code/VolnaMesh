@@ -149,7 +149,16 @@ class InternetMqttTransport(
             while (reconnectSignals.tryReceive().isSuccess) Unit
             mutableState.value = TransportStatus.CONNECTING
 
-            if (connectUsingBrokerPool()) {
+            val connected = try {
+                connectUsingBrokerPool()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableDiagnosticMessage.value = describeConnectionFailure("MQTT-клиент", error)
+                    .take(MAX_DIAGNOSTIC_LENGTH)
+                false
+            }
+            if (connected) {
                 mutableDiagnosticMessage.value = null
                 mutableState.value = TransportStatus.CONNECTED
                 backoffMs = INITIAL_BACKOFF_MS
@@ -172,33 +181,34 @@ class InternetMqttTransport(
         ordered.forEach { endpoint ->
             if (!running) return false
             val endpointIndex = brokerPool.brokers.indexOf(endpoint)
-            val candidate = MqttAsyncClient(endpoint.serverUri, activeClientId, MemoryPersistence())
-            candidate.setCallback(createCallback())
-
+            var candidate: MqttAsyncClient? = null
             try {
+                candidate = MqttAsyncClient(endpoint.serverUri, activeClientId, MemoryPersistence())
+                candidate.setCallback(createCallback())
                 withContext(dispatcher) {
-                    candidate.connect(createConnectOptions()).waitForCompletion(CONNECT_TIMEOUT_MS)
+                    candidate?.connect(createConnectOptions())?.waitForCompletion(CONNECT_TIMEOUT_MS)
                     subscriptionTopics().forEach { topic ->
-                        candidate.subscribe(topic, MESSAGE_QOS).waitForCompletion(SUBSCRIBE_TIMEOUT_MS)
+                        candidate?.subscribe(topic, MESSAGE_QOS)?.waitForCompletion(SUBSCRIBE_TIMEOUT_MS)
                     }
                 }
 
-                if (!running || !candidate.isConnected) {
-                    withContext(dispatcher) { runCatching { candidate.close() } }
+                val connectedClient = candidate
+                if (!running || connectedClient == null || !connectedClient.isConnected) {
+                    withContext(dispatcher) { runCatching { connectedClient?.close() } }
                     return false
                 }
 
-                mqttClient = candidate
+                mqttClient = connectedClient
                 nextBrokerIndex = brokerPool.nextIndex(endpointIndex)
                 return true
             } catch (cancelled: CancellationException) {
-                withContext(dispatcher) { runCatching { candidate.close() } }
+                withContext(dispatcher) { runCatching { candidate?.close() } }
                 throw cancelled
             } catch (exception: Exception) {
                 failures += describeConnectionFailure(endpoint.host, exception)
                 withContext(dispatcher) {
-                    runCatching { candidate.disconnectForcibly(0L, 500L) }
-                    runCatching { candidate.close() }
+                    runCatching { candidate?.disconnectForcibly(0L, 500L) }
+                    runCatching { candidate?.close() }
                 }
             }
         }
