@@ -224,7 +224,11 @@ class WifiDirectTransport(
                     peers = targets,
                     payload = encodedPacket,
                     isCurrent = { socket ->
-                        sendingToGroupPeers || activeSocket === socket
+                        if (sendingToGroupPeers) {
+                            serverPeerSockets.containsKey(socket)
+                        } else {
+                            activeSocket === socket
+                        }
                     }
                 )
                 result.failedSockets.forEach { socket ->
