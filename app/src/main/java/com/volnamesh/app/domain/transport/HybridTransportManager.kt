@@ -159,10 +159,20 @@ class HybridTransportManager(
         val startedLocalTransports = mutableListOf<MeshTransport>()
 
         try {
+            // BLE and Wi-Fi Direct are independent radios. A missing permission,
+            // disabled adapter, or unsupported radio must not tear down the other path.
             listOf(bleTransport, wifiTransport).forEach { transport ->
-                transport.start()
-                startedLocalTransports += transport
+                try {
+                    transport.start()
+                    startedLocalTransports += transport
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // The transport exposes FAILED/STOPPED state; keep the other radio alive.
+                }
             }
+            // The coordinator is ready even if no radio is currently available. This lets
+            // local recording/outbox work continue while the UI reports unavailable links.
             started = true
 
             transportList.forEach { transport ->
