@@ -143,9 +143,25 @@ fun ChatScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
+                    if (state.recordingPtt) viewModel.stopPushToTalk()
+                    else viewModel.startPushToTalk()
+                },
+                enabled = !state.recordingVoiceNote && !state.negotiatingPtt
+            ) {
+                Text(
+                    when {
+                        state.negotiatingPtt -> "HD…"
+                        state.recordingPtt -> "■ PTT"
+                        else -> "🎙 PTT"
+                    }
+                )
+            }
+            Button(
+                onClick = {
                     if (state.recordingVoiceNote) viewModel.stopVoiceNote()
                     else viewModel.startVoiceNote()
-                }
+                },
+                enabled = !state.recordingPtt && !state.negotiatingPtt
             ) { Text(if (state.recordingVoiceNote) "■" else "●") }
             OutlinedTextField(
                 value = state.draft,
