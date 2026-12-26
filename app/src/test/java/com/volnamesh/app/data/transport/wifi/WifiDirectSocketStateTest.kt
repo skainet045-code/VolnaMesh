@@ -40,6 +40,26 @@ class WifiDirectSocketStateTest {
     }
 
     @Test
+    fun closesAndUnregistersAllGroupOwnerPeersOnRoleTransition() {
+        ServerSocket(0).use { server ->
+            val peers = linkedMapOf<Socket, Unit>()
+            repeat(2) {
+                Socket("127.0.0.1", server.localPort).also { client ->
+                    val accepted = server.accept()
+                    peers[accepted] = Unit
+                    client.close()
+                }
+            }
+
+            val sockets = peers.keys.toList()
+            WifiDirectSocketState.closeServerPeerSockets(peers)
+
+            assertTrue(peers.isEmpty())
+            assertTrue(sockets.all { it.isClosed })
+        }
+    }
+
+    @Test
     fun ignoresClosedGroupOwnerPeerSocket() {
         ServerSocket(0).use { server ->
             Socket("127.0.0.1", server.localPort).use {
