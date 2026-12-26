@@ -76,7 +76,7 @@ object SignedSosEnvelopeCodec {
         require(buffer.int == MAGIC) { "Invalid signed SOS envelope magic" }
         require(buffer.get() == VERSION) { "Unsupported signed SOS envelope version" }
 
-        val nodeIdBytes = ByteArray(NODE_ID_BYTES).also(buffer::get)
+        val nodeIdBytes = ByteArray(NODE_ID_BYTES).also { buffer.get(it) }
         val senderNodeId = nodeIdBytes.joinToString(separator = "") { byte ->
             "%02x".format(byte.toInt() and 0xff)
         }
@@ -85,21 +85,21 @@ object SignedSosEnvelopeCodec {
         require(publicKeyLength in 1..MAX_PUBLIC_KEY_BYTES && publicKeyLength <= buffer.remaining()) {
             "Invalid signed SOS public key length"
         }
-        val publicKey = ByteArray(publicKeyLength).also(buffer::get)
+        val publicKey = ByteArray(publicKeyLength).also { buffer.get(it) }
 
         require(buffer.remaining() >= 2) { "Missing signed SOS payload length" }
         val payloadLength = buffer.short.toInt() and 0xffff
         require(payloadLength == SosLocationPayloadCodec.ENCODED_BYTES &&
             payloadLength <= buffer.remaining()
         ) { "Invalid signed SOS payload length" }
-        val payload = ByteArray(payloadLength).also(buffer::get)
+        val payload = ByteArray(payloadLength).also { buffer.get(it) }
 
         require(buffer.remaining() >= 2) { "Missing signed SOS signature length" }
         val signatureLength = buffer.short.toInt() and 0xffff
         require(signatureLength in 1..MAX_SIGNATURE_BYTES && signatureLength == buffer.remaining()) {
             "Invalid signed SOS signature length"
         }
-        val signature = ByteArray(signatureLength).also(buffer::get)
+        val signature = ByteArray(signatureLength).also { buffer.get(it) }
 
         return SignedSosEnvelope(senderNodeId, publicKey, payload, signature)
     }
