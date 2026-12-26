@@ -4,8 +4,12 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.AlgorithmParameters
 import java.security.KeyFactory
 import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.interfaces.ECPublicKey
 import java.security.spec.X509EncodedKeySpec
 import java.util.UUID
 
@@ -149,6 +153,9 @@ object SignedSosEnvelopeCodec {
 
         val publicKey = KeyFactory.getInstance("EC")
             .generatePublic(X509EncodedKeySpec(envelope.encodedPublicKey))
+        require(publicKey is ECPublicKey && isP256(publicKey.params)) {
+            "SOS signing key must use the P-256 curve"
+        }
         val verifier = Signature.getInstance("SHA256withECDSA")
         verifier.initVerify(publicKey)
         verifier.update(
@@ -161,6 +168,17 @@ object SignedSosEnvelopeCodec {
         )
         require(verifier.verify(envelope.signature)) { "SOS device signature is invalid" }
         return SosLocationPayloadCodec.decode(envelope.encodedLocationPayload)
+    }
+
+    private fun isP256(actual: ECParameterSpec): Boolean {
+        val expected = AlgorithmParameters.getInstance("EC").run {
+            init(ECGenParameterSpec("secp256r1"))
+            getParameterSpec(ECParameterSpec::class.java)
+        }
+        return actual.curve == expected.curve &&
+            actual.generator == expected.generator &&
+            actual.order == expected.order &&
+            actual.cofactor == expected.cofactor
     }
 
     private fun hexToBytes(value: String): ByteArray =
