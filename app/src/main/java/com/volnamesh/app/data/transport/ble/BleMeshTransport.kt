@@ -674,9 +674,7 @@ class BleMeshTransport(
             // A callback can run before connectGatt() returns. A synchronous
             // disconnect invalidates the attempt before this handle is registered.
             if (!running || !connectionAttempts.isCurrent(device.address, attemptId)) {
-                if (connectionAttempts.finish(device.address, attemptId)) {
-                    connectingAddresses.remove(device.address)
-                }
+                releaseConnectionReservation(device.address, attemptId, finishAttempt = true)
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
                 return
@@ -684,9 +682,7 @@ class BleMeshTransport(
             val peer = GattPeer(gatt, attemptId)
             val registeredPeer = connectedGattPeers.putIfAbsent(device.address, peer) ?: peer
             if (registeredPeer.gatt !== gatt) {
-                if (connectionAttempts.finish(device.address, attemptId)) {
-                    connectingAddresses.remove(device.address)
-                }
+                releaseConnectionReservation(device.address, attemptId, finishAttempt = true)
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
                 return
@@ -702,9 +698,7 @@ class BleMeshTransport(
             }
             updatePeerCount()
         } catch (_: Exception) {
-            if (connectionAttempts.finish(device.address, attemptId)) {
-                connectingAddresses.remove(device.address)
-            }
+            releaseConnectionReservation(device.address, attemptId, finishAttempt = true)
         }
     }
 
