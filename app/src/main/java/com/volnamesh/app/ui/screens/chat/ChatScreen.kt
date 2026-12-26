@@ -182,7 +182,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .weight(1.35f)
                     .height(52.dp)
-                    .pointerInput(viewModel) {
+                    .pointerInput(viewModel, state.recordingPtt, state.negotiatingPtt) {
                         detectTapGestures(onPress = {
                             var started = false
                             try {
