@@ -51,6 +51,35 @@ class HybridTransportManagerTest {
     }
 
     @Test
+    fun onlineModeRequiresAnActuallyConnectedAndEnabledMqttBridge() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(),
+            internetValidated = MutableStateFlow(true),
+            batteryStatus = MutableStateFlow(BatteryStatus(90, false)),
+            bridgeEnabledByDefault = false
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        waitUntil { ble.state.value == TransportStatus.CONNECTED && wifi.state.value == TransportStatus.CONNECTED }
+        assertEquals(TransportStatus.STOPPED, mqtt.state.value)
+        assertEquals(NetworkMode.OFFLINE_MESH, manager.networkMode.value)
+
+        manager.setBridgeEnabled(true)
+        waitUntil { mqtt.state.value == TransportStatus.CONNECTED }
+        waitUntil { manager.networkMode.value == NetworkMode.ONLINE_HYBRID }
+
+        manager.setBridgeEnabled(false)
+        waitUntil { mqtt.state.value == TransportStatus.STOPPED }
+        waitUntil { manager.networkMode.value == NetworkMode.OFFLINE_MESH }
+
+        manager.stop()
+    }
+
+    @Test
     fun duplicatePacketFromBleAndMqttIsRelayedOnlyOnce() = runBlocking {
         val ble = FakeTransport(MeshTransportId.BLE)
         val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
