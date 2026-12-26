@@ -28,9 +28,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.domain.mesh.BleIdentityHello
+import com.volnamesh.app.domain.mesh.BleIdentityHandshakeSession
+import com.volnamesh.app.domain.mesh.BleHandshakeRole
 import com.volnamesh.app.domain.mesh.BleIdentityHandshakeV2
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.NodeIdentityFingerprint
@@ -126,6 +129,9 @@ class BleMeshTransport(
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
     private val sosBeaconLastSeen = ConcurrentHashMap<String, Long>()
     private val serverIdentityHellos = ConcurrentHashMap<String, ByteArray>()
+    private val serverHandshakeSessions = ConcurrentHashMap<String, BleIdentityHandshakeSession>()
+    private val serverHandshakeProofs = ConcurrentHashMap<String, ByteArray>()
+    private val serverAuthenticatedPeers = ConcurrentHashMap.newKeySet<String>()
     private val identityNonceRandom = SecureRandom()
     private val peerExpiryScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var peerExpiryJob: Job? = null
@@ -156,11 +162,17 @@ class BleMeshTransport(
     private var scanner: BluetoothLeScanner? = null
     private var advertisingSet: AdvertisingSet? = null
 
+    private enum class ClientHandshakeStage { NOT_STARTED, CLIENT_HELLO_PENDING, WAITING_FOR_SERVER_PROOF, CLIENT_PROOF_PENDING, COMPLETE }
+
     private class GattPeer(val gatt: BluetoothGatt, val attemptId: Long) {
         @Volatile var mtu: Int = DEFAULT_ATT_MTU
         @Volatile var characteristic: BluetoothGattCharacteristic? = null
         @Volatile var identityCharacteristic: BluetoothGattCharacteristic? = null
         @Volatile var observedIdentityHello: BleIdentityHello? = null
+        @Volatile var handshakeSession: BleIdentityHandshakeSession? = null
+        @Volatile var localHandshakeProof: ByteArray? = null
+        @Volatile var handshakeStage: ClientHandshakeStage = ClientHandshakeStage.NOT_STARTED
+        @Volatile var authenticated: Boolean = false
         @Volatile var pendingWrite: CompletableDeferred<Boolean>? = null
         val writeMutex = Mutex()
     }
@@ -233,6 +245,9 @@ class BleMeshTransport(
         }
         serverPeers.clear()
         serverIdentityHellos.clear()
+        serverHandshakeSessions.clear()
+        serverHandshakeProofs.clear()
+        serverAuthenticatedPeers.clear()
         discoveredAddresses.clear()
         sosBeaconLastSeen.clear()
         mutableSosBeaconAddresses.value = emptySet()
@@ -251,7 +266,7 @@ class BleMeshTransport(
         connectedGattPeers.values.toList().forEach { peer ->
             val mtuPayload = BlePacketFragmentCodec.tryMaxFragmentPayloadBytes(peer.mtu)
                 ?: return@forEach
-            if (peer.characteristic == null) return@forEach
+            if (peer.characteristic == null || !peer.authenticated) return@forEach
 
             val sent = peer.writeMutex.withLock {
                 val fragments = runCatching {
@@ -499,8 +514,8 @@ class BleMeshTransport(
         )
         val identityCharacteristic = BluetoothGattCharacteristic(
             IDENTITY_CHARACTERISTIC_UUID,
-            BluetoothGattCharacteristic.PROPERTY_READ,
-            BluetoothGattCharacteristic.PERMISSION_READ
+            BluetoothGattCharacteristic.PROPERTY_READ or BluetoothGattCharacteristic.PROPERTY_WRITE,
+            BluetoothGattCharacteristic.PERMISSION_READ or BluetoothGattCharacteristic.PERMISSION_WRITE
         )
         service.addCharacteristic(packetCharacteristic)
         service.addCharacteristic(identityCharacteristic)
@@ -983,11 +998,7 @@ class BleMeshTransport(
             }
             peer.characteristic = characteristic
             peer.identityCharacteristic = identityCharacteristic
-            // Newer peers expose a per-connection signed identity hello. Older peers
-            // remain legacy/unverified; the packet path is not upgraded by this read.
-            if (identityCharacteristic != null) {
-                runCatching { gatt.readCharacteristic(identityCharacteristic) }
-            }
+            if (identityCharacteristic != null) startClientIdentityHandshake(address, attemptId, peer)
             updatePeerCount()
         }
 
@@ -997,7 +1008,7 @@ class BleMeshTransport(
             status: Int
         ) {
             val value = characteristic.value?.copyOf() ?: return
-            acceptObservedIdentityHello(address, attemptId, gatt, characteristic, value, status)
+            handleClientIdentityRead(address, attemptId, gatt, characteristic, value, status)
         }
 
         override fun onCharacteristicRead(
@@ -1107,6 +1118,9 @@ class BleMeshTransport(
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                 serverPeers.remove(device.address)
                 serverIdentityHellos.remove(device.address)
+                serverHandshakeSessions.remove(device.address)
+                serverHandshakeProofs.remove(device.address)
+                serverAuthenticatedPeers.remove(device.address)
                 reassembler.removePeer(device.address)
             }
             updatePeerCount()
@@ -1121,7 +1135,7 @@ class BleMeshTransport(
             val fullValue = if (running &&
                 characteristic.uuid == IDENTITY_CHARACTERISTIC_UUID
             ) {
-                serverIdentityHellos[device.address]
+                serverHandshakeProofs[device.address] ?: serverIdentityHellos[device.address]
             } else {
                 null
             }
@@ -1194,8 +1208,9 @@ class BleMeshTransport(
     }
 
     private fun updatePeerCount() {
-        val clientPeers = connectedGattPeers.values.count { it.characteristic != null }
-        mutablePeerCount.value = (serverPeers.size + clientPeers).coerceAtMost(MAX_GATT_PEERS * 2)
+        val clientPeers = connectedGattPeers.values.count { it.authenticated }
+        val authenticatedServerPeers = serverPeers.count { serverAuthenticatedPeers.contains(it) }
+        mutablePeerCount.value = (authenticatedServerPeers + clientPeers).coerceAtMost(MAX_GATT_PEERS * 2)
         updateTransportStatusFromPeers()
     }
 
