@@ -13,6 +13,8 @@ import com.volnamesh.app.domain.audio.SpeakerQueue
 import com.volnamesh.app.domain.audio.VoiceCodec
 import com.volnamesh.app.domain.audio.VoiceFrameCodec
 import com.volnamesh.app.domain.audio.VoiceFrameDeduplicator
+import com.volnamesh.app.domain.audio.VoiceNoteAssemblySnapshot
+import com.volnamesh.app.domain.audio.VoiceNoteReceiver
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.transport.HybridTransportManager
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,8 +24,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
@@ -41,6 +46,7 @@ class PttAudioPlayer(
     private val channelKeys: ChannelKeyProvider,
     private val packetEncryption: MeshPacketEncryption,
     private val transportManager: HybridTransportManager,
+    private val voiceNoteReceiver: VoiceNoteReceiver = VoiceNoteReceiver(),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val appContext = context.applicationContext
@@ -51,6 +57,14 @@ class PttAudioPlayer(
     )
     private val frameDeduplicator = VoiceFrameDeduplicator(MAX_SEEN_FRAME_IDENTITIES)
     private val firstFrameAt = ConcurrentHashMap<String, Long>()
+
+    private val mutableCompletedVoiceNotes = MutableSharedFlow<VoiceNoteAssemblySnapshot>(
+        replay = MAX_COMPLETED_NOTES_REPLAY,
+        extraBufferCapacity = MAX_COMPLETED_NOTES_REPLAY
+    )
+    /** Completed, authenticated voice notes; audio is kept only in a bounded in-memory replay cache. */
+    val completedVoiceNotes: SharedFlow<VoiceNoteAssemblySnapshot> =
+        mutableCompletedVoiceNotes.asSharedFlow()
 
     private val mutableActiveSpeaker = MutableStateFlow<String?>(null)
     val activeSpeaker: StateFlow<String?> = mutableActiveSpeaker.asStateFlow()
@@ -73,9 +87,24 @@ class PttAudioPlayer(
                 ) return@collect
 
                 val key = channelKeys.keyFor(packet.channelId) ?: return@collect
-                val decoded = runCatching {
-                    VoiceFrameCodec.decode(packetEncryption.open(packet, key))
-                }.getOrNull() ?: return@collect
+                val plaintext = runCatching { packetEncryption.open(packet, key) }.getOrNull()
+                    ?: return@collect
+
+                if (packet.payloadType == MeshPayloadType.VOICE_NOTE) {
+                    val nowMillis = System.currentTimeMillis()
+                    voiceNoteReceiver.pruneExpired(nowMillis)
+                    val completed = voiceNoteReceiver.accept(
+                        senderId = packet.senderId,
+                        channelId = packet.channelId,
+                        plaintext = plaintext,
+                        nowMillis = nowMillis
+                    )
+                    if (completed != null) mutableCompletedVoiceNotes.emit(completed)
+                    return@collect
+                }
+
+                val decoded = runCatching { VoiceFrameCodec.decode(plaintext) }.getOrNull()
+                    ?: return@collect
                 if (!frameDeduplicator.accept(packet.senderId, decoded.sessionId, decoded.sequenceNumber)) return@collect
 
                 val pcm = runCatching { VoiceCodec.decode(decoded.encodedAudio) }.getOrNull()
@@ -234,5 +263,6 @@ class PttAudioPlayer(
         private const val MAX_FRAMES_PER_SPEAKER = 12
         private const val MAX_SPEAKERS = 4
         private const val MAX_SEEN_FRAME_IDENTITIES = 2_048
+        private const val MAX_COMPLETED_NOTES_REPLAY = 4
     }
 }
