@@ -23,7 +23,9 @@ class AppSettingsStore @Inject constructor(
     }
 
     val translateOutgoingToPeerLanguage: Flow<Boolean> = context.volnaSettingsDataStore.data.map {
-        it[KEY_TRANSLATE_OUTGOING_PEER_LANGUAGE] ?: false
+        it[KEY_TRANSLATE_OUTGOING_PEER_LANGUAGE]
+            ?: it[KEY_TRANSLATE_OUTGOING_ENGLISH_LEGACY]
+            ?: false
     }
 
     val batteryBeaconEnabled: Flow<Boolean> = context.volnaSettingsDataStore.data.map {
@@ -35,7 +37,10 @@ class AppSettingsStore @Inject constructor(
     }
 
     suspend fun setTranslateOutgoingToPeerLanguage(enabled: Boolean) {
-        context.volnaSettingsDataStore.edit { it[KEY_TRANSLATE_OUTGOING_PEER_LANGUAGE] = enabled }
+        context.volnaSettingsDataStore.edit {
+            it[KEY_TRANSLATE_OUTGOING_PEER_LANGUAGE] = enabled
+            it.remove(KEY_TRANSLATE_OUTGOING_ENGLISH_LEGACY)
+        }
     }
 
     suspend fun setBatteryBeaconEnabled(enabled: Boolean) {
@@ -97,6 +102,7 @@ class AppSettingsStore @Inject constructor(
     companion object {
         private val KEY_AUTO_TRANSLATE_INCOMING = booleanPreferencesKey("auto_translate_incoming")
         private val KEY_TRANSLATE_OUTGOING_PEER_LANGUAGE = booleanPreferencesKey("translate_outgoing_peer_language")
+        private val KEY_TRANSLATE_OUTGOING_ENGLISH_LEGACY = booleanPreferencesKey("translate_outgoing_english")
         private val KEY_BATTERY_BEACON_ENABLED = booleanPreferencesKey("battery_beacon_enabled")
         private val KEY_BATTERY_BEACON_SENT = booleanPreferencesKey("battery_beacon_sent")
         private val KEY_BATTERY_BEACON_PENDING_AT = longPreferencesKey("battery_beacon_pending_at")
