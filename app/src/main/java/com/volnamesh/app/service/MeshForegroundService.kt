@@ -294,11 +294,15 @@ class MeshForegroundService : Service() {
             val lon = String.format(java.util.Locale.US, "%.6f", it.longitude)
             "$lat, $lon • https://maps.google.com/?q=$lat,$lon"
         } ?: "координаты недоступны (нет свежего GPS-fix)"
-        val alertText = "⚠️ АВТО-МАЯК РАЗРЯДА: У $callSign осталось $percent% батареи! Последние координаты: $coordinateText"
         val activeChannels = (listOf(1) + (2..99)).filter { channelKeys.keyFor(it) != null }
         val emergencyPackets = mutableListOf<MeshPacket>()
         for (channelId in activeChannels) {
             val key = channelKeys.keyFor(channelId) ?: continue
+            val alertText = if (channelId == 1) {
+                "⚠️ АВТО-МАЯК РАЗРЯДА: У $callSign осталось $percent% батареи! Координаты не публикуются в открытом эфире; откройте закрытый канал."
+            } else {
+                "⚠️ АВТО-МАЯК РАЗРЯДА: У $callSign осталось $percent% батареи! Последние координаты: $coordinateText"
+            }
             if (channelId > 1 && location != null) {
                 val payload = SosLocationPayloadCodec.encode(
                     SosLocationPayload(
