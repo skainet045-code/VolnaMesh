@@ -117,7 +117,7 @@ fun RadarScreen(
     LaunchedEffect(radar.incomingSos?.senderNodeId, radar.incomingSos?.receivedAtEpochMillis) {
         if (radar.incomingSos != null) radarViewModel.refreshLocation()
     }
-    LaunchedEffect(radar.incomingSos?.senderNodeId) {
+    LaunchedEffect(radar.incomingSos?.senderNodeId, radar.incomingSos?.receivedAtEpochMillis) {
         if (radar.incomingSos != null) {
             val tone = runCatching { ToneGenerator(AudioManager.STREAM_ALARM, 80) }.getOrNull()
             tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 500)
