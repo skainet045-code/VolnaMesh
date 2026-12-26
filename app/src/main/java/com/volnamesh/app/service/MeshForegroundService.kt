@@ -32,6 +32,7 @@ import com.volnamesh.app.core.power.PowerProfile
 import com.volnamesh.app.data.audio.HardwarePttController
 import com.volnamesh.app.data.audio.PttAudioPlayer
 import com.volnamesh.app.data.audio.PttAudioRecorder
+import com.volnamesh.app.data.location.GroupLocationTracker
 import com.volnamesh.app.data.chat.VoiceNotePacketStore
 import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.chat.IncomingPacketEntity
@@ -67,6 +68,7 @@ class MeshForegroundService : Service() {
     @Inject lateinit var pttAudioRecorder: PttAudioRecorder
     @Inject lateinit var voiceNotePacketStore: VoiceNotePacketStore
     @Inject lateinit var chatMessageDao: ChatMessageDao
+    @Inject lateinit var groupLocationTracker: GroupLocationTracker
     @Inject lateinit var hardwarePttController: HardwarePttController
     @Inject lateinit var pttChannelStore: PttChannelStore
     @Inject lateinit var audioRouteManager: AudioRouteManager
@@ -97,6 +99,7 @@ class MeshForegroundService : Service() {
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_LOCATION) {
+            groupLocationTracker.stop()
             locationForegroundEnabled = false
             if (serviceRunning) {
                 val types = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -118,6 +121,8 @@ class MeshForegroundService : Service() {
                 hardwarePttTimeoutJob = null
                 hardwarePttActive = false
                 hardwarePttController.releaseActivePress()
+                groupLocationTracker.stop()
+                locationForegroundEnabled = false
                 notificationJob?.cancel()
                 voiceNoteOutboxRetryJob?.cancel()
                 voiceNoteOutboxRetryJob = null
@@ -291,6 +296,7 @@ class MeshForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        runCatching { groupLocationTracker.stop() }
         serviceRunning = false
         microphoneForegroundActive = false
         hardwarePttTimeoutJob?.cancel()
