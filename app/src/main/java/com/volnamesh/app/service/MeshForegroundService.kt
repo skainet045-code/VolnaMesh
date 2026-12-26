@@ -304,9 +304,9 @@ class MeshForegroundService : Service() {
         if (batteryBeaconRetryJob?.isActive == true) return
         batteryBeaconRetryJob = serviceScope.launch(Dispatchers.IO) {
             delay(BATTERY_BEACON_RETRY_INTERVAL_MILLIS)
+            batteryBeaconRetryJob = null
             val sticky = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             batteryGuardReceiver?.onReceive(this@MeshForegroundService, sticky)
-            batteryBeaconRetryJob = null
         }
     }
 
