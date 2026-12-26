@@ -15,7 +15,7 @@ data class GroupLocationPayload(
         require(longitude.isFinite() && longitude in -180.0..180.0)
         require(speedKmh.isFinite() && speedKmh >= 0f)
         require((batteryPercent.toInt() and 0xff) in 0..100)
-        require(timestampEpochMillis in 0..MAX_TIMESTAMP_56)
+        require(timestampEpochMillis in 0..((1L shl 56) - 1L))
     }
 
     val batteryPercentUnsigned: Int get() = batteryPercent.toInt() and 0xff
