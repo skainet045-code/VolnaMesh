@@ -146,8 +146,8 @@ class PttAudioRecorder(
                 ) == PackageManager.PERMISSION_GRANTED
             ) { "Microphone permission is required for Push-to-Talk" }
 
-            // HD is opt-in and fail-safe: without a confirmed channel-wide negotiation,
-            // keep the existing 8/16 kHz ADPCM path for every legacy receiver.
+            // HD is opt-in and fail-safe: only a selected private peer's fresh ACK
+            // can enable Opus. Broadcast and legacy peers stay on ADPCM.
             val negotiatedSessionId = if (mode == CaptureMode.PUSH_TO_TALK) {
                 negotiatedVoiceSessionId(channelId)
             } else null
