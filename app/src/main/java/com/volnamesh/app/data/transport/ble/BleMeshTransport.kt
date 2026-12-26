@@ -655,13 +655,11 @@ class BleMeshTransport(
         if (fresh.size != current.size) {
             mutableNearbyPeers.value = fresh
         }
-        val freshSosAddresses = sosBeaconLastSeen.entries
-            .asSequence()
-            .filter { (_, lastSeen) ->
-                nowEpochMillis >= lastSeen && nowEpochMillis - lastSeen <= PEER_STALE_AFTER_MS
-            }
-            .map { (address, _) -> address }
-            .toSet()
+        val freshSosAddresses = BleSosBeaconFreshness.retainFresh(
+            lastSeenByAddress = sosBeaconLastSeen,
+            nowEpochMillis = nowEpochMillis,
+            maxAgeMillis = PEER_STALE_AFTER_MS
+        )
         sosBeaconLastSeen.keys.retainAll(freshSosAddresses)
         if (mutableSosBeaconAddresses.value != freshSosAddresses) {
             mutableSosBeaconAddresses.value = freshSosAddresses
