@@ -45,14 +45,15 @@ class BleIdentityGattExchangeProtocolTest {
         value: ByteArray,
         transferId: Int
     ): ByteArray {
-        val frames = BleIdentityFragmentCodec.fragment(value, mtu = 23, transferId)
+        val frames = BleIdentityFragmentCodec.fragment(value, mtu = 23, transferId = transferId)
         assertTrue(frames.all { it.size <= 20 })
         val receiver = BleIdentityFragmentReassembler()
         var complete: ByteArray? = null
         // Model the receiver seeing an out-of-order delivery, then a retry of
         // the first fragment. The protocol reassembles bytes, not GATT callbacks.
-        frames.asReversed().forEach { frame ->
+        frames.asReversed().forEachIndexed { index, frame ->
             complete = receiver.accept(frame) ?: complete
+            if (index == 0) receiver.accept(frame) // identical retry is ignored
         }
         assertArrayEquals(value, complete)
         return requireNotNull(complete)
