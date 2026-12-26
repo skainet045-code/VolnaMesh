@@ -2,7 +2,7 @@
 
 Проект использует **Clean Architecture + MVVM**. Экраны не зависят от конкретных сетевых API, транспортные ошибки не проникают в UI, а Mesh-маршрутизация не знает о физическом канале доставки.
 
-BLE service advertisement currently carries an 8-byte random node ID and an SOS flag without a device signature. Radar therefore labels these values as unverified beacon claims; they must not be treated as authenticated identity or proof of a real SOS. Mesh SOS location packets are AES-GCM protected with the channel key, which verifies integrity only for holders of that shared key; it does not uniquely authenticate the sending device because any channel member can construct a valid packet. A production identity layer still needs a device-key-bound node ID, signature verification, key rotation/revocation policy, and authenticated SOS envelope.
+`NodeIdentityStore` now creates a P-256 signing key in Android Keystore. The stable 8-byte `nodeId` is the first 8 bytes of SHA-256 over the X.509-encoded public key; the old random node ID is replaced once on upgrade, so previously shared peer IDs may need to be exchanged again. Outgoing SOS location payloads are signed with `SHA256withECDSA` over a domain-separated envelope and then encrypted with the closed-channel AES-GCM key. Receivers verify the packet sender ID, public-key fingerprint, signature, and payload before displaying SOS. The signature proves possession of the private key for that node ID, not a real-world identity. BLE service advertisements still carry an unsigned node ID and SOS flag; Radar labels these as unverified beacon claims and they must not be treated as proof of a real SOS. Key rotation/revocation and a public-key trust directory remain future work.
 
 ## Слои и пакеты
 
