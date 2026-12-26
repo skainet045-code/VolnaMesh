@@ -26,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,8 +37,6 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.core.power.BatteryOptimizationHelper
-import com.volnamesh.app.domain.transport.HybridTransportManager
-import com.volnamesh.app.domain.transport.NetworkMode
 import com.volnamesh.app.presentation.onboarding.OnboardingPermissionPolicy
 import com.volnamesh.app.presentation.onboarding.OnboardingViewModel
 import com.volnamesh.app.presentation.onboarding.PermissionFeature
@@ -61,7 +60,6 @@ class MainActivity : ComponentActivity() {
     @Volatile private var meshUiActive = false
 
     @Inject lateinit var batteryOptimizationHelper: BatteryOptimizationHelper
-    @Inject lateinit var transportManager: HybridTransportManager
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -79,9 +77,17 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val onboarding by onboardingViewModel.uiState.collectAsStateWithLifecycle()
-            val networkMode by transportManager.networkMode.collectAsStateWithLifecycle()
-            val bridgeEnabled by transportManager.bridgeEnabledByUser.collectAsStateWithLifecycle()
             var showOnboarding by remember { mutableStateOf(true) }
+            LaunchedEffect(Unit) {
+                val permissionsAlreadyGranted = PermissionFeature.entries.all { feature ->
+                    OnboardingPermissionPolicy.permissionsFor(feature, Build.VERSION.SDK_INT).all(::isGranted)
+                }
+                if (permissionsAlreadyGranted) {
+                    startBackgroundService(includeMicrophone = isGranted(android.Manifest.permission.RECORD_AUDIO))
+                    meshUiActive = true
+                    showOnboarding = false
+                }
+            }
             VolnaTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize().safeDrawingPadding(),
@@ -106,26 +112,8 @@ class MainActivity : ComponentActivity() {
                             ) { Text("Открыть ВолнаMesh") }
                         }
                     } else {
-                        Column(Modifier.fillMaxSize()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    if (networkMode == NetworkMode.ONLINE_HYBRID) "🟢 Онлайн + Mesh"
-                                    else "🟠 Автономный эфир",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text("Интернет-шлюз", style = MaterialTheme.typography.labelSmall)
-                                Switch(
-                                    checked = bridgeEnabled,
-                                    onCheckedChange = transportManager::setBridgeEnabled
-                                )
-                            }
-                            Box(Modifier.weight(1f)) {
-                                VolnaMainHost(
+                        Box(Modifier.fillMaxSize()) {
+                            VolnaMainHost(
                                 radioViewModel = radioViewModel,
                                 radarViewModel = radarViewModel,
                                 chatViewModel = chatViewModel,
@@ -133,9 +121,9 @@ class MainActivity : ComponentActivity() {
                                 onOpenBatterySettings = ::openBatterySettings,
                                 pttViewModel = pttViewModel,
                                 onOpenAutostartSettings = ::openAutostartSettings,
-                                batteryOptimizationGuidance = batteryOptimizationHelper.userGuidance
+                                batteryOptimizationGuidance = batteryOptimizationHelper.userGuidance,
+                                modifier = Modifier.fillMaxSize()
                             )
-                            }
                         }
                     }
                 }
