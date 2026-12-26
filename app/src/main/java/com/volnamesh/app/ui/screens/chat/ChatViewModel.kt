@@ -81,6 +81,11 @@ class ChatViewModel @Inject constructor(
                 mutableState.value = mutableState.value.copy(conversations = ids)
             }
         }
+        viewModelScope.launch {
+            recorder.captureError.collect { message ->
+                if (message != null) mutableState.value = mutableState.value.copy(error = message)
+            }
+        }
         observeSelectedMessages()
     }
 
@@ -129,28 +134,30 @@ class ChatViewModel @Inject constructor(
     fun startVoiceNote() {
         val channelId = mutableState.value.channelId
         viewModelScope.launch {
-            runCatching { recorder.startVoiceNote(channelId) }
-                .onSuccess { started ->
-                    if (started) mutableState.value = mutableState.value.copy(recordingVoiceNote = true, error = null)
-                }
-                .onFailure { error ->
-                    mutableState.value = mutableState.value.copy(error = error.message ?: "Не удалось начать запись")
-                }
+            try {
+                val started = recorder.startVoiceNote(channelId)
+                if (started) mutableState.value = mutableState.value.copy(recordingVoiceNote = true, error = null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(error = error.message ?: "Не удалось начать запись")
+            }
         }
     }
 
     fun stopVoiceNote() {
         viewModelScope.launch {
-            runCatching { recorder.stop() }
-                .onSuccess {
-                    mutableState.value = mutableState.value.copy(recordingVoiceNote = false)
-                }
-                .onFailure { error ->
-                    mutableState.value = mutableState.value.copy(
-                        recordingVoiceNote = false,
-                        error = error.message ?: "Не удалось завершить голосовое сообщение"
-                    )
-                }
+            try {
+                recorder.stop()
+                mutableState.value = mutableState.value.copy(recordingVoiceNote = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    recordingVoiceNote = false,
+                    error = error.message ?: "Не удалось завершить голосовое сообщение"
+                )
+            }
         }
     }
 
