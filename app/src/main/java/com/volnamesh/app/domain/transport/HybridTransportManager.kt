@@ -4,6 +4,7 @@ import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshRouter
 import com.volnamesh.app.core.power.BatteryStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -218,12 +219,19 @@ class HybridTransportManager(
     /** Routes a locally originated packet through every currently connected transport. */
     suspend fun send(packet: MeshPacket): Boolean {
         if (!started) return false
-        val decision = router.accept(
-            packet = packet,
-            ingress = null,
-            availableTransports = availableTransportIds(),
-            bridgeEnabled = mutableEffectiveBridge.value
-        ) ?: return false
+        val decision = try {
+            router.accept(
+                packet = packet,
+                ingress = null,
+                availableTransports = availableTransportIds(),
+                bridgeEnabled = mutableEffectiveBridge.value
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Fail closed: never send when durable replay state cannot be checked.
+            return false
+        } ?: return false
 
         val relayPacket = decision.forwardedPacket ?: return false
         if (decision.targetTransports.isEmpty()) return false
@@ -257,12 +265,19 @@ class HybridTransportManager(
         ) return
 
         val packet = runCatching { MeshPacketCodec.decode(encodedPacket) }.getOrNull() ?: return
-        val decision = router.accept(
-            packet = packet,
-            ingress = ingress,
-            availableTransports = availableTransportIds(),
-            bridgeEnabled = mutableEffectiveBridge.value
-        ) ?: return
+        val decision = try {
+            router.accept(
+                packet = packet,
+                ingress = ingress,
+                availableTransports = availableTransportIds(),
+                bridgeEnabled = mutableEffectiveBridge.value
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Fail closed: do not deliver or relay if durable replay checks are unavailable.
+            return
+        } ?: return
 
         mutableIncoming.emit(decision.packetForLocalDelivery)
 
