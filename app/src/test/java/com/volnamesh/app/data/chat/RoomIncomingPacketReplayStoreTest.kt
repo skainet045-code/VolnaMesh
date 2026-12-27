@@ -51,6 +51,20 @@ class RoomIncomingPacketReplayStoreTest {
     }
 
     @Test
+    fun replayMarkerExpiryDoesNotConflictWithAnExistingInboxRow() = runBlocking {
+        val shortRetentionStore = RoomIncomingPacketReplayStore(
+            database,
+            retentionMillis = 100L,
+            maxEntries = 10
+        )
+        val packet = packet()
+
+        assertTrue(shortRetentionStore.persistIfNew(packet, MeshTransportId.BLE, 1_000L))
+        assertFalse(shortRetentionStore.persistIfNew(packet, MeshTransportId.WIFI_DIRECT, 1_101L))
+        assertEquals(1, database.chatMessageDao().getPendingIncomingPackets(10).size)
+    }
+
+    @Test
     fun inboxInsertFailureRollsBackReplayFingerprint() = runBlocking {
         val packet = packet()
         database.chatMessageDao().insertIncomingPacket(
