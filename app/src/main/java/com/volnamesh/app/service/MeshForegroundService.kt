@@ -100,6 +100,7 @@ class MeshForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var managerStartJob: Job? = null
     private var voiceNoteOutboxRetryJob: Job? = null
+    private var outgoingOutboxRetryJob: Job? = null
     private var incomingInboxJob: Job? = null
     private var incomingSosAlertJob: Job? = null
     private var notificationJob: Job? = null
@@ -158,6 +159,8 @@ class MeshForegroundService : Service() {
                 notificationJob?.cancel()
                 voiceNoteOutboxRetryJob?.cancel()
                 voiceNoteOutboxRetryJob = null
+                outgoingOutboxRetryJob?.cancel()
+                outgoingOutboxRetryJob = null
                 incomingInboxJob?.cancel()
                 incomingInboxJob = null
                 incomingSosAlertJob?.cancel()
@@ -236,6 +239,7 @@ class MeshForegroundService : Service() {
                 }
 
                 startVoiceNoteOutboxRetry()
+                startOutgoingOutboxRetry()
                 try {
                     pttAudioPlayer.start()
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -559,6 +563,71 @@ class MeshForegroundService : Service() {
                         throw cancelled
                     } catch (_: Exception) {
                         // Leave it pending. A later retry is safe because receivers deduplicate packet IDs.
+                        break
+                    }
+                }
+                retryDelayMillis = if (acceptedCount > 0) {
+                    5_000L
+                } else {
+                    (retryDelayMillis * 2L).coerceAtMost(60_000L)
+                }
+                kotlinx.coroutines.delay(retryDelayMillis)
+            }
+        }
+    }
+
+    /**
+     * Retries encrypted text/photo packets committed to Room before their first send.
+     * Packet IDs are preserved so receiver-side replay protection makes retries idempotent.
+     */
+    private fun startOutgoingOutboxRetry() {
+        if (outgoingOutboxRetryJob?.isActive == true) return
+        outgoingOutboxRetryJob = serviceScope.launch(Dispatchers.IO) {
+            var retryDelayMillis = 5_000L
+            while (true) {
+                val pending = try {
+                    chatMessageDao.getPendingOutgoingPackets(64)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }
+
+                if (pending.isEmpty()) {
+                    kotlinx.coroutines.delay(30_000L)
+                    continue
+                }
+
+                var acceptedCount = 0
+                for (row in pending) {
+                    val packet = try {
+                        MeshPacketCodec.decode(row.encodedPacket).also {
+                            require(it.packetId.toString() == row.packetId)
+                            require(it.payloadType == MeshPayloadType.TEXT || it.payloadType == MeshPayloadType.IMAGE_WEBP)
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        runCatching { chatMessageDao.markOutgoingPacketCorrupt(row.packetId) }
+                        continue
+                    }
+
+                    val accepted = try {
+                        transportManager.send(packet, retryPreviouslyAcceptedPacket = true)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        false
+                    }
+                    if (!accepted) break
+
+                    try {
+                        chatMessageDao.markOutgoingPacketAccepted(row.packetId)
+                        acceptedCount++
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Keep the row pending; a later retry is safe for the same packet ID.
                         break
                     }
                 }
