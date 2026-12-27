@@ -116,7 +116,9 @@ class NostrNip44 @Inject constructor() {
         }
         require(plainLength in 1..MAX_PLAINTEXT_BYTES.toLong()) { "Invalid NIP-44 plaintext length" }
         require(padded.size == prefixLength + calcPaddedLength(plainLength.toInt())) { "Invalid NIP-44 padding length" }
-        return padded.copyOfRange(prefixLength, prefixLength + plainLength.toInt())
+        val end = prefixLength + plainLength.toInt()
+        require((end until padded.size).all { padded[it] == 0.toByte() }) { "Invalid NIP-44 padding bytes" }
+        return padded.copyOfRange(prefixLength, end)
     }
 
     private fun calcPaddedLength(length: Int): Int {
