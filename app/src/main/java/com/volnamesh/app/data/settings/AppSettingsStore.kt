@@ -3,12 +3,15 @@ package com.volnamesh.app.data.settings
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import com.volnamesh.app.core.nostr.DefaultNetworkConfig
 import com.volnamesh.app.domain.power.BatteryTriggerPolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +35,27 @@ class AppSettingsStore @Inject constructor(
         it[KEY_BATTERY_BEACON_ENABLED] ?: false
     }
 
+    /** Configured Nostr relays; absent preference preserves the built-in relay list. */
+    val nostrRelays: Flow<List<String>> = context.volnaSettingsDataStore.data.map { preferences ->
+        val stored = preferences[KEY_NOSTR_RELAYS] ?: return@map DefaultNetworkConfig.nostrRelays
+        runCatching {
+            val array = JSONArray(stored)
+            (0 until array.length()).mapNotNull { index ->
+                DefaultNetworkConfig.normalizeRelayUrl(array.optString(index))
+            }.distinct()
+        }.getOrElse { DefaultNetworkConfig.nostrRelays }
+    }
+
+    suspend fun setNostrRelays(relays: List<String>) {
+        val normalized = relays.map { raw ->
+            requireNotNull(DefaultNetworkConfig.normalizeRelayUrl(raw)) {
+                "Некорректный адрес relay: $raw. Нужен URL вида wss://host"
+            }
+        }.distinct()
+        val json = JSONArray().apply { normalized.forEach(::put) }.toString()
+        context.volnaSettingsDataStore.edit { it[KEY_NOSTR_RELAYS] = json }
+    }
+
     suspend fun setAutoTranslateIncoming(enabled: Boolean) {
         context.volnaSettingsDataStore.edit { it[KEY_AUTO_TRANSLATE_INCOMING] = enabled }
     }
@@ -53,10 +77,6 @@ class AppSettingsStore @Inject constructor(
         }
     }
 
-    /**
-     * Atomically claims the one-shot alarm for the current discharge cycle.
-     * Re-arming requires charging and recovering to at least 10 percent.
-     */
     suspend fun claimBatteryBeacon(percent: Int, charging: Boolean): Boolean {
         require(percent in 0..100)
         var claimed = false
@@ -77,7 +97,6 @@ class AppSettingsStore @Inject constructor(
                     nowEpochMillis = now
                 )
             ) {
-                // A stale pending claim is recoverable after process death or a failed route.
                 preferences[KEY_BATTERY_BEACON_PENDING_AT] = now
                 claimed = true
             }
@@ -106,5 +125,6 @@ class AppSettingsStore @Inject constructor(
         private val KEY_BATTERY_BEACON_ENABLED = booleanPreferencesKey("battery_beacon_enabled")
         private val KEY_BATTERY_BEACON_SENT = booleanPreferencesKey("battery_beacon_sent")
         private val KEY_BATTERY_BEACON_PENDING_AT = longPreferencesKey("battery_beacon_pending_at")
+        private val KEY_NOSTR_RELAYS = stringPreferencesKey("nostr_relays")
     }
 }
