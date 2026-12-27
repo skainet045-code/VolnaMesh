@@ -161,13 +161,12 @@ object MeshModule {
     fun provideHybridTransportManager(
         ble: BleMeshTransport,
         wifi: WifiDirectTransport,
-        mqtt: InternetMqttTransport,
         router: MeshRouter,
         monitor: MeshSystemMonitor,
         powerProfileStore: PowerProfileStore,
         settingsStore: MqttIdentityStore
     ): HybridTransportManager = HybridTransportManager(
-        transports = listOf(ble, wifi, mqtt),
+        transports = listOf(ble, wifi),
         router = router,
         internetValidated = monitor.internetValidated,
         batteryStatus = monitor.batteryStatus,
