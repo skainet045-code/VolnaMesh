@@ -17,7 +17,8 @@ data class MeshRoutingDecision(
  * store; the in-memory implementation is reserved for isolated tests/fallback use.
  */
 class MeshRouter(
-    private val replayStore: PacketReplayStore = PacketDeduplicator()
+    private val replayStore: PacketReplayStore = PacketDeduplicator(),
+    private val incomingReplayStore: IncomingPacketReplayStore? = null
 ) {
     suspend fun accept(
         packet: MeshPacket,
@@ -45,9 +46,19 @@ class MeshRouter(
         // Only a locally originated retry may bypass replay protection. Incoming packets
         // always pass through the durable replay store, including packets with the same ID.
         // The retry flag is safe only for an already-persisted local outbox entry.
-        if (!(ingress == null && retryPreviouslyAcceptedLocalPacket) &&
-            !replayStore.markIfNew(packet)
-        ) return null
+        if (!(ingress == null && retryPreviouslyAcceptedLocalPacket)) {
+            val isNew = if (ingress != null &&
+                packet.payloadType != MeshPayloadType.GROUP_LOCATION
+            ) {
+                // Production stores the encrypted inbox row and replay fingerprint
+                // atomically before this packet is exposed to downstream collectors.
+                incomingReplayStore?.persistIfNew(packet, ingress)
+                    ?: replayStore.markIfNew(packet)
+            } else {
+                replayStore.markIfNew(packet)
+            }
+            if (!isNew) return null
+        }
 
         return MeshRoutingDecision(
             packetForLocalDelivery = packet,
