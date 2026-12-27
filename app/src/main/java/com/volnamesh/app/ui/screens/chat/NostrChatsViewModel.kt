@@ -7,9 +7,13 @@ import com.volnamesh.app.core.nostr.NostrIdentityStore
 import com.volnamesh.app.core.nostr.NostrNip17Sender
 import com.volnamesh.app.core.nostr.NostrRelayPool
 import com.volnamesh.app.core.nostr.NostrConnectionStatus
+import com.volnamesh.app.core.nostr.NostrRelayConnection
+import com.volnamesh.app.core.nostr.DefaultNetworkConfig
+import com.volnamesh.app.data.settings.AppSettingsStore
 import com.volnamesh.app.data.messenger.MessengerEventDao
 import com.volnamesh.app.data.messenger.MessengerHistoryEntity
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -32,7 +36,10 @@ data class NostrChatsUiState(
     val relayStatus: NostrConnectionStatus = NostrConnectionStatus.SEARCHING,
     val sending: Boolean = false,
     val error: String? = null,
-    val deliveryInfo: String? = null
+    val deliveryInfo: String? = null,
+    val relayConnections: List<NostrRelayConnection> = emptyList(),
+    val relayInput: String = "",
+    val relayError: String? = null
 )
 
 @HiltViewModel
@@ -41,7 +48,8 @@ class NostrChatsViewModel @Inject constructor(
     private val relayPool: NostrRelayPool,
     private val ingestor: NostrEventIngestor,
     private val sender: NostrNip17Sender,
-    private val eventDao: MessengerEventDao
+    private val eventDao: MessengerEventDao,
+    private val settings: AppSettingsStore
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
         NostrChatsUiState(publicKey = identityStore.publicKeyHex())
@@ -52,6 +60,11 @@ class NostrChatsViewModel @Inject constructor(
         viewModelScope.launch {
             relayPool.status.collect { status ->
                 mutableState.value = mutableState.value.copy(relayStatus = status)
+            }
+        }
+        viewModelScope.launch {
+            relayPool.connections.collect { relays ->
+                mutableState.value = mutableState.value.copy(relayConnections = relays)
             }
         }
         viewModelScope.launch {
@@ -94,6 +107,38 @@ class NostrChatsViewModel @Inject constructor(
                         encryptedText = identityStore.encryptLocalHistory(message.plaintext)
                     )
                 )
+            }
+        }
+    }
+
+    fun updateRelayInput(value: String) {
+        mutableState.value = mutableState.value.copy(relayInput = value.take(512), relayError = null)
+    }
+
+    fun addRelay() {
+        val current = mutableState.value
+        val normalized = DefaultNetworkConfig.normalizeRelayUrl(current.relayInput)
+        if (normalized == null) {
+            mutableState.value = current.copy(relayError = "Нужен корректный адрес wss://… без логина и пароля.")
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                settings.setNostrRelays(settings.nostrRelays.first() + normalized)
+            }.onSuccess {
+                mutableState.value = mutableState.value.copy(relayInput = "", relayError = null)
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(relayError = error.message ?: "Не удалось сохранить relay.")
+            }
+        }
+    }
+
+    fun removeRelay(url: String) {
+        viewModelScope.launch {
+            runCatching {
+                settings.setNostrRelays(settings.nostrRelays.first().filterNot { it == url })
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(relayError = error.message ?: "Не удалось удалить relay.")
             }
         }
     }

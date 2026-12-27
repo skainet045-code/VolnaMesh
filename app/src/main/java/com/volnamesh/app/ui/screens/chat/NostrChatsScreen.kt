@@ -15,6 +15,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -32,6 +36,7 @@ fun NostrChatsScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var relaySettingsExpanded by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -46,6 +51,32 @@ fun NostrChatsScreen(
                 )
                 Text("Твой публичный ключ", style = MaterialTheme.typography.labelSmall, color = VolnaColors.TextSecondary)
                 Text(state.publicKey, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = VolnaColors.SurfaceCard
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = { relaySettingsExpanded = !relaySettingsExpanded }) {
+                    Text(if (relaySettingsExpanded) "Скрыть relay (${state.relayConnections.size})" else "Настройки relay (${state.relayConnections.count { it.connected }} онлайн)")
+                }
+                if (relaySettingsExpanded) {
+                    state.relayConnections.forEach { relay ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(relay.url, style = MaterialTheme.typography.bodySmall)
+                                Text(if (relay.connected) "Подключён · " + (relay.handshakeLatencyMillis?.toString() ?: "—") + " мс" else "Нет соединения", style = MaterialTheme.typography.labelSmall, color = if (relay.connected) VolnaColors.CyberCyan else VolnaColors.TextSecondary)
+                            }
+                            TextButton(onClick = { viewModel.removeRelay(relay.url) }) { Text("Удалить") }
+                        }
+                    }
+                    OutlinedTextField(value = state.relayInput, onValueChange = viewModel::updateRelayInput, modifier = Modifier.fillMaxWidth(), label = { Text("Добавить relay (wss://…)") }, singleLine = true)
+                    Button(onClick = viewModel::addRelay, enabled = state.relayInput.isNotBlank()) { Text("Добавить") }
+                    state.relayError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    Text("Пустой список отключает подключения Nostr. Mesh-радио эти адреса не использует.", style = MaterialTheme.typography.labelSmall, color = VolnaColors.TextSecondary)
+                }
             }
         }
         OutlinedTextField(

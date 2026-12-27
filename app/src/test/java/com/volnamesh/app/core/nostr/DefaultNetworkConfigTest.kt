@@ -45,6 +45,27 @@ class DefaultNetworkConfigTest {
     }
 
     @Test
+    fun relayUrlNormalizationRequiresSecureWebSocketAndCanonicalizesHost() {
+        assertEquals("wss://relay.example.com/path?x=1",
+            DefaultNetworkConfig.normalizeRelayUrl(" WSS://Relay.Example.Com/path?x=1 "))
+        assertEquals(null, DefaultNetworkConfig.normalizeRelayUrl("ws://relay.example.com"))
+        assertEquals(null, DefaultNetworkConfig.normalizeRelayUrl("https://relay.example.com"))
+        assertEquals(null, DefaultNetworkConfig.normalizeRelayUrl("wss://user:pass@relay.example.com"))
+        assertEquals(null, DefaultNetworkConfig.normalizeRelayUrl("wss://relay.example.com/#fragment"))
+        assertEquals(null, DefaultNetworkConfig.normalizeRelayUrl("wss:///missing-host"))
+    }
+
+    @Test
+    fun customRelayOrderIsStableAfterLatencyRanking() {
+        val custom = listOf("wss://second.example", "wss://first.example")
+        val ranked = DefaultNetworkConfig.rankRelays(
+            listOf(RelayProbeResult(custom[1], true, 30), RelayProbeResult(custom[0], true, 30)),
+            custom
+        )
+        assertEquals(custom, ranked.map { it.url })
+    }
+
+    @Test
     fun mediaOriginsAreNotMisrepresentedAsUploadEndpoints() {
         assertEquals(
             listOf("https://primal.net", "https://nostr.build", "https://satellite.earth"),

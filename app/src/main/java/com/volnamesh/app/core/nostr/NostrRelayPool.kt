@@ -88,7 +88,7 @@ class NostrRelayPool @Inject constructor(
             sockets.remove(url)?.close(1000, "Relay removed")
         }
         updateStatus()
-        if (started.get()) (next - old).forEach(::connect)
+        if (started.get()) normalized.forEach(::connect)
     }
 
     fun publishEvent(eventJson: String): Int {
