@@ -13,7 +13,8 @@ import java.util.UUID
 class MeshRouterTest {
     private val transports = setOf(
         MeshTransportId.BLE,
-        MeshTransportId.WIFI_DIRECT
+        MeshTransportId.WIFI_DIRECT,
+        MeshTransportId.INTERNET_MQTT
     )
 
     private fun packet(ttl: Int = 5) = MeshPacket(
