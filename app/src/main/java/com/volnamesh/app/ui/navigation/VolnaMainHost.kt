@@ -91,8 +91,6 @@ fun VolnaMainHost(
                 actualPhy = radio.actualPhy,
                 longRangeControlEnabled = radio.effectivePowerProfile == PowerProfile.BALANCED,
                 onLongRangeChange = radioViewModel::setLongRangeEnabled,
-                bridgeEnabled = radio.bridgeEnabled,
-                onBridgeChange = radioViewModel::setBridgeEnabled,
                 onOpenProfile = { destination = MainDestination.PROFILE }
             )
             androidx.compose.animation.Crossfade(
