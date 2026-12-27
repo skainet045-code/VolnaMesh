@@ -159,10 +159,40 @@ fun ChatScreen(
             }
         }
         if (state.tab == ChatTab.CHANNEL) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 (1..5).forEach { channel ->
-                    TextButton(onClick = { viewModel.selectChannel(channel) }) {
-                        Text(if (state.channelId == channel) "[$channel]" else channel.toString().padStart(2, '0'))
+                    val selected = state.channelId == channel
+                    Surface(
+                        onClick = { viewModel.selectChannel(channel) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.16f)
+                            else com.volnamesh.app.ui.theme.VolnaColors.SurfaceRaised,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (selected) com.volnamesh.app.ui.theme.VolnaColors.Brass
+                            else com.volnamesh.app.ui.theme.VolnaColors.BorderSubtle
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                channel.toString().padStart(2, '0'),
+                                color = if (selected) com.volnamesh.app.ui.theme.VolnaColors.Brass
+                                    else com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                if (selected) "В ЭФИРЕ" else "КАНАЛ",
+                                color = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                     }
                 }
             }
