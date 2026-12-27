@@ -1,0 +1,37 @@
+package com.volnamesh.app.core.nostr
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class NostrEventCodecTest {
+    @Test
+    fun signedEventCanBeParsedAndVerified() {
+        val secret = ByteArray(32).also { it[31] = 3 }
+        val publicKey = NostrSchnorr.publicKey(secret).joinToString("") { "%02x".format(it) }
+        val json = NostrEventCodec.encodeSigned(
+            pubkeyHex = publicKey,
+            createdAtSeconds = 1_700_000_000L,
+            kind = 1,
+            tags = listOf(listOf("t", "volna"), listOf("client", "VolnaMesh")),
+            content = "hello"
+        ) { eventId -> NostrSchnorr.sign(eventId, secret, ByteArray(32)) }
+
+        val parsed = NostrEventCodec.parseAndVerify(json)
+        assertNotNull(parsed)
+        assertEquals("hello", parsed?.content)
+        assertEquals(publicKey, parsed?.pubkey)
+    }
+
+    @Test
+    fun modifiedContentFailsEventIdAndSignatureValidation() {
+        val secret = ByteArray(32).also { it[31] = 3 }
+        val publicKey = NostrSchnorr.publicKey(secret).joinToString("") { "%02x".format(it) }
+        val json = NostrEventCodec.encodeSigned(
+            publicKey, 1_700_000_000L, 1, emptyList(), "original"
+        ) { eventId -> NostrSchnorr.sign(eventId, secret, ByteArray(32)) }
+
+        assertNull(NostrEventCodec.parseAndVerify(json.replace("original", "modified")))
+    }
+}
