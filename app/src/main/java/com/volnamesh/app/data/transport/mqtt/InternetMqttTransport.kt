@@ -230,7 +230,8 @@ class InternetMqttTransport(
                 }
 
                 mqttClient = connectedClient
-                nextBrokerIndex = brokerPool.nextIndex(endpointIndex)
+                // Reconnect to the same broker first so its persistent QoS 1 session is resumed.
+                nextBrokerIndex = endpointIndex
                 return true
             } catch (cancelled: CancellationException) {
                 if (mqttClient === candidate) mqttClient = null
