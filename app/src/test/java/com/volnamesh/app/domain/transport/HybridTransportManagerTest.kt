@@ -191,6 +191,37 @@ class HybridTransportManagerTest {
     }
 
     @Test
+    fun mqttPushToTalkFramesAreAcknowledgedAndDropped() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
+        val persistedIds = mutableSetOf<UUID>()
+        val incomingStore = object : IncomingPacketReplayStore {
+            override suspend fun persistIfNew(
+                packet: MeshPacket,
+                ingress: MeshTransportId,
+                receivedAtEpochMillis: Long
+            ): Boolean = persistedIds.add(packet.packetId)
+        }
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(PacketDeduplicator(), incomingStore),
+            internetValidated = MutableStateFlow(true),
+            batteryStatus = MutableStateFlow(BatteryStatus(90, false))
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        waitUntil { mqtt.state.value == TransportStatus.CONNECTED }
+        val audio = packet().copy(payloadType = MeshPayloadType.PTT_AUDIO)
+        mqtt.emit(audio)
+
+        waitUntil { audio.packetId in mqtt.acknowledgedPacketIds }
+        assertTrue(persistedIds.isEmpty())
+        assertTrue(mqtt.sentPackets.isEmpty())
+        manager.stop()
+    }
+
+    @Test
     fun mqttDeliveryIsAcknowledgedOnlyAfterDurableIngressAcceptance() = runBlocking {
         val ble = FakeTransport(MeshTransportId.BLE)
         val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
