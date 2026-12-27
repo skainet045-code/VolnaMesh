@@ -2,6 +2,7 @@ package com.volnamesh.app.data.chat
 
 import androidx.room.withTransaction
 import com.volnamesh.app.domain.mesh.IncomingPacketReplayStore
+import com.volnamesh.app.domain.mesh.IncomingPacketConflictException
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPacketFingerprint
@@ -38,8 +39,10 @@ class RoomIncomingPacketReplayStore(
                 val existingFingerprint = runCatching {
                     MeshPacketFingerprint.compute(MeshPacketCodec.decode(existing.encodedPacket))
                 }.getOrNull()
-                check(existingFingerprint == fingerprint) {
-                    "Incoming packet ID already exists with different authenticated content"
+                if (existingFingerprint != fingerprint) {
+                    throw IncomingPacketConflictException(
+                        "Incoming packet ID already exists with different authenticated content"
+                    )
                 }
                 // The durable inbox item already exists; refresh/restore its replay marker
                 // without creating a second queue row.
@@ -62,8 +65,10 @@ class RoomIncomingPacketReplayStore(
                     encodedPacket = encodedPacket
                 )
             )
-            check(inserted != -1L) {
-                "Incoming packet ID already exists with a different replay fingerprint"
+            if (inserted == -1L) {
+                throw IncomingPacketConflictException(
+                    "Incoming packet ID already exists with a different replay fingerprint"
+                )
             }
             true
         }
