@@ -118,16 +118,15 @@ class RadioViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 transportManager.networkMode,
-                bleTransport.nearbyPeers,
-                transportManager.bridgeEnabledByUser
-            ) { networkMode, peers, bridgeEnabled ->
-                Triple(networkMode, peers.size, bridgeEnabled)
-            }.collect { (networkMode, peerCount, bridgeEnabled) ->
+                bleTransport.nearbyPeers
+            ) { networkMode, peers ->
+                networkMode to peers.size
+            }.collect { (networkMode, peerCount) ->
                 mutableState.update {
                     it.copy(
                         networkMode = networkMode,
                         nearbyPeerCount = peerCount,
-                        bridgeEnabled = bridgeEnabled
+                        bridgeEnabled = false
                     )
                 }
             }
@@ -297,12 +296,7 @@ class RadioViewModel @Inject constructor(
         }
     }
 
-    fun setBridgeEnabled(enabled: Boolean) {
-        transportManager.setBridgeEnabled(enabled)
-    }
-
     fun setPowerProfile(profile: PowerProfile) {
-        if (profile == PowerProfile.TURBO) transportManager.setBridgeEnabled(true)
         powerProfileStore.select(profile)
     }
 
