@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -50,13 +49,10 @@ private data class ScanPolicySnapshot(
 class HybridTransportManager(
     transports: List<MeshTransport>,
     private val router: MeshRouter,
-    private val internetValidated: StateFlow<Boolean>,
     private val batteryStatus: StateFlow<BatteryStatus>,
     private val screenInteractive: StateFlow<Boolean> = MutableStateFlow(true),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    @Suppress("UNUSED_PARAMETER") bridgeEnabledByDefault: Boolean = false,
     private val selectedPowerProfile: StateFlow<PowerProfile> = MutableStateFlow(PowerProfile.BALANCED),
-    @Suppress("UNUSED_PARAMETER") settingsStore: Any? = null
 ) {
     private val transportList = transports.filter { it.id == MeshTransportId.BLE || it.id == MeshTransportId.WIFI_DIRECT }
     private val transportsById = transportList.associateBy { it.id }
@@ -66,7 +62,6 @@ class HybridTransportManager(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lifecycleMutex = Mutex()
     private val mutablePttActive = MutableStateFlow(false)
-    private val mutableNetworkMode = MutableStateFlow(NetworkMode.OFFLINE_MESH)
     private val mutableEffectivePowerProfile = MutableStateFlow(
         PowerProfilePolicy.resolve(
             selectedPowerProfile.value,
@@ -85,7 +80,6 @@ class HybridTransportManager(
         (bleTransport as? MeshTransportDiagnostics)?.diagnosticMessage ?: MutableStateFlow(null)
     val wifiDiagnostic: StateFlow<String?> =
         (wifiTransport as? MeshTransportDiagnostics)?.diagnosticMessage ?: MutableStateFlow(null)
-    val networkMode: StateFlow<NetworkMode> = mutableNetworkMode
     val effectivePowerProfile: StateFlow<EffectivePowerProfile> = mutableEffectivePowerProfile
     val incomingPackets: SharedFlow<MeshPacket> = mutableIncoming.asSharedFlow()
     private val mutableIncomingDeliveries = MutableSharedFlow<MeshPacketDelivery>(
@@ -180,12 +174,7 @@ class HybridTransportManager(
                 }
             }
 
-            jobs += scope.launch(dispatcher) {
-                combine(bleTransport.state, wifiTransport.state) { bleState, wifiState ->
-                    if (bleState == TransportStatus.CONNECTED || wifiState == TransportStatus.CONNECTED)
-                        NetworkMode.OFFLINE_MESH else NetworkMode.OFFLINE_MESH
-                }.distinctUntilChanged().collect { mutableNetworkMode.value = it }
-            }
+
         } catch (exception: Exception) {
             started = false
             jobs.forEach { it.cancel() }
@@ -193,7 +182,6 @@ class HybridTransportManager(
             startedLocalTransports.asReversed().forEach { transport ->
                 runCatching { transport.stop() }
             }
-            mutableNetworkMode.value = NetworkMode.OFFLINE_MESH
             throw exception
         }
     }
@@ -255,7 +243,6 @@ class HybridTransportManager(
         transportList.asReversed().forEach { transport ->
             runCatching { transport.stop() }
         }
-        mutableEffectiveBridge.value = false
         mutableNetworkMode.value = NetworkMode.OFFLINE_MESH
     }
 
@@ -271,14 +258,13 @@ class HybridTransportManager(
 
         // Room failures must not kill this transport's only collector or discard a frame.
         // Suspending here backpressures Wi-Fi; BLE can reject new GATT writes when its
-        // bounded flow fills; MQTT keeps the QoS 1 delivery unacknowledged.
+        // bounded flow fills.
         while (started && !acceptedByRouter) {
             try {
                 decision = router.accept(
                     packet = packet,
                     ingress = ingress,
                     availableTransports = availableTransportIds(),
-                    bridgeEnabled = mutableEffectiveBridge.value
                 )
                 acceptedByRouter = true
             } catch (cancelled: CancellationException) {
