@@ -85,7 +85,7 @@ class MessengerOutboxDaoTest {
     }
 
     private companion object {
-        const val EVENT_ID = "a".repeat(64)
-        const val RECIPIENT = "b".repeat(64)
+        const val EVENT_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        const val RECIPIENT = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     }
 }
