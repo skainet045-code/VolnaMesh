@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -144,6 +145,13 @@ class RadioViewModel @Inject constructor(
                         isReceiving = audio.receiving,
                         activeSpeakerId = audio.speaker
                     )
+                }
+            }
+        }
+        viewModelScope.launch {
+            recorder.captureError.collect { message ->
+                if (message != null) {
+                    mutableState.update { it.copy(errorMessage = message) }
                 }
             }
         }
@@ -335,13 +343,44 @@ class RadioViewModel @Inject constructor(
             return@withLock false
         }
         if (recorder.isRecording.value) return@withLock false
-        runCatching { recorder.startPushToTalk(mutableState.value.channelId) }
+        runCatching {
+            ensureMeshServiceReadyForMicrophone()
+            recorder.startPushToTalk(mutableState.value.channelId)
+        }
             .onFailure { exception ->
                 mutableState.update {
                     it.copy(errorMessage = exception.message ?: "Не удалось открыть микрофон.")
                 }
             }
             .getOrElse { false }
+    }
+
+    /**
+     * A running Mesh transport does not imply Android has granted the service
+     * microphone foreground-service type. Wait for that state before AudioRecord starts.
+     */
+    private suspend fun ensureMeshServiceReadyForMicrophone() {
+        if (!MeshForegroundService.isRunning ||
+            !MeshForegroundService.isMicrophoneForegroundEnabled
+        ) {
+            ContextCompat.startForegroundService(
+                context,
+                MeshForegroundService.createStartIntent(context, includeMicrophone = true)
+            )
+        }
+
+        val microphoneReady = withTimeoutOrNull(5_000L) {
+            while (!MeshForegroundService.isMicrophoneForegroundEnabled) {
+                delay(50L)
+            }
+            true
+        } == true
+        check(microphoneReady) {
+            "Android не включил фоновый доступ к микрофону. Проверьте разрешение на запись звука и повторите попытку."
+        }
+        check(transportManager.awaitStarted(10_000L)) {
+            "Mesh-служба запущена, но транспорт не готов. Повторите передачу через секунду."
+        }
     }
 
     /** Serialized with start so a fast release cannot overtake AudioRecord startup. */
