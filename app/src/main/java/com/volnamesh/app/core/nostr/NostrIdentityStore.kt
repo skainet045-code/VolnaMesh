@@ -1,0 +1,97 @@
+package com.volnamesh.app.core.nostr
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Nostr secp256k1 secret stored as AES-GCM ciphertext under an Android Keystore key. */
+@Singleton
+class NostrIdentityStore @Inject constructor(
+    @ApplicationContext context: Context,
+    private val random: SecureRandom = SecureRandom()
+) {
+    private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun publicKeyHex(): String = NostrSchnorr.publicKey(loadOrCreateSecret()).toHex()
+
+    @Synchronized
+    fun signEventId(eventId32: ByteArray): ByteArray =
+        NostrSchnorr.sign(eventId32, loadOrCreateSecret(), ByteArray(32).also(random::nextBytes))
+
+    private fun loadOrCreateSecret(): ByteArray {
+        val encoded = preferences.getString(SECRET_KEY, null)
+        if (encoded != null) {
+            val packed = Base64.decode(encoded, Base64.NO_WRAP)
+            require(packed.size > IV_BYTES + TAG_BYTES / 8) { "Stored Nostr secret is truncated" }
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                getOrCreateEncryptionKey(),
+                GCMParameterSpec(TAG_BITS, packed.copyOfRange(0, IV_BYTES))
+            )
+            return cipher.doFinal(packed.copyOfRange(IV_BYTES, packed.size)).also {
+                require(it.size == 32)
+                NostrSchnorr.publicKey(it)
+            }
+        }
+
+        val secret = ByteArray(32)
+        do {
+            random.nextBytes(secret)
+        } while (secret.all { it == 0.toByte() } || !isValidSecret(secret))
+
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateEncryptionKey())
+        val encrypted = cipher.iv + cipher.doFinal(secret)
+        check(preferences.edit().putString(SECRET_KEY, Base64.encodeToString(encrypted, Base64.NO_WRAP)).commit()) {
+            "Unable to persist Nostr identity"
+        }
+        return secret
+    }
+
+    private fun isValidSecret(secret: ByteArray): Boolean =
+        runCatching { NostrSchnorr.publicKey(secret); true }.getOrDefault(false)
+
+    private fun getOrCreateEncryptionKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
+            init(
+                KeyGenParameterSpec.Builder(
+                    KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+            )
+            generateKey()
+        }
+    }
+
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+
+    private companion object {
+        const val PREFERENCES = "volnamesh_nostr_identity"
+        const val SECRET_KEY = "encrypted_secp256k1_secret"
+        const val KEY_ALIAS = "volnamesh_nostr_identity_aes_gcm_v1"
+        const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        const val TRANSFORMATION = "AES/GCM/NoPadding"
+        const val IV_BYTES = 12
+        const val TAG_BITS = 128
+        const val TAG_BYTES = TAG_BITS
+    }
+}
