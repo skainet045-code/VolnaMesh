@@ -42,6 +42,9 @@ interface ChatMessageDao {
     @Query("UPDATE chat_messages SET routeLabel = CASE WHEN payloadType = 11 THEN 'Фото отправлено в Mesh' ELSE 'Отправлено в Mesh' END WHERE packetId = :packetId AND routeLabel = 'outgoing-pending'")
     suspend fun markOutgoingPacketAccepted(packetId: String): Int
 
+    @Query("UPDATE chat_messages SET routeLabel = 'Не удалось восстановить отправку' WHERE packetId = :packetId AND routeLabel = 'outgoing-pending'")
+    suspend fun markOutgoingPacketCorrupt(packetId: String): Int
+
     @Query("UPDATE chat_messages SET routeLabel = 'voice-note' WHERE packetId = :packetId AND routeLabel = 'voice-note-pending'")
     suspend fun markVoiceNotePacketAccepted(packetId: String): Int
 
