@@ -323,8 +323,14 @@ class InternetMqttTransport(
 
     private fun createCallback(client: MqttAsyncClient) = object : MqttCallback {
         override fun connectionLost(cause: Throwable?) {
-            if (!running) return
-            pendingIncomingAcks.clear()
+            // Paho may deliver a delayed callback from a client that has already
+            // been replaced. It must not clear the new client's pending QoS ACKs
+            // or mark the replacement connection as degraded.
+            if (!running || mqttClient !== client) return
+            pendingIncomingAcks.entries.removeIf { (_, queue) ->
+                queue.removeIf { pending -> pending.client === client }
+                queue.isEmpty()
+            }
             mutableState.value = TransportStatus.DEGRADED
             mutableDiagnosticMessage.value = cause?.let { describeConnectionFailure("активный брокер", it) }
                 ?: "Соединение с MQTT-брокером потеряно. Повторяем подключение."
