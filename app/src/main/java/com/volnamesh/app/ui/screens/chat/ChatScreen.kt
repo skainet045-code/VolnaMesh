@@ -45,6 +45,7 @@ import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -64,6 +65,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.volnamesh.app.ui.components.TacticalPanel
 
 @Composable
 fun ChatScreen(
@@ -106,14 +108,54 @@ fun ChatScreen(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("СООБЩЕНИЯ", style = MaterialTheme.typography.headlineSmall, color = com.volnamesh.app.ui.theme.VolnaColors.TextPrimary)
-        Text("Mesh-канал • личные диалоги • фото • голосовые заметки", style = MaterialTheme.typography.bodySmall, color = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary)
-        ScrollableTabRow(selectedTabIndex = if (state.tab == ChatTab.CHANNEL) 0 else 1) {
-            Tab(selected = state.tab == ChatTab.CHANNEL, onClick = { viewModel.selectTab(ChatTab.CHANNEL) }) {
-                Text("ЭФИР КАНАЛА", modifier = Modifier.padding(14.dp))
+        TacticalPanel {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("СООБЩЕНИЯ", style = MaterialTheme.typography.titleLarge, color = com.volnamesh.app.ui.theme.VolnaColors.TextPrimary)
+                    Text(
+                        "Каналы, личные диалоги и медиа",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = com.volnamesh.app.ui.theme.VolnaColors.RadarEmerald.copy(alpha = 0.12f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        com.volnamesh.app.ui.theme.VolnaColors.RadarEmerald.copy(alpha = 0.28f)
+                    )
+                ) {
+                    Text(
+                        "MESH • ${state.messages.size}",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        color = com.volnamesh.app.ui.theme.VolnaColors.RadarEmerald,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
-            Tab(selected = state.tab == ChatTab.PRIVATE, onClick = { viewModel.selectTab(ChatTab.PRIVATE) }) {
-                Text("ЛИЧНЫЕ", modifier = Modifier.padding(14.dp))
+        }
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = com.volnamesh.app.ui.theme.VolnaColors.SurfaceCard,
+            border = androidx.compose.foundation.BorderStroke(1.dp, com.volnamesh.app.ui.theme.VolnaColors.BorderSubtle)
+        ) {
+            ScrollableTabRow(
+                selectedTabIndex = if (state.tab == ChatTab.CHANNEL) 0 else 1,
+                containerColor = Color.Transparent,
+                contentColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                edgePadding = 8.dp
+            ) {
+                Tab(selected = state.tab == ChatTab.CHANNEL, onClick = { viewModel.selectTab(ChatTab.CHANNEL) }) {
+                    Text("ЭФИР КАНАЛА", modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp))
+                }
+                Tab(selected = state.tab == ChatTab.PRIVATE, onClick = { viewModel.selectTab(ChatTab.PRIVATE) }) {
+                    Text("ЛИЧНЫЕ", modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp))
+                }
             }
         }
         if (state.tab == ChatTab.CHANNEL) {
