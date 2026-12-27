@@ -14,7 +14,7 @@ Base branch: `main` (must remain unchanged until explicit approval)
 - secp256k1/BIP-340 identity and signatures, NIP-44 v2 encryption, NIP-17/NIP-59 gift-wrapped DMs, legacy NIP-04 receive compatibility.
 - Local message history encrypted at rest with Android Keystore-backed AES-GCM.
 - Durable Nostr outbox: complete signed encrypted gift-wrap envelope is persisted before send and retried using the same event ID after app restart/reconnect. Initial retry grace prevents the background processor racing the first foreground publish. Positive NIP-01 OK means relay acceptance only.
-- Robolectric DAO tests cover outbox persistence, unchanged event JSON/event ID across retries, retry scheduling metadata and accepted-event filtering.
+- Robolectric DAO tests cover outbox persistence, unchanged event JSON/event ID across retries, retry scheduling metadata, accepted-event filtering and duplicate event-ID insertion without replacing the original envelope.
 
 ## Known implementation gaps
 
