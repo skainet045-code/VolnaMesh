@@ -33,7 +33,7 @@ class NostrRelayAckAwaiterTest {
     }
 
     private companion object {
-        const val EVENT_ID = "a".repeat(64)
+        val EVENT_ID = "a".repeat(64)
         const val RELAY_URL = "wss://relay.example"
     }
 }
