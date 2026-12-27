@@ -28,7 +28,7 @@ object DatabaseModule {
     @Singleton
     fun provideMessengerDatabase(@ApplicationContext context: Context): MessengerDatabase =
         Room.databaseBuilder(context, MessengerDatabase::class.java, "volnamesh_messenger.db")
-            .addMigrations(MessengerDatabase.MIGRATION_1_2)
+            .addMigrations(MessengerDatabase.MIGRATION_1_2, MessengerDatabase.MIGRATION_2_3)
             .build()
 
     @Provides
