@@ -62,6 +62,7 @@ class RoomIncomingPacketReplayStore(
                     packetId = packet.packetId.toString(),
                     ingress = ingress.name,
                     receivedAtEpochMillis = receivedAtEpochMillis,
+                    payloadType = packet.payloadType.wireValue,
                     encodedPacket = encodedPacket
                 )
             )
