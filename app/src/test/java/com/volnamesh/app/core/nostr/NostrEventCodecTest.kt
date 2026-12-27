@@ -15,11 +15,13 @@ class NostrEventCodecTest {
     fun signedEventCanBeParsedAndVerified() {
         val secret = ByteArray(32).also { it[31] = 3 }
         val publicKey = NostrSchnorr.publicKey(secret).joinToString("") { "%02x".format(it) }
+        val tags = listOf(listOf("t", "volna"), listOf("client", "VolnaMesh"))
+        val createdAt = 1_700_000_000L
         val json = NostrEventCodec.encodeSigned(
             pubkeyHex = publicKey,
-            createdAtSeconds = 1_700_000_000L,
+            createdAtSeconds = createdAt,
             kind = 1,
-            tags = listOf(listOf("t", "volna"), listOf("client", "VolnaMesh")),
+            tags = tags,
             content = "hello"
         ) { eventId -> NostrSchnorr.sign(eventId, secret, ByteArray(32)) }
 
@@ -27,6 +29,7 @@ class NostrEventCodecTest {
         assertNotNull(parsed)
         assertEquals("hello", parsed?.content)
         assertEquals(publicKey, parsed?.pubkey)
+        assertEquals(parsed?.id, NostrEventCodec.eventId(publicKey, createdAt, 1, tags, "hello"))
     }
 
     @Test
