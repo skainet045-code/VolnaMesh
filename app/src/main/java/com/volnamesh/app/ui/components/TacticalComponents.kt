@@ -225,7 +225,15 @@ fun LiveStatusHeader(
                         Switch(
                             checked = bridgeEnabled,
                             onCheckedChange = onBridgeChange,
-                            modifier = Modifier.size(width = 48.dp, height = 30.dp)
+                            modifier = Modifier.size(width = 48.dp, height = 30.dp),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = VolnaColors.ObsidianBg,
+                                checkedTrackColor = VolnaColors.CyberCyan.copy(alpha = 0.72f),
+                                checkedBorderColor = VolnaColors.CyberCyan,
+                                uncheckedThumbColor = VolnaColors.TextSecondary,
+                                uncheckedTrackColor = VolnaColors.SurfaceDeep,
+                                uncheckedBorderColor = VolnaColors.BorderSubtle
+                            )
                         )
                     }
                 }
