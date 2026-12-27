@@ -375,6 +375,17 @@ class HybridTransportManager(
         ) return
 
         val packet = runCatching { MeshPacketCodec.decode(encodedPacket) }.getOrNull() ?: return
+        // PTT audio is real-time local traffic. Never accept delayed broker copies:
+        // MQTT is deliberately excluded from the PTT route in both directions.
+        if (ingress == MeshTransportId.INTERNET_MQTT &&
+            packet.payloadType == MeshPayloadType.PTT_AUDIO
+        ) {
+            runCatching {
+                (mqttTransport as? MeshTransportIncomingAcknowledger)
+                    ?.acknowledgeIncoming(packet.packetId)
+            }
+            return
+        }
         var decision: MeshRoutingDecision? = null
         var acceptedByRouter = false
         var retryDelayMillis = INITIAL_INGRESS_RETRY_DELAY_MILLIS
