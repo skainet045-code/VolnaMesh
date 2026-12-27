@@ -953,7 +953,10 @@ class ChatViewModel @Inject constructor(
         ) return false
 
         return when (packet.payloadType) {
-            MeshPayloadType.TEXT, MeshPayloadType.SOS_BEACON_TEXT -> persistIncoming(packet, routeLabel)
+            MeshPayloadType.TEXT -> persistIncoming(packet, routeLabel)
+            // The foreground service owns durable SOS/beacon side effects. Keep these
+            // inbox rows pending until it has handled the alert and any beacon chat row.
+            MeshPayloadType.SOS_BEACON_TEXT, MeshPayloadType.SOS, MeshPayloadType.SOS_BEACON -> false
             MeshPayloadType.IMAGE_WEBP -> persistIncomingImage(packet, routeLabel)
             MeshPayloadType.VOICE_NOTE -> persistIncomingVoiceNote(packet)
             MeshPayloadType.CONTROL -> {
