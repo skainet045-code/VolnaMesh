@@ -140,7 +140,7 @@ The current wire `nodeId` remains an 8-byte / 64-bit truncation to fit the exist
 
 - Чаты — MVP: ручной ввод одного recipient public key и объединённая лента; списка контактов/отдельных conversation threads пока нет.
 - Локальная история восстанавливается из Room, но relay backfill/sync для нового устройства/после переустановки не реализован.
-- Durable outbox ещё не реализован: перед production нужно атомарно сохранять полный подписанный gift-wrap event до отправки, отслеживать per-relay OK/rejection, повторять тот же event ID после reconnect и ограничивать retry/backoff. WebSocket send count не считать доставкой.
+- Durable outbox добавлен: `msg_outbox` хранит полный подписанный kind-1059 event JSON (ciphertext), event ID, адресата, статус и retry metadata. Sender сохраняет запись до WebSocket publish. `NostrOutboxProcessor` стартует вместе с Application, повторяет pending events после перезапуска процесса и reconnect с exponential backoff (до 1 часа), всегда публикуя исходный JSON и тот же event ID. Положительный NIP-01 OK переводит запись в ACCEPTED; отрицательный OK сохраняет текст ошибки и планирует повтор. Это подтверждает принятие relay, не доставку адресату. Сейчас retry живёт в process-scope, а не в WorkManager; Android force-stop/Doze могут отложить повторы до следующего запуска приложения.
 - В текущем sender ACK ожидание подтверждает первый положительный OK; отказ relay, частичные ACK и состояние нескольких relay требуют отдельной модели.
 - Blossom/NIP-96 media upload, WebRTC calls, contacts/profile metadata, onboarding/backup flow и multi-device history sync ещё не реализованы.
 - Hosted CI проверяет компиляцию/unit tests/lint, но не заменяет тесты с публичными relay и реальными Android устройствами.
