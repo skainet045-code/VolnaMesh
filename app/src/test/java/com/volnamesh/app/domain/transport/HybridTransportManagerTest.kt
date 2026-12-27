@@ -5,6 +5,8 @@ import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.mesh.MeshRouter
+import com.volnamesh.app.domain.mesh.PacketDeduplicator
+import com.volnamesh.app.domain.mesh.IncomingPacketReplayStore
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -188,6 +190,40 @@ class HybridTransportManagerTest {
     }
 
     @Test
+    fun mqttDeliveryIsAcknowledgedOnlyAfterDurableIngressAcceptance() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val persistedIds = mutableSetOf<UUID>()
+        val incomingStore = object : IncomingPacketReplayStore {
+            override suspend fun persistIfNew(
+                packet: MeshPacket,
+                ingress: MeshTransportId,
+                receivedAtEpochMillis: Long
+            ): Boolean = persistedIds.add(packet.packetId)
+        }
+        val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT).apply {
+            durablePacketIds = persistedIds
+        }
+        val manager = HybridTransportManager(
+            transports = listOf(ble, wifi, mqtt),
+            router = MeshRouter(PacketDeduplicator(), incomingStore),
+            internetValidated = MutableStateFlow(true),
+            batteryStatus = MutableStateFlow(BatteryStatus(90, false))
+        )
+
+        manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
+        waitUntil { mqtt.state.value == TransportStatus.CONNECTED }
+        val incoming = packet()
+        mqtt.emit(incoming)
+
+        waitUntil { incoming.packetId in mqtt.acknowledgedPacketIds }
+        assertTrue(incoming.packetId in persistedIds)
+        assertTrue(mqtt.acknowledgementWasDurable)
+
+        manager.stop()
+    }
+
+    @Test
     fun packetEmittedSynchronouslyDuringTransportStartIsNotLost() = runBlocking {
         val earlyPacket = packet()
         val ble = FakeTransport(MeshTransportId.BLE).apply { emitOnStart = earlyPacket }
@@ -277,7 +313,7 @@ class HybridTransportManagerTest {
         }
     }
 
-    private class FakeTransport(override val id: MeshTransportId) : MeshTransport {
+    private class FakeTransport(override val id: MeshTransportId) : MeshTransport, MeshTransportIncomingAcknowledger {
         private val mutableState = MutableStateFlow(TransportStatus.STOPPED)
         override val state = mutableState
         private val mutableIncoming = MutableSharedFlow<ByteArray>(extraBufferCapacity = 16)
@@ -288,6 +324,9 @@ class HybridTransportManagerTest {
         var startFailure: Exception? = null
         var configuredTopics: Map<Int, String> = emptyMap()
         var emitOnStart: MeshPacket? = null
+        var durablePacketIds: Set<UUID> = emptySet()
+        val acknowledgedPacketIds = mutableSetOf<UUID>()
+        var acknowledgementWasDurable = true
 
         override fun configureChannelTopics(topicsByChannelId: Map<Int, String>) {
             configuredTopics = topicsByChannelId
@@ -310,6 +349,12 @@ class HybridTransportManagerTest {
         override suspend fun send(encodedPacket: ByteArray): Boolean {
             sentPackets += encodedPacket.copyOf()
             return sendResult
+        }
+
+        override suspend fun acknowledgeIncoming(packetId: UUID): Boolean {
+            if (packetId !in durablePacketIds) acknowledgementWasDurable = false
+            acknowledgedPacketIds += packetId
+            return true
         }
 
         suspend fun emit(packet: MeshPacket) {
