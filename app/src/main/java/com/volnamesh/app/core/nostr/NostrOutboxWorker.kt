@@ -4,10 +4,9 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import dagger.hilt.android.EntryPointAccessors
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 
 /**
  * Durable retry worker for already-signed NIP-17 gift-wrap events.
@@ -38,14 +37,9 @@ class NostrOutboxWorker(
         var hadTransientFailure = false
         for (item in pending.take(MAX_EVENTS_PER_RUN)) {
             val accepted = coroutineScope {
-                // Any positive relay OK is sufficient; a negative OK from another
-                // relay must not win a race against a later positive acknowledgement.
-                // Start collecting before publish to avoid missing a fast relay OK.
-                val ackWaiter = async {
-                    relayPool.acknowledgements.first {
-                        it.eventId == item.eventId && it.accepted
-                    }
-                }
+                // Install the collector synchronously before publishing to avoid
+                // losing an immediate positive OK from a fast relay.
+                val ackWaiter = listenForPositiveRelayAck(relayPool.acknowledgements, item.eventId)
                 val sent = relayPool.publishEvent(item.eventJson)
                 if (sent <= 0) {
                     ackWaiter.cancel()
@@ -61,6 +55,7 @@ class NostrOutboxWorker(
                         eventDao.markOutboxAccepted(item.eventId, System.currentTimeMillis())
                         true
                     } else {
+                        ackWaiter.cancel()
                         eventDao.recordOutboxAttempt(
                             item.eventId,
                             System.currentTimeMillis() + retryDelayMillis(item.attemptCount),

@@ -8,6 +8,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.coroutineScope
 
 data class NostrSendResult(
     val eventId: String,
@@ -92,22 +93,35 @@ class NostrNip17Sender @Inject constructor(
             )
         )
 
-        val relaySends = relayPool.publishEvent(giftWrap)
-        eventDao.recordOutboxAttempt(
-            eventId = parsedGiftWrap.id,
-            nextAttemptAtMillis = System.currentTimeMillis() + if (relaySends > 0) 30_000L else 5_000L,
-            lastError = if (relaySends > 0) null else "No connected relay accepted the WebSocket send"
-        )
-        // NIP-01 OK is relay acceptance, not proof of recipient delivery.
-        val acknowledged = if (relaySends > 0) {
-            withTimeoutOrNull(RELAY_ACK_TIMEOUT_MILLIS) {
-                relayPool.acknowledgements.first { it.eventId == parsedGiftWrap.id && it.accepted }
-            } != null
-        } else false
-        val relaysAccepted = if (acknowledged) 1 else 0
-        if (acknowledged) {
-            eventDao.markOutboxAccepted(parsedGiftWrap.id, System.currentTimeMillis())
+        // Register the ACK collector synchronously before publishEvent can emit a fast OK.
+        val acknowledged = coroutineScope {
+            val ackWaiter = listenForPositiveRelayAck(relayPool.acknowledgements, parsedGiftWrap.id)
+            val relaySends = relayPool.publishEvent(giftWrap)
+            if (relaySends <= 0) {
+                ackWaiter.cancel()
+                eventDao.recordOutboxAttempt(
+                    eventId = parsedGiftWrap.id,
+                    nextAttemptAtMillis = System.currentTimeMillis() + NO_RELAY_RETRY_MILLIS,
+                    lastError = "No connected relay accepted the WebSocket send"
+                )
+                false
+            } else {
+                val ack = withTimeoutOrNull(RELAY_ACK_TIMEOUT_MILLIS) { ackWaiter.await() }
+                if (ack != null) {
+                    eventDao.markOutboxAccepted(parsedGiftWrap.id, System.currentTimeMillis())
+                    true
+                } else {
+                    ackWaiter.cancel()
+                    eventDao.recordOutboxAttempt(
+                        eventId = parsedGiftWrap.id,
+                        nextAttemptAtMillis = System.currentTimeMillis() + ACK_RETRY_MILLIS,
+                        lastError = "No positive relay OK received before timeout"
+                    )
+                    false
+                }
+            }
         }
+        val relaysAccepted = if (acknowledged) 1 else 0
 
         // Keep the outgoing encrypted envelope in the messenger event cache.
         eventDao.insert(
@@ -165,6 +179,8 @@ class NostrNip17Sender @Inject constructor(
         const val MAX_TIMESTAMP_RANDOMIZATION_SECONDS = 172_800
         const val RELAY_ACK_TIMEOUT_MILLIS = 6_000L
         const val INITIAL_OUTBOX_GRACE_MILLIS = 60_000L
+        const val NO_RELAY_RETRY_MILLIS = 5_000L
+        const val ACK_RETRY_MILLIS = 30_000L
         val HEX_32 = Regex("[0-9a-fA-F]{64}")
     }
 }
