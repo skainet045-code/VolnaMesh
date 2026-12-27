@@ -422,7 +422,7 @@ class MeshForegroundService : Service() {
         incomingSosAlertJob = serviceScope.launch(Dispatchers.IO) {
             while (true) {
                 val pending = try {
-                    chatMessageDao.getPendingIncomingPackets(INCOMING_BATCH_SIZE)
+                    chatMessageDao.getPendingIncomingSosPackets(INCOMING_BATCH_SIZE)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
