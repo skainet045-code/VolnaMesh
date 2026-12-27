@@ -101,8 +101,6 @@ object NostrEventCodec {
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
     private fun String.hexToBytes(): ByteArray = chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
-    private companion object {
-        val HEX_32 = Regex("[0-9a-fA-F]{64}")
-        val HEX_64 = Regex("[0-9a-fA-F]{128}")
-    }
+    private val HEX_32 = Regex("[0-9a-fA-F]{64}")
+    private val HEX_64 = Regex("[0-9a-fA-F]{128}")
 }
