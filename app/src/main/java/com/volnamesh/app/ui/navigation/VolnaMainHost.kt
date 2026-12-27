@@ -146,11 +146,11 @@ fun VolnaMainHost(
                     icon = { Icon(Icons.Outlined.Mic, contentDescription = "Рация") },
                     label = { Text("Рация") },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
-                        selectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        selectedIconColor = VolnaColors.CyberCyan,
+                        selectedTextColor = VolnaColors.CyberCyan,
                         unselectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
                         unselectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
-                        indicatorColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.14f)
+                        indicatorColor = VolnaColors.CyberCyan.copy(alpha = 0.14f)
                     )
                 )
                 NavigationBarItem(
@@ -159,11 +159,11 @@ fun VolnaMainHost(
                     icon = { Icon(Icons.Outlined.Explore, contentDescription = "Радар и SOS") },
                     label = { Text("Радар") },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
-                        selectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        selectedIconColor = VolnaColors.CyberCyan,
+                        selectedTextColor = VolnaColors.CyberCyan,
                         unselectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
                         unselectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
-                        indicatorColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.14f)
+                        indicatorColor = VolnaColors.CyberCyan.copy(alpha = 0.14f)
                     )
                 )
                 NavigationBarItem(
@@ -172,11 +172,11 @@ fun VolnaMainHost(
                     icon = { Icon(Icons.Outlined.Chat, contentDescription = "Чаты") },
                     label = { Text("Чаты") },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
-                        selectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        selectedIconColor = VolnaColors.CyberCyan,
+                        selectedTextColor = VolnaColors.CyberCyan,
                         unselectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
                         unselectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
-                        indicatorColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.14f)
+                        indicatorColor = VolnaColors.CyberCyan.copy(alpha = 0.14f)
                     )
                 )
                 NavigationBarItem(
@@ -185,11 +185,11 @@ fun VolnaMainHost(
                     icon = { Icon(Icons.Outlined.Settings, contentDescription = "Профиль") },
                     label = { Text("Профиль") },
                     colors = NavigationBarItemDefaults.colors(
-                        selectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
-                        selectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                        selectedIconColor = VolnaColors.CyberCyan,
+                        selectedTextColor = VolnaColors.CyberCyan,
                         unselectedIconColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
                         unselectedTextColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
-                        indicatorColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.14f)
+                        indicatorColor = VolnaColors.CyberCyan.copy(alpha = 0.14f)
                     )
                 )
                 }
