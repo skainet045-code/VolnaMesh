@@ -69,7 +69,10 @@ interface ChatMessageDao {
     @Query("SELECT * FROM incoming_packets WHERE processed = 0 ORDER BY receivedAtEpochMillis ASC, packetId ASC")
     fun observeIncomingPackets(): Flow<List<IncomingPacketEntity>>
 
-    @Query("SELECT * FROM incoming_packets WHERE processed = 0 ORDER BY receivedAtEpochMillis ASC, packetId ASC LIMIT :limit")
+    // SOS payloads are owned by the foreground-service alert worker. Keeping them
+    // out of the chat worker prevents it from marking an alert processed before the
+    // signature/freshness checks and audible alert have run.
+    @Query("SELECT * FROM incoming_packets WHERE processed = 0 AND payloadType NOT IN (4, 10, 11) ORDER BY receivedAtEpochMillis ASC, packetId ASC LIMIT :limit")
     suspend fun getPendingIncomingPackets(limit: Int): List<IncomingPacketEntity>
 
     @Query("SELECT * FROM incoming_packets WHERE processed = 0 AND payloadType IN (4, 10, 11) ORDER BY receivedAtEpochMillis ASC, packetId ASC LIMIT :limit")
