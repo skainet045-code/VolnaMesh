@@ -72,6 +72,9 @@ interface ChatMessageDao {
     @Query("SELECT * FROM incoming_packets WHERE processed = 0 ORDER BY receivedAtEpochMillis ASC, packetId ASC LIMIT :limit")
     suspend fun getPendingIncomingPackets(limit: Int): List<IncomingPacketEntity>
 
+    @Query("SELECT * FROM incoming_packets WHERE processed = 0 AND payloadType IN (4, 10, 11) ORDER BY receivedAtEpochMillis ASC, packetId ASC LIMIT :limit")
+    suspend fun getPendingIncomingSosPackets(limit: Int): List<IncomingPacketEntity>
+
     @Query("UPDATE incoming_packets SET processed = 1 WHERE packetId = :packetId AND processed = 0")
     suspend fun markIncomingPacketProcessed(packetId: String): Int
 
