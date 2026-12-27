@@ -5,6 +5,7 @@ import com.volnamesh.app.core.settings.MqttIdentityStore
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.mesh.MeshRouter
+import com.volnamesh.app.domain.mesh.MeshRoutingDecision
 import com.volnamesh.app.core.power.BatteryStatus
 import com.volnamesh.app.core.power.EffectivePowerProfile
 import com.volnamesh.app.core.power.PowerProfile
@@ -373,27 +374,49 @@ class HybridTransportManager(
         ) return
 
         val packet = runCatching { MeshPacketCodec.decode(encodedPacket) }.getOrNull() ?: return
-        val decision = try {
-            router.accept(
-                packet = packet,
-                ingress = ingress,
-                availableTransports = availableTransportIds(),
-                bridgeEnabled = mutableEffectiveBridge.value
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Fail closed: do not deliver or relay if durable replay checks are unavailable.
-            return
-        } ?: return
+        var decision: MeshRoutingDecision? = null
+        var acceptedByRouter = false
+        var retryDelayMillis = INITIAL_INGRESS_RETRY_DELAY_MILLIS
 
-        mutableIncoming.emit(decision.packetForLocalDelivery)
-        mutableIncomingDeliveries.emit(MeshPacketDelivery(decision.packetForLocalDelivery, ingress))
+        // Room failures must not kill this transport's only collector or discard a frame.
+        // Suspending here backpressures Wi-Fi; BLE can reject new GATT writes when its
+        // bounded flow fills; MQTT keeps the QoS 1 delivery unacknowledged.
+        while (started && !acceptedByRouter) {
+            try {
+                decision = router.accept(
+                    packet = packet,
+                    ingress = ingress,
+                    availableTransports = availableTransportIds(),
+                    bridgeEnabled = mutableEffectiveBridge.value
+                )
+                acceptedByRouter = true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                delay(retryDelayMillis)
+                retryDelayMillis =
+                    (retryDelayMillis * 2L).coerceAtMost(MAX_INGRESS_RETRY_DELAY_MILLIS)
+            }
+        }
+        if (!acceptedByRouter || !started) return
 
-        val relayPacket = decision.forwardedPacket ?: return
-        if (decision.targetTransports.isEmpty()) return
+        // The router's Room transaction has committed (or confirmed an already durable
+        // duplicate) before the broker is told that its QoS 1 delivery is complete.
+        if (ingress == MeshTransportId.INTERNET_MQTT) {
+            runCatching {
+                (mqttTransport as? MeshTransportIncomingAcknowledger)
+                    ?.acknowledgeIncoming(packet.packetId)
+            }
+        }
+
+        val accepted = decision ?: return
+        mutableIncoming.emit(accepted.packetForLocalDelivery)
+        mutableIncomingDeliveries.emit(MeshPacketDelivery(accepted.packetForLocalDelivery, ingress))
+
+        val relayPacket = accepted.forwardedPacket ?: return
+        if (accepted.targetTransports.isEmpty()) return
         val relayBytes = MeshPacketCodec.encode(relayPacket)
-        decision.targetTransports.forEach { transportId ->
+        accepted.targetTransports.forEach { transportId ->
             val transport = transportsById[transportId] ?: return@forEach
             runCatching { transport.send(relayBytes) }
         }
@@ -420,6 +443,8 @@ class HybridTransportManager(
         private const val INCOMING_PACKET_REPLAY_CAPACITY = 64
         private const val INTERNET_DISCONNECT_DEBOUNCE_MILLIS = 5_000L
         private const val MAX_ENCODED_PACKET_BYTES = 300 * 1024
+        private const val INITIAL_INGRESS_RETRY_DELAY_MILLIS = 250L
+        private const val MAX_INGRESS_RETRY_DELAY_MILLIS = 5_000L
         private const val DEFAULT_CHANNEL_ID = 1
         private const val PUBLIC_CHANNEL_TOPIC = "volnamesh/v1/ch/public"
         private val REQUIRED_TRANSPORTS = setOf(
