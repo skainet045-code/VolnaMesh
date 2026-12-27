@@ -1,6 +1,8 @@
 package com.volnamesh.app.ui.navigation
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
 import com.volnamesh.app.ui.theme.VolnaColors
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -119,11 +122,18 @@ fun VolnaMainHost(
                     )
                 }
             }
-            if (!imeVisible) NavigationBar(
-                containerColor = com.volnamesh.app.ui.theme.VolnaColors.SurfaceDeep,
-                contentColor = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
-                tonalElevation = 0.dp
+            if (!imeVisible) Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(22.dp),
+                color = VolnaColors.SurfaceCard,
+                border = BorderStroke(1.dp, VolnaColors.BorderSubtle),
+                shadowElevation = 10.dp
             ) {
+                NavigationBar(
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    contentColor = VolnaColors.TextSecondary,
+                    tonalElevation = 0.dp
+                ) {
                 NavigationBarItem(
                     selected = destination == MainDestination.RADIO,
                     onClick = { destination = MainDestination.RADIO },
@@ -176,14 +186,12 @@ fun VolnaMainHost(
                         indicatorColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.14f)
                     )
                 )
+                }
             }
         }
     }
 }
-
-
-@Composable
-private fun PowerProfileButton(
+(
     label: String,
     profile: PowerProfile,
     selected: PowerProfile,
