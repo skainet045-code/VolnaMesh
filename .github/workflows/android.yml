@@ -8,7 +8,7 @@ concurrency:
 
 on:
   push:
-    branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui, stage-6-user-pack ]
+    branches: [ main, release/v1.0.0, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui, stage-6-user-pack ]
   pull_request:
     branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui, stage-6-user-pack ]
   workflow_dispatch:
@@ -19,7 +19,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
       RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
@@ -102,12 +102,15 @@ jobs:
         run: gradle :app:assembleDebug
 
       - name: Build release APK
-        run: gradle :app:assembleRelease
+        timeout-minutes: 20
+        run: gradle --no-daemon --console=plain --stacktrace :app:assembleRelease
 
       - name: Build release AAB
-        run: gradle :app:bundleRelease
+        timeout-minutes: 20
+        run: gradle --no-daemon --console=plain --stacktrace :app:bundleRelease
 
       - name: Upload APKs
+        timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
           name: VolnaMesh-apks
