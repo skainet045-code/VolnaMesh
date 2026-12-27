@@ -124,28 +124,6 @@ fun ProfileScreen(
         }
         Text("ID УЗЛА", style = MaterialTheme.typography.labelSmall)
         Text(state.nodeId, style = MaterialTheme.typography.titleMedium)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Интернет-мост (Bridge Mode)", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Передавать Mesh-пакеты через MQTT over TLS (порт 8883), когда Интернет доступен",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Switch(
-                checked = state.bridgeEnabled,
-                onCheckedChange = viewModel::setBridgeEnabled
-            )
-        }
-        Text(
-            "Когда у вас есть интернет, телефон автоматически помогает передавать сообщения друзей без сети в общий канал. Соединение с брокером защищено TLS, а содержимое сообщений — AES-256-GCM. Публичный брокер всё ещё видит сетевые метаданные.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         OutlinedButton(onClick = onToggleAudioRoute, modifier = Modifier.fillMaxWidth()) {
             Text("ВЫХОД ЗВУКА • $audioRouteLabel")
         }
