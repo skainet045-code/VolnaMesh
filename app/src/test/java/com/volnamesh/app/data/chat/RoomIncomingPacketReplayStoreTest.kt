@@ -51,6 +51,26 @@ class RoomIncomingPacketReplayStoreTest {
     }
 
     @Test
+    fun chatInboxQueryDoesNotConsumeSosRowsOwnedByForegroundAlertWorker() = runBlocking {
+        val text = packet()
+        val beacon = packet().copy(payloadType = MeshPayloadType.SOS_BEACON)
+        val beaconText = packet().copy(payloadType = MeshPayloadType.SOS_BEACON_TEXT)
+
+        assertTrue(store.persistIfNew(text, MeshTransportId.BLE, 900L))
+        assertTrue(store.persistIfNew(beacon, MeshTransportId.BLE, 901L))
+        assertTrue(store.persistIfNew(beaconText, MeshTransportId.BLE, 902L))
+
+        assertEquals(
+            listOf(text.packetId.toString()),
+            database.chatMessageDao().getPendingIncomingPackets(10).map { it.packetId }
+        )
+        assertEquals(
+            setOf(beacon.packetId.toString(), beaconText.packetId.toString()),
+            database.chatMessageDao().getPendingIncomingSosPackets(10).map { it.packetId }.toSet()
+        )
+    }
+
+    @Test
     fun sosInboxQuerySelectsOnlySosAndBeaconPayloads() = runBlocking {
         val text = packet()
         val beacon = packet().copy(payloadType = MeshPayloadType.SOS_BEACON)
