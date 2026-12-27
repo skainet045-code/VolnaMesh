@@ -110,3 +110,38 @@ Bluetooth Classic RFCOMM пока не реализован в интеграц�
 The signed SOS envelope uses magic `VMS1` / version 1 and is intentionally not backward-compatible with unsigned SOS payloads: receivers reject packets that lack a valid device signature. Existing installations migrate from their previous random node ID to the public-key-derived ID on first access; peers must exchange the new ID. This is a protocol/security migration and requires multi-device upgrade testing before release.
 
 The current wire `nodeId` remains an 8-byte / 64-bit truncation to fit the existing BLE service-data format. It is a compact routing identifier, not a globally collision-proof identity namespace; a future protocol revision should move the full Mesh identity to at least 128 bits while keeping a separate short BLE discovery hint. Android Keystore private keys are device-local and are not portable through ordinary app-data backup; reinstall/device migration may create a new node ID and require peer re-exchange.
+
+
+## Internet messenger: Nostr (release/v1.0.0)
+
+Интернет-мессенджер — отдельный транспортный контур, не являющийся режимом HybridTransportManager. Его трафик не передаётся в BLE, Wi-Fi Direct, MQTT Mesh bridge или MeshRouter. Mesh/Radio продолжает использовать собственные модели каналов, transport и базу данных.
+
+### Relay transport
+
+- `NostrRelayPool` параллельно открывает WebSocket соединения к relay pool из `DefaultNetworkConfig`, хранит NIP-01 subscriptions и восстанавливает их после reconnect.
+- Reconnect использует exponential backoff (2–60 секунд). Статус UI бинарный: SEARCHING/CONNECTED.
+- `preferredRelays()` ранжирует подключённые relay по измеренному времени handshake. Это не ping/RTT и не гарантия успешной публикации.
+- `publishEvent` отправляет EVENT во все открытые сокеты. NIP-01 OK ack correlation доступен в потоке подтверждений; OK подтверждает только принятие события relay, не доставку адресату.
+
+### Identity, crypto, DM
+
+- Identity использует secp256k1 x-only public key и BIP-340 Schnorr signatures. Секретный scalar хранится зашифрованным AES-GCM под ключом Android Keystore; nsec не выводится в UI.
+- Новые личные сообщения используют NIP-17/NIP-59 gift wraps: unsigned kind-14 rumor, sender-signed kind-13 seal и ephemeral-signed kind-1059 gift wrap. Получатель проверяет подписи seal/gift wrap и адресный p-tag, затем проверяет canonical rumor ID.
+- NIP-44 v2 реализует ECDH, HKDF, ChaCha20 и HMAC-SHA256. NIP-04 kind 4 поддерживается только для legacy receive compatibility; новые исходящие сообщения используют NIP-17.
+- В relay публикуется зашифрованный gift wrap. Relay видит внешние метаданные события и адресный p-tag; NIP-17/NIP-59 не скрывает всю сетевую метаинформацию.
+
+### Storage boundary
+
+- `MessengerDatabase` — отдельный Room-файл `volnamesh_messenger.db`, независимый от `VolnaDatabase`.
+- `msg_events` хранит зашифрованный Nostr event content/tags, а `msg_history` хранит локальную историю в AES-GCM ciphertext. Plaintext существует в памяти ViewModel после расшифровки.
+- Текущая схема event cache не сохраняет полный подписанный raw event (в частности signature), поэтому она не является полноценным durable relay-sync cache или outbox.
+
+### Current implementation gaps / release gate
+
+- Чаты — MVP: ручной ввод одного recipient public key и объединённая лента; списка контактов/отдельных conversation threads пока нет.
+- Локальная история восстанавливается из Room, но relay backfill/sync для нового устройства/после переустановки не реализован.
+- Durable outbox ещё не реализован: перед production нужно атомарно сохранять полный подписанный gift-wrap event до отправки, отслеживать per-relay OK/rejection, повторять тот же event ID после reconnect и ограничивать retry/backoff. WebSocket send count не считать доставкой.
+- В текущем sender ACK ожидание подтверждает первый положительный OK; отказ relay, частичные ACK и состояние нескольких relay требуют отдельной модели.
+- Blossom/NIP-96 media upload, WebRTC calls, contacts/profile metadata, onboarding/backup flow и multi-device history sync ещё не реализованы.
+- Hosted CI проверяет компиляцию/unit tests/lint, но не заменяет тесты с публичными relay и реальными Android устройствами.
+- RuStore signing secrets отсутствуют; CI release artifacts unsigned. PR #11 Draft/unmerged; main не изменять без отдельного разрешения.
