@@ -32,10 +32,16 @@ class NostrNip44 @Inject constructor() {
         val order = curve.n
         val scalar = java.math.BigInteger(1, secretKey32)
         require(scalar.signum() > 0 && scalar < order) { "Private key is out of range" }
+        val localPoint = curve.g.multiply(scalar).normalize()
+        val normalizedScalar = if (localPoint.affineYCoord.toBigInteger().testBit(0)) {
+            order.subtract(scalar)
+        } else {
+            scalar
+        }
         val compressedEvenPoint = byteArrayOf(0x02) + peerPublicKeyX32
         val peerPoint = curve.curve.decodePoint(compressedEvenPoint).normalize()
         require(!peerPoint.isInfinity) { "Peer public key is invalid" }
-        val sharedPoint = peerPoint.multiply(scalar).normalize()
+        val sharedPoint = peerPoint.multiply(normalizedScalar).normalize()
         require(!sharedPoint.isInfinity) { "ECDH shared point is invalid" }
         val sharedX = toBytes32(sharedPoint.affineXCoord.toBigInteger())
         return hkdfExtract(sharedX, "nip44-v2".toByteArray(Charsets.UTF_8))
