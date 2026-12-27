@@ -198,6 +198,22 @@ class HybridTransportManager(
         } ?: false
     }
 
+    /**
+     * Update channel topic subscriptions for the local-only BLE/Wi-Fi Direct mesh.
+     * This API never creates or configures an Internet transport.
+     */
+    suspend fun updateChannelTopics(channelTopics: Map<Int, String>) = lifecycleMutex.withLock {
+        require(channelTopics.isNotEmpty() && channelTopics.keys.all { it in 1..99 }) {
+            "Channel topic map must contain valid Mesh channel IDs"
+        }
+        require(channelTopics.values.all(::isValidChannelTopic)) {
+            "Channel topics must be valid local Mesh topic identifiers"
+        }
+        val updated = activeChannelTopics + channelTopics
+        transportList.forEach { it.configureChannelTopics(updated) }
+        activeChannelTopics = updated
+    }
+
     fun setPttActive(active: Boolean) {
         mutablePttActive.value = active
     }
