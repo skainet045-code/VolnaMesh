@@ -203,14 +203,18 @@ class InternetMqttTransport(
                 newClient.setManualAcks(true)
                 newClient.setCallback(createCallback(newClient))
                 withContext(dispatcher) {
-                    candidate?.connect(createConnectOptions())?.waitForCompletion(CONNECT_TIMEOUT_MS)
+                    newClient.connect(createConnectOptions()).waitForCompletion(CONNECT_TIMEOUT_MS)
+                    // Publish the live client before subscribing: a broker can deliver
+                    // retained/session packets immediately as SUBSCRIBE completes.
+                    mqttClient = newClient
                     subscriptionTopics().forEach { topic ->
-                        candidate?.subscribe(topic, MESSAGE_QOS)?.waitForCompletion(SUBSCRIBE_TIMEOUT_MS)
+                        newClient.subscribe(topic, MESSAGE_QOS).waitForCompletion(SUBSCRIBE_TIMEOUT_MS)
                     }
                 }
 
                 val connectedClient = candidate
                 if (!running || connectedClient == null || !connectedClient.isConnected) {
+                    if (mqttClient === connectedClient) mqttClient = null
                     withContext(dispatcher) { runCatching { connectedClient?.close() } }
                     return false
                 }
@@ -219,10 +223,14 @@ class InternetMqttTransport(
                 nextBrokerIndex = brokerPool.nextIndex(endpointIndex)
                 return true
             } catch (cancelled: CancellationException) {
+                if (mqttClient === candidate) mqttClient = null
+                pendingIncomingAcks.clear()
                 withContext(dispatcher) { runCatching { candidate?.close() } }
                 throw cancelled
             } catch (exception: Exception) {
                 failures += describeConnectionFailure(endpoint.host, exception)
+                if (mqttClient === candidate) mqttClient = null
+                pendingIncomingAcks.clear()
                 withContext(dispatcher) {
                     runCatching { candidate?.disconnectForcibly(0L, 500L) }
                     runCatching { candidate?.close() }
