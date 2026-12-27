@@ -111,6 +111,11 @@ class RadioViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            pttChannelStore.channelId.collect { channelId ->
+                if (channelId != mutableState.value.channelId) selectChannel(channelId)
+            }
+        }
+        viewModelScope.launch {
             combine(
                 transportManager.networkMode,
                 bleTransport.nearbyPeers,
