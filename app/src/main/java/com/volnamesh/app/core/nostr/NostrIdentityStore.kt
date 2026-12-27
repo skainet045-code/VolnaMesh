@@ -57,6 +57,48 @@ class NostrIdentityStore @Inject constructor(
         return nip04.decrypt(payload, loadOrCreateSecret(), peerPublicKey)
     }
 
+    /** Encrypt local chat history with a separate Android Keystore AES-GCM key. */
+    @Synchronized
+    fun encryptLocalHistory(plaintext: String): String {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateHistoryKey())
+        val packed = cipher.iv + cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(packed, Base64.NO_WRAP)
+    }
+
+    /** Decrypt one locally stored history item; authentication failures are propagated. */
+    @Synchronized
+    fun decryptLocalHistory(payload: String): String {
+        val packed = Base64.decode(payload, Base64.NO_WRAP)
+        require(packed.size > IV_BYTES + TAG_BYTES / 8) { "Stored chat history item is truncated" }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            getOrCreateHistoryKey(),
+            GCMParameterSpec(TAG_BITS, packed.copyOfRange(0, IV_BYTES))
+        )
+        return cipher.doFinal(packed.copyOfRange(IV_BYTES, packed.size)).toString(Charsets.UTF_8)
+    }
+
+    private fun getOrCreateHistoryKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(HISTORY_KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
+            init(
+                KeyGenParameterSpec.Builder(
+                    HISTORY_KEY_ALIAS,
+                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+                )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setRandomizedEncryptionRequired(true)
+                    .build()
+            )
+            generateKey()
+        }
+    }
+
     private fun loadOrCreateSecret(): ByteArray {
         val encoded = preferences.getString(SECRET_KEY, null)
         if (encoded != null) {
@@ -120,6 +162,7 @@ class NostrIdentityStore @Inject constructor(
         const val PREFERENCES = "volnamesh_nostr_identity"
         const val SECRET_KEY = "encrypted_secp256k1_secret"
         const val KEY_ALIAS = "volnamesh_nostr_identity_aes_gcm_v1"
+        const val HISTORY_KEY_ALIAS = "volnamesh_messenger_history_aes_gcm_v1"
         const val ANDROID_KEYSTORE = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
