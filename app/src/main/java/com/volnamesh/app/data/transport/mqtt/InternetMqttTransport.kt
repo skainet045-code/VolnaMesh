@@ -152,10 +152,20 @@ class InternetMqttTransport(
     override suspend fun acknowledgeIncoming(packetId: UUID): Boolean = withContext(dispatcher) {
         val pending = pendingIncomingAcks.remove(packetId) ?: return@withContext false
         val client = mqttClient?.takeIf { it.isConnected } ?: return@withContext false
-        runCatching {
+        val acknowledged = runCatching {
             client.messageArrivedComplete(pending.messageId, pending.qos)
             true
         }.getOrDefault(false)
+        if (!acknowledged) forceReconnect(client)
+        acknowledged
+    }
+
+    private fun forceReconnect(client: MqttAsyncClient) {
+        mutableState.value = TransportStatus.DEGRADED
+        scope.launch(dispatcher) {
+            runCatching { client.disconnectForcibly(0L, 500L) }
+            reconnectSignals.trySend(Unit)
+        }
     }
 
     private suspend fun connectionLoop() {
@@ -314,11 +324,7 @@ class InternetMqttTransport(
                 // Do not ack: a persistent broker session can redeliver this QoS 1 frame.
                 // Disconnecting also prevents a full SharedFlow from silently stalling the
                 // callback while the broker believes the delivery is complete.
-                mutableState.value = TransportStatus.DEGRADED
-                scope.launch(dispatcher) {
-                    runCatching { client.disconnectForcibly(0L, 500L) }
-                    reconnectSignals.trySend(Unit)
-                }
+                forceReconnect(client)
             }
         }
 
