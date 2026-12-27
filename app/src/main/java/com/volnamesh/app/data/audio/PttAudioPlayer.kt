@@ -610,7 +610,7 @@ class PttAudioPlayer(
         if (minBuffer <= 0) return null
 
         return runCatching {
-            AudioTrack.Builder()
+            val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
@@ -627,8 +627,14 @@ class PttAudioPlayer(
                 .setBufferSizeInBytes(maxOf(minBuffer * 2, sampleRateHz / 5 * 2))
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-                .takeIf { it.state == AudioTrack.STATE_INITIALIZED }
-                ?: return@runCatching null
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track
+            } else {
+                // Builder can return an allocated but unusable native track.
+                // Do not leak its audio resources when initialization fails.
+                runCatching { track.release() }
+                null
+            }
         }.getOrNull()
     }
 
