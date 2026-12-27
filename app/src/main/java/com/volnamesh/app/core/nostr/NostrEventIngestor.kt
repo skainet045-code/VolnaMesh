@@ -33,7 +33,7 @@ class NostrEventIngestor @Inject constructor(
         relayPool.subscribe(
             subscriptionId = SUBSCRIPTION_ID,
             filterJson = JSONObject()
-                .put("kinds", JSONArray().put(4).put(14).put(1059))
+                .put("kinds", JSONArray().put(4).put(1059))
                 .put("limit", 500)
                 .toString()
         )
@@ -69,6 +69,6 @@ class NostrEventIngestor @Inject constructor(
 
     private companion object {
         const val SUBSCRIPTION_ID = "volnamesh-encrypted-dm-cache"
-        val ENCRYPTED_DM_KINDS = setOf(4, 14, 1059)
+        val ENCRYPTED_DM_KINDS = setOf(4, 1059)
     }
 }
