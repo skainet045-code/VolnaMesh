@@ -32,6 +32,7 @@ import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.MqttMessage
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.UUID
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -78,7 +79,7 @@ class InternetMqttTransport(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val reconnectSignals = Channel<Unit>(Channel.CONFLATED)
     private data class PendingIncomingAck(val messageId: Int, val qos: Int)
-    private val pendingIncomingAcks = ConcurrentHashMap<UUID, PendingIncomingAck>()
+    private val pendingIncomingAcks = ConcurrentHashMap<UUID, ConcurrentLinkedQueue<PendingIncomingAck>>()
     private val channelTopics = ConcurrentHashMap<Int, String>()
 
     @Volatile
@@ -150,16 +151,34 @@ class InternetMqttTransport(
     }
 
     override suspend fun acknowledgeIncoming(packetId: UUID): Boolean = withContext(dispatcher) {
-        // A missing token can mean this is a buffered frame from the connection
-        // that was already lost; the broker will redeliver its unacked QoS 1 copy.
-        val pending = pendingIncomingAcks.remove(packetId) ?: return@withContext false
+        // Multiple relays may publish the same Mesh packet ID. Keep one Paho token
+        // per callback so acknowledging one copy never strands another in-flight copy.
+        var pending: PendingIncomingAck? = null
+        pendingIncomingAcks.computeIfPresent(packetId) { _, queue ->
+            pending = queue.poll()
+            if (queue.isEmpty()) null else queue
+        }
+        val token = pending ?: return@withContext false
         val client = mqttClient?.takeIf { it.isConnected } ?: return@withContext false
         val acknowledged = runCatching {
-            client.messageArrivedComplete(pending.messageId, pending.qos)
+            client.messageArrivedComplete(token.messageId, token.qos)
             true
         }.getOrDefault(false)
         if (!acknowledged) forceReconnect(client)
         acknowledged
+    }
+
+    private fun enqueueIncomingAck(packetId: UUID, pending: PendingIncomingAck) {
+        pendingIncomingAcks.compute(packetId) { _, queue ->
+            (queue ?: ConcurrentLinkedQueue()).apply { add(pending) }
+        }
+    }
+
+    private fun removeIncomingAck(packetId: UUID, pending: PendingIncomingAck) {
+        pendingIncomingAcks.computeIfPresent(packetId) { _, queue ->
+            queue.remove(pending)
+            if (queue.isEmpty()) null else queue
+        }
     }
 
     private fun forceReconnect(client: MqttAsyncClient) {
@@ -329,9 +348,10 @@ class InternetMqttTransport(
                 return
             }
 
-            pendingIncomingAcks[packet.packetId] = PendingIncomingAck(incoming.id, incoming.qos)
+            val pendingAck = PendingIncomingAck(incoming.id, incoming.qos)
+            enqueueIncomingAck(packet.packetId, pendingAck)
             if (!mutableIncoming.tryEmit(payload)) {
-                pendingIncomingAcks.remove(packet.packetId)
+                removeIncomingAck(packet.packetId, pendingAck)
                 // Do not ack: a persistent broker session can redeliver this QoS 1 frame.
                 // Disconnecting also prevents a full SharedFlow from silently stalling the
                 // callback while the broker believes the delivery is complete.
