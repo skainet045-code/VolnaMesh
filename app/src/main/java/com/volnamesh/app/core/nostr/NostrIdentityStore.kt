@@ -17,7 +17,8 @@ import javax.inject.Singleton
 /** Nostr secp256k1 secret stored as AES-GCM ciphertext under an Android Keystore key. */
 @Singleton
 class NostrIdentityStore @Inject constructor(
-    @ApplicationContext context: Context
+    @ApplicationContext context: Context,
+    private val nip44: NostrNip44
 ) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private val random = SecureRandom()
@@ -28,6 +29,24 @@ class NostrIdentityStore @Inject constructor(
     @Synchronized
     fun signEventId(eventId32: ByteArray): ByteArray =
         NostrSchnorr.sign(eventId32, loadOrCreateSecret(), ByteArray(32).also(random::nextBytes))
+
+    /** Encrypt a NIP-44 v2 payload for a peer's x-only public key. */
+    @Synchronized
+    fun encryptMessage(plaintext: String, peerPublicKeyHex: String): String {
+        val peerPublicKey = peerPublicKeyHex.hexToBytes()
+        require(peerPublicKey.size == 32) { "Peer public key must be 32-byte hex" }
+        val conversationKey = nip44.conversationKey(loadOrCreateSecret(), peerPublicKey)
+        return nip44.encrypt(plaintext, conversationKey)
+    }
+
+    /** Decrypt a NIP-44 v2 payload from a peer after validating its NIP-01 event. */
+    @Synchronized
+    fun decryptMessage(payload: String, peerPublicKeyHex: String): String {
+        val peerPublicKey = peerPublicKeyHex.hexToBytes()
+        require(peerPublicKey.size == 32) { "Peer public key must be 32-byte hex" }
+        val conversationKey = nip44.conversationKey(loadOrCreateSecret(), peerPublicKey)
+        return nip44.decrypt(payload, conversationKey)
+    }
 
     private fun loadOrCreateSecret(): ByteArray {
         val encoded = preferences.getString(SECRET_KEY, null)
@@ -83,6 +102,10 @@ class NostrIdentityStore @Inject constructor(
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+    private fun String.hexToBytes(): ByteArray {
+        require(length == 64 && all { it in "0123456789abcdefABCDEF" }) { "Peer public key must be 32-byte hex" }
+        return chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    }
 
     private companion object {
         const val PREFERENCES = "volnamesh_nostr_identity"
