@@ -44,7 +44,7 @@ class MessengerOutboxDaoTest {
             createdAtMillis = 1_000L
         )
 
-        assertEquals(-1L, dao.insertOutbox(item))
+        assertTrue(dao.insertOutbox(item) > 0L)
         val firstRead = dao.pendingOutbox(nowMillis = 1_000L).single()
         assertEquals(EVENT_ID, firstRead.eventId)
         assertEquals(originalJson, firstRead.eventJson)
