@@ -420,6 +420,7 @@ class PttAudioPlayer(
     private suspend fun playbackLoop() = withContext(dispatcher) {
         var track: AudioTrack? = null
         var trackRate = 0
+        var trackUsage = AudioAttributes.USAGE_VOICE_COMMUNICATION
 
         try {
             while (running && kotlinx.coroutines.currentCoroutineContext().isActive) {
@@ -448,7 +449,8 @@ class PttAudioPlayer(
                                     break
                                 }
                                 if (track == null || trackRate != request.plan.sampleRateHz) {
-                                    track = replaceTrack(track, request.plan.sampleRateHz)
+                                    trackUsage = AudioAttributes.USAGE_MEDIA
+                                    track = replaceTrack(track, request.plan.sampleRateHz, trackUsage)
                                     trackRate = request.plan.sampleRateHz
                                     val created = track
                                     if (created == null) {
@@ -478,7 +480,7 @@ class PttAudioPlayer(
                                     }.getOrNull()
                                     if (written == null || written <= 0) {
                                         completed = false
-                                        track = replaceTrack(track, null)
+                                        track = replaceTrack(track, null, trackUsage)
                                         trackRate = 0
                                         break
                                     }
@@ -538,7 +540,8 @@ class PttAudioPlayer(
                 val pcm = frame.pcm ?: continue
 
                 if (track == null || trackRate != frame.sampleRateHz) {
-                    track = replaceTrack(track, frame.sampleRateHz)
+                    trackUsage = AudioAttributes.USAGE_VOICE_COMMUNICATION
+                    track = replaceTrack(track, frame.sampleRateHz, trackUsage)
                     trackRate = frame.sampleRateHz
                 }
 
@@ -556,7 +559,7 @@ class PttAudioPlayer(
                     offset += written
                 }
                 if (writeFailed) {
-                    track = replaceTrack(track, null)
+                    track = replaceTrack(track, null, trackUsage)
                     trackRate = 0
                 }
                 mutableIsPlaying.value = offset > 0
@@ -589,19 +592,19 @@ class PttAudioPlayer(
     }
 
     /** Releases a broken/obsolete track and returns a fully initialized, already playing replacement. */
-    private fun replaceTrack(current: AudioTrack?, sampleRateHz: Int?): AudioTrack? {
+    private fun replaceTrack(current: AudioTrack?, sampleRateHz: Int?, usage: Int): AudioTrack? {
         runCatching { current?.pause() }
         runCatching { current?.flush() }
         runCatching { current?.release() }
         if (sampleRateHz == null) return null
-        val replacement = createTrack(sampleRateHz) ?: return null
+        val replacement = createTrack(sampleRateHz, usage) ?: return null
         return if (runCatching { replacement.play() }.isSuccess) replacement else {
             runCatching { replacement.release() }
             null
         }
     }
 
-    private fun createTrack(sampleRateHz: Int): AudioTrack? {
+    private fun createTrack(sampleRateHz: Int, usage: Int): AudioTrack? {
         val minBuffer = AudioTrack.getMinBufferSize(
             sampleRateHz,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -613,7 +616,7 @@ class PttAudioPlayer(
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setUsage(usage)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )
