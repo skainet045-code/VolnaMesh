@@ -1,0 +1,118 @@
+package com.volnamesh.app.ui.screens.chat
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.volnamesh.app.core.nostr.NostrConnectionStatus
+import com.volnamesh.app.ui.theme.VolnaColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun NostrChatsScreen(
+    viewModel: NostrChatsViewModel,
+    modifier: Modifier = Modifier
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    Column(modifier = modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = VolnaColors.SurfaceCard
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("INTERNET MESSENGER • NOSTR", style = MaterialTheme.typography.labelMedium, color = VolnaColors.CyberCyan)
+                Text(
+                    if (state.relayStatus == NostrConnectionStatus.CONNECTED) "В сети" else "Соединение…",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text("Твой публичный ключ", style = MaterialTheme.typography.labelSmall, color = VolnaColors.TextSecondary)
+                Text(state.publicKey, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        OutlinedTextField(
+            value = state.recipientPublicKey,
+            onValueChange = viewModel::updateRecipient,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Публичный ключ собеседника (hex)") },
+            supportingText = { Text("Вставь 64 hex-символа. Это отдельный интернет-чат, не Mesh-канал.") },
+            singleLine = true
+        )
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (state.messages.isEmpty()) {
+                item {
+                    Text(
+                        "Сообщений пока нет. Входящие сообщения появятся здесь, пока приложение запущено.",
+                        color = VolnaColors.TextSecondary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            items(state.messages, key = { it.id }) { message ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(0.88f),
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (message.outgoing) VolnaColors.CyberCyan.copy(alpha = 0.12f) else VolnaColors.SurfaceCard
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                if (message.outgoing) "ТЫ" else message.peerPubkey.take(12) + "…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VolnaColors.CyberCyan
+                            )
+                            Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.createdAtSeconds * 1000L)),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = VolnaColors.TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        state.deliveryInfo?.let { Text(it, color = VolnaColors.TextSecondary, style = MaterialTheme.typography.labelSmall) }
+        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = state.draft,
+                onValueChange = viewModel::updateDraft,
+                modifier = Modifier.weight(1f),
+                label = { Text("Сообщение") },
+                maxLines = 4
+            )
+            Button(
+                onClick = viewModel::send,
+                enabled = !state.sending && state.draft.isNotBlank() && state.recipientPublicKey.length == 64
+            ) {
+                if (state.sending) CircularProgressIndicator() else Text("➤")
+            }
+        }
+    }
+}
