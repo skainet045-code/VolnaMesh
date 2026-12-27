@@ -7,6 +7,8 @@ import com.volnamesh.app.core.nostr.NostrIdentityStore
 import com.volnamesh.app.core.nostr.NostrNip17Sender
 import com.volnamesh.app.core.nostr.NostrRelayPool
 import com.volnamesh.app.core.nostr.NostrConnectionStatus
+import com.volnamesh.app.data.messenger.MessengerEventDao
+import com.volnamesh.app.data.messenger.MessengerHistoryEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -53,35 +55,45 @@ class NostrChatsViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            ingestor.incomingRumors.collect { rumor ->
-                val current = mutableState.value
-                if (current.messages.none { it.id == rumor.id }) {
-                    mutableState.value = current.copy(
-                        messages = (current.messages + NostrChatMessageUi(
-                            id = rumor.id,
-                            peerPubkey = rumor.pubkey,
-                            text = rumor.content,
-                            createdAtSeconds = rumor.createdAtSeconds,
-                            outgoing = false
-                        )).sortedBy { it.createdAtSeconds }
-                    )
+            eventDao.observeHistory().collect { stored ->
+                val messages = stored.mapNotNull { item ->
+                    runCatching {
+                        NostrChatMessageUi(
+                            id = item.messageId,
+                            peerPubkey = item.peerPubkey,
+                            text = identityStore.decryptLocalHistory(item.encryptedText),
+                            createdAtSeconds = item.createdAtSeconds,
+                            outgoing = item.outgoing
+                        )
+                    }.getOrNull()
                 }
+                mutableState.value = mutableState.value.copy(messages = messages)
+            }
+        }
+        viewModelScope.launch {
+            ingestor.incomingRumors.collect { rumor ->
+                eventDao.insertHistory(
+                    MessengerHistoryEntity(
+                        messageId = rumor.id,
+                        peerPubkey = rumor.pubkey,
+                        createdAtSeconds = rumor.createdAtSeconds,
+                        outgoing = false,
+                        encryptedText = identityStore.encryptLocalHistory(rumor.content)
+                    )
+                )
             }
         }
         viewModelScope.launch {
             ingestor.incomingLegacyMessages.collect { message ->
-                val current = mutableState.value
-                if (current.messages.none { it.id == message.eventId }) {
-                    mutableState.value = current.copy(
-                        messages = (current.messages + NostrChatMessageUi(
-                            id = message.eventId,
-                            peerPubkey = message.senderPubkey,
-                            text = message.plaintext,
-                            createdAtSeconds = message.createdAtSeconds,
-                            outgoing = false
-                        )).sortedBy { it.createdAtSeconds }
+                eventDao.insertHistory(
+                    MessengerHistoryEntity(
+                        messageId = message.eventId,
+                        peerPubkey = message.senderPubkey,
+                        createdAtSeconds = message.createdAtSeconds,
+                        outgoing = false,
+                        encryptedText = identityStore.encryptLocalHistory(message.plaintext)
                     )
-                }
+                )
             }
         }
     }
@@ -111,16 +123,17 @@ class NostrChatsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val result = sender.sendMessage(recipient, message)
-                val latest = mutableState.value
-                mutableState.value = latest.copy(
-                    draft = "",
-                    messages = (latest.messages + NostrChatMessageUi(
-                        id = result.eventId,
+                eventDao.insertHistory(
+                    MessengerHistoryEntity(
+                        messageId = result.eventId,
                         peerPubkey = recipient.lowercase(),
-                        text = message,
                         createdAtSeconds = System.currentTimeMillis() / 1000L,
-                        outgoing = true
-                    )).sortedBy { it.createdAtSeconds },
+                        outgoing = true,
+                        encryptedText = identityStore.encryptLocalHistory(message)
+                    )
+                )
+                mutableState.value = mutableState.value.copy(
+                    draft = "",
                     deliveryInfo = if (result.relaysAccepted > 0) {
                         "Передано в WebSocket ${result.relaysAccepted} relay; доставка адресату не подтверждена."
                     } else {
