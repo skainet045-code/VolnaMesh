@@ -60,7 +60,6 @@ class HybridTransportManagerTest {
     private fun manager(transports: List<MeshTransport>) = HybridTransportManager(
         transports = transports,
         router = MeshRouter(),
-        internetValidated = MutableStateFlow(false),
         batteryStatus = MutableStateFlow(BatteryStatus(90, false))
     )
 
