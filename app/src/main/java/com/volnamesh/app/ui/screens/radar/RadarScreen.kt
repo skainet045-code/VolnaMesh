@@ -527,26 +527,26 @@ private fun RadioStatusCard(
 ) {
     TacticalPanel {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("СОСТОЯНИЕ РАДИОМОДУЛЕЙ", style = MaterialTheme.typography.labelLarge)
+            Text("СОСТОЯНИЕ РАДИОМОДУЛЕЙ", style = MaterialTheme.typography.labelLarge, color = VolnaColors.CyberCyan)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Bluetooth LE • Маяк и Mesh", style = MaterialTheme.typography.titleSmall)
+                    Text("Bluetooth LE • Маяк и Mesh", style = MaterialTheme.typography.titleSmall, color = VolnaColors.TextPrimary)
                     Text(when { !bluetoothEnabled -> "Выключен Bluetooth"; bleActive -> "Активен • Поиск узлов"; else -> "Bluetooth включён • Mesh ожидает запуска" }, color = if (bluetoothEnabled && bleActive) VolnaColors.RadarEmerald else VolnaColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                     Text(if (longRange) "Режим: Long Range" else "Режим: Стандарт", color = VolnaColors.CyberCyan, style = MaterialTheme.typography.labelSmall)
                     bleError?.let { Text("Причина BLE: $it", color = VolnaColors.AlertCrimson, style = MaterialTheme.typography.bodySmall) }
                 }
                 if (!bluetoothEnabled) OutlinedButton(onClick = onEnableBluetooth) { Text("Включить") } else Text("BLE", color = VolnaColors.RadarEmerald, style = MaterialTheme.typography.labelLarge)
             }
-            HorizontalDivider(color = VolnaColors.TextSecondary.copy(alpha = 0.25f))
+            HorizontalDivider(color = VolnaColors.BorderSubtle)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text("Wi-Fi Direct • Голос и Фото P2P", style = MaterialTheme.typography.titleSmall)
+                Text("Wi-Fi Direct • Голос и Фото P2P", style = MaterialTheme.typography.titleSmall, color = VolnaColors.TextPrimary)
                 Text(when { !wifiEnabled -> "Выключен Wi-Fi"; wifiConnected -> "Подключено: ${wifiPeerCount.coerceAtLeast(1)} устр."; wifiGroupFormed -> "Группа создана"; else -> "Поиск пиров..." }, color = if (wifiConnected || wifiGroupFormed) VolnaColors.RadarEmerald else VolnaColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 wifiError?.let { Text("Причина Wi-Fi Direct: $it", color = VolnaColors.AlertCrimson, style = MaterialTheme.typography.bodySmall) }
             }
             if (!wifiEnabled) OutlinedButton(onClick = onEnableWifi, modifier = Modifier.fillMaxWidth()) { Text("Включить Wi-Fi") }
             OutlinedButton(onClick = onDiscoverWifi, modifier = Modifier.fillMaxWidth()) { Text("Найти по Wi-Fi Direct") }
             HorizontalDivider(color = VolnaColors.TextSecondary.copy(alpha = 0.25f))
-            Text("Интернет-мост MQTT", style = MaterialTheme.typography.titleSmall)
+            Text("Интернет-мост MQTT", style = MaterialTheme.typography.titleSmall, color = VolnaColors.TextPrimary)
             Text(
                 when (mqttStatus) {
                     com.volnamesh.app.domain.transport.TransportStatus.CONNECTED -> "Подключён к брокеру"
