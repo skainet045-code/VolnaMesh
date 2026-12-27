@@ -31,7 +31,7 @@ Base branch: `main` — must remain unchanged until explicit approval
 - Passed hosted steps: `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleRelease`, `:app:bundleRelease` and artifact upload. The release-keystore step was skipped because signing secrets were not configured.
 - Artifact [VolnaMesh-apks](https://api.github.com/repos/skainet045-code/VolnaMesh/actions/artifacts/18002105614/zip) was uploaded successfully (132,012,845 bytes; retention through 2027-01-10). Artifact [VolnaMesh-lint-report](https://api.github.com/repos/skainet045-code/VolnaMesh/actions/artifacts/18000279464/zip) was also uploaded (44,431 bytes; retention through 2027-01-03).
 - This successful run validates hosted tests, lint and APK/AAB build for the stated HEAD only. It does not validate physical BLE/Wi-Fi/PTT hardware, audio routing, radio range or live relay interoperability.
-- CI validates hosted compilation, unit tests, lint and artifact generation only. It does not validate actual BLE/Wi-Fi/PTT hardware, audio routing, radio range or live relay interoperability.
+- Current PR head after the documentation update: `a81ffd0df021e232baf0e665fb0e449bf3d35bd3`. Its CI run is queued; the successful run above does not validate this newer commit.
 - Release signing secrets/keystore were not configured in CI; the generated release APK/AAB are unsigned and are not ready for RuStore publication.
 - No production release is declared.
 

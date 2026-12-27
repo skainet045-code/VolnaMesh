@@ -85,6 +85,7 @@ ScanFilter по UUID повышает адресность сканирован�
 Это интеграционная ветка и PR к `main`, а не уже опубликованный релиз. Не следует считать PR слитым до review и явного merge.
 
 - На HEAD `17c25f09ed27b32d28b202affa3993ee029799f6` GitHub Actions run [#52173514897](https://github.com/skainet045-code/VolnaMesh/actions/runs/52173514897) завершился `success`: unit tests, lintDebug, assembleDebug, assembleRelease, bundleRelease и загрузка артефактов.
+- После обновления документации текущий PR HEAD `a81ffd0df021e232baf0e665fb0e449bf3d35bd3`; новый CI run ожидает запуска. Результат предыдущего успешного запуска относится к HEAD `17c25f09ed27b32d28b202affa3993ee029799f6`, а не к этому коммиту.
 - Физические проверки обязательны: два телефона BLE/GATT и Wi-Fi Direct, Coded PHY, гарнитуры и volume-key PTT, экран выключен, Android 8–15 и OEM-прошивки; отдельно нужны live Nostr relay tests.
 - MQTT bridge не является функцией приложения; наличие legacy MQTT-кода в репозитории не означает активного транспорта.
 - Для публикации нужны собственный release keystore, секреты подписи и проверка APK/AAB в RuStore Console. CI без секретов создаёт непубликационные unsigned release artifacts.
