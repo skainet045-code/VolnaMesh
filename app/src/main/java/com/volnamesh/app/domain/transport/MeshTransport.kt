@@ -17,6 +17,14 @@ interface MeshTransportDiagnostics {
     val diagnosticMessage: StateFlow<String?>
 }
 
+/**
+ * Optional hook for transports that require an explicit acknowledgement after the
+ * packet has been durably accepted by the application.
+ */
+interface MeshTransportIncomingAcknowledger {
+    suspend fun acknowledgeIncoming(packetId: java.util.UUID): Boolean
+}
+
 /** Raw encoded MeshPacket envelope received from or sent to one transport. */
 interface MeshTransport {
     val id: MeshTransportId
