@@ -13,7 +13,8 @@ Base branch: `main` (must remain unchanged until explicit approval)
 - Nostr relay pool with parallel WebSocket connections, subscriptions, reconnect/backoff and relay status.
 - secp256k1/BIP-340 identity and signatures, NIP-44 v2 encryption, NIP-17/NIP-59 gift-wrapped DMs, legacy NIP-04 receive compatibility.
 - Local message history encrypted at rest with Android Keystore-backed AES-GCM.
-- Durable Nostr outbox: complete signed encrypted gift-wrap envelope is persisted before send and retried using the same event ID after app restart/reconnect. Positive NIP-01 OK means relay acceptance only.
+- Durable Nostr outbox: complete signed encrypted gift-wrap envelope is persisted before send and retried using the same event ID after app restart/reconnect. Initial retry grace prevents the background processor racing the first foreground publish. Positive NIP-01 OK means relay acceptance only.
+- Robolectric DAO tests cover outbox persistence, unchanged event JSON/event ID across retries, retry scheduling metadata and accepted-event filtering.
 
 ## Known implementation gaps
 
@@ -33,7 +34,7 @@ Base branch: `main` (must remain unchanged until explicit approval)
 ## Required validation before release
 
 1. Green CI on exact PR head: unit tests, lint, debug/release build, AAB and artifact upload.
-2. Unit tests for outbox persistence, duplicate event ID handling, positive/negative ACK, retry scheduling and migration 2→3.
+2. Extend unit tests to cover duplicate event ID handling, positive/negative ACK processing and migration 2→3 (basic DAO persistence/retry/accepted filtering tests are now present).
 3. Live Nostr tests against more than one relay, including reconnect and relay rejection.
 4. Physical two-device Android test matrix for BLE/GATT, Wi-Fi Direct, PTT, audio, background restrictions and battery behavior.
 5. Configure protected release signing secrets outside the repository; build and verify signed APK/AAB.
