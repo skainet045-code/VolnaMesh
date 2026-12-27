@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.crypto.ChannelKeyProvider
+import com.volnamesh.app.core.audio.PttChannelStore
 import com.volnamesh.app.core.crypto.MeshPacketEncryption
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.data.chat.ChatMessageDao
@@ -115,10 +116,11 @@ class ChatViewModel @Inject constructor(
     private val voiceNegotiation: VoiceNegotiationSessionStore,
     private val imageCompressor: ImageCompressor,
     private val settings: AppSettingsStore,
-    private val translator: OfflineTranslatorManager
+    private val translator: OfflineTranslatorManager,
+    private val pttChannelStore: PttChannelStore
 ) : ViewModel() {
     private val localNodeId = identity.getOrCreateNodeId()
-    private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId))
+    private val mutableState = MutableStateFlow(ChatUiState(localNodeId = localNodeId, channelId = pttChannelStore.channelId.value))
     val uiState: StateFlow<ChatUiState> = mutableState.asStateFlow()
     private var messageObservationJob: Job? = null
     private var voiceNoteObservationJob: Job? = null
@@ -131,6 +133,14 @@ class ChatViewModel @Inject constructor(
     private val inspectedReplyLanguageMessageIds = mutableSetOf<String>()
 
     init {
+        viewModelScope.launch {
+            pttChannelStore.channelId.collect { channelId ->
+                if (mutableState.value.channelId != channelId) {
+                    mutableState.value = mutableState.value.copy(channelId = channelId)
+                    if (mutableState.value.tab == ChatTab.CHANNEL) observeSelectedMessages()
+                }
+            }
+        }
         // The foreground service writes encrypted wire packets to Room first.
         // Polling also retries packets whose channel key has not been entered yet.
         viewModelScope.launch {
@@ -217,6 +227,11 @@ class ChatViewModel @Inject constructor(
 
     fun selectChannel(channelId: Int) {
         require(channelId in 1..99)
+        if (channelId != 1 && channelKeys.keyFor(channelId) == null) {
+            mutableState.value = mutableState.value.copy(error = "Сначала открой этот закрытый канал во вкладке «Рация».")
+            return
+        }
+        pttChannelStore.setChannelId(channelId)
         mutableState.value = mutableState.value.copy(
             channelId = channelId, tab = ChatTab.CHANNEL, selectedPeerId = null, messages = emptyList(), voiceNotes = emptyList()
         )
