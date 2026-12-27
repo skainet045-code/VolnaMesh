@@ -9,6 +9,15 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface MessengerEventDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertHistory(message: MessengerHistoryEntity): Long
+
+    @Query("SELECT * FROM msg_history ORDER BY createdAtSeconds ASC")
+    fun observeHistory(): Flow<List<MessengerHistoryEntity>>
+
+    @Query("DELETE FROM msg_history WHERE createdAtSeconds < :cutoffEpochSeconds")
+    suspend fun deleteHistoryOlderThan(cutoffEpochSeconds: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(event: MessengerEventEntity): Long
 
     @Query("SELECT * FROM msg_events ORDER BY createdAtSeconds ASC")
