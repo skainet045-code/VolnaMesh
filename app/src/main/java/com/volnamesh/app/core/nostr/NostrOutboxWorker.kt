@@ -3,11 +3,7 @@ package com.volnamesh.app.core.nostr
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import androidx.hilt.work.HiltWorker
-import androidx.hilt.work.HiltWorkerFactory
-import androidx.work.WorkerFactory
 import dagger.hilt.android.EntryPointAccessors
-import com.volnamesh.app.core.nostr.NostrOutboxWorkerEntryPoint
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
@@ -49,6 +45,11 @@ class NostrOutboxWorker(
                 val sent = relayPool.publishEvent(item.eventJson)
                 if (sent <= 0) {
                     ackWaiter.cancel()
+                    eventDao.recordOutboxAttempt(
+                        item.eventId,
+                        System.currentTimeMillis() + retryDelayMillis(item.attemptCount),
+                        "No connected relay accepted the WebSocket send"
+                    )
                     false
                 } else {
                     val ack = withTimeoutOrNull(ACK_TIMEOUT_MS) { ackWaiter.await() }
@@ -70,17 +71,7 @@ class NostrOutboxWorker(
                     }
                 }
             }
-            if (!accepted) {
-                // A failed WebSocket send is also persisted as a retryable attempt.
-                if (eventDao.findOutbox(item.eventId)?.lastError == null) {
-                    eventDao.recordOutboxAttempt(
-                        item.eventId,
-                        System.currentTimeMillis() + retryDelayMillis(item.attemptCount),
-                        "No connected relay accepted the WebSocket send"
-                    )
-                }
-                hadTransientFailure = true
-            }
+            if (!accepted) hadTransientFailure = true
         }
         return if (hadTransientFailure) Result.retry() else Result.success()
     }
