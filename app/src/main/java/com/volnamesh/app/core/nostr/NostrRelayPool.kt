@@ -8,6 +8,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -27,6 +32,8 @@ data class NostrRelayConnection(
     val handshakeLatencyMillis: Long? = null
 )
 
+data class NostrRelayMessage(val relayUrl: String, val payload: String)
+
 /**
  * Maintains parallel best-effort WebSocket connections to the built-in relay
  * pool. This class deliberately does not send Mesh packets or PTT traffic.
@@ -42,6 +49,9 @@ class NostrRelayPool @Inject constructor() {
     private val sockets = ConcurrentHashMap<String, WebSocket>()
     private val attempts = ConcurrentHashMap<String, Long>()
     private val retryDelays = ConcurrentHashMap<String, Long>()
+    private val subscriptions = ConcurrentHashMap<String, String>()
+    private val mutableIncoming = MutableSharedFlow<NostrRelayMessage>(extraBufferCapacity = 128)
+    val incomingMessages: SharedFlow<NostrRelayMessage> = mutableIncoming.asSharedFlow()
     private val mutableConnections = MutableStateFlow(
         DefaultNetworkConfig.nostrRelays.map { NostrRelayConnection(it, false) }
     )
@@ -53,6 +63,28 @@ class NostrRelayPool @Inject constructor() {
         if (!started.compareAndSet(false, true)) return
         // Launch every endpoint independently so one slow relay cannot block others.
         DefaultNetworkConfig.nostrRelays.forEach(::connect)
+    }
+
+    /** Publish a NIP-01 EVENT to every currently connected relay. */
+    fun publishEvent(eventJson: String): Int {
+        val event = runCatching { JSONObject(eventJson) }.getOrNull() ?: return 0
+        val frame = JSONArray().put("EVENT").put(event).toString()
+        return sockets.values.count { it.send(frame) }
+    }
+
+    /** Register a NIP-01 REQ and replay it automatically after reconnects. */
+    fun subscribe(subscriptionId: String, filterJson: String): Int {
+        require(subscriptionId.matches(Regex("[A-Za-z0-9_-]{1,64}"))) { "Invalid Nostr subscription ID" }
+        val filter = JSONObject(filterJson)
+        subscriptions[subscriptionId] = filter.toString()
+        val frame = JSONArray().put("REQ").put(subscriptionId).put(filter).toString()
+        return sockets.values.count { it.send(frame) }
+    }
+
+    fun closeSubscription(subscriptionId: String): Int {
+        subscriptions.remove(subscriptionId)
+        val frame = JSONArray().put("CLOSE").put(subscriptionId).toString()
+        return sockets.values.count { it.send(frame) }
     }
 
     fun preferredRelays(): List<String> =
@@ -73,6 +105,15 @@ class NostrRelayPool @Inject constructor() {
                 sockets[url] = webSocket
                 retryDelays.remove(url)
                 updateConnection(url, connected = true, latencyMillis = latency)
+                subscriptions.forEach { (id, filterJson) ->
+                    runCatching {
+                        webSocket.send(JSONArray().put("REQ").put(id).put(JSONObject(filterJson)).toString())
+                    }
+                }
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                mutableIncoming.tryEmit(NostrRelayMessage(url, text))
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
