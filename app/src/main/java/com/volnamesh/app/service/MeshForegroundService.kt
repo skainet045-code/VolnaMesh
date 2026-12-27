@@ -420,39 +420,114 @@ class MeshForegroundService : Service() {
     private fun startIncomingSosAlerts() {
         if (incomingSosAlertJob?.isActive == true) return
         incomingSosAlertJob = serviceScope.launch(Dispatchers.IO) {
-            transportManager.incomingPackets.collect { packet ->
-                if (packet.senderId == identityStore.getOrCreateNodeId()) return@collect
-                if (packet.payloadType == MeshPayloadType.SOS_BEACON_TEXT) {
-                    val key = channelKeys.keyFor(packet.channelId) ?: return@collect
-                    val text = runCatching {
-                        String(packetEncryption.open(packet, key), StandardCharsets.UTF_8)
-                    }.getOrNull() ?: return@collect
-                    if (text.startsWith(AUTO_BATTERY_BEACON_PREFIX) && shouldPlaySosAlert(packet.senderId)) {
-                        playIncomingSosAlert(packet.senderId)
-                    }
-                    return@collect
+            while (true) {
+                val pending = try {
+                    chatMessageDao.getPendingIncomingPackets(INCOMING_BATCH_SIZE)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    kotlinx.coroutines.delay(INCOMING_SOS_RETRY_INTERVAL_MILLIS)
+                    continue
                 }
-                if (packet.payloadType !in setOf(MeshPayloadType.SOS, MeshPayloadType.SOS_BEACON) ||
-                    packet.channelId == 1
-                ) return@collect
-                val key = channelKeys.keyFor(packet.channelId) ?: return@collect
-                val payload = runCatching {
-                    SignedSosEnvelopeCodec.verifyAndDecode(
-                        encoded = packetEncryption.open(packet, key),
-                        expectedSenderNodeId = packet.senderId,
-                        expectedPacketId = packet.packetId,
-                        expectedChannelId = packet.channelId
-                    )
-                }.getOrNull() ?: return@collect
-                val now = System.currentTimeMillis()
-                if (!SosFreshnessPolicy.isFresh(
-                        createdAtEpochMillis = payload.createdAtEpochMillis,
-                        nowEpochMillis = now,
-                        maxAgeMillis = SOS_ALERT_MAX_AGE_MILLIS,
-                        futureToleranceMillis = SOS_ALERT_FUTURE_TOLERANCE_MILLIS
-                    )
-                ) return@collect
-                if (shouldPlaySosAlert(packet.senderId)) playIncomingSosAlert(packet.senderId)
+
+                for (row in pending) {
+                    val packet = try {
+                        MeshPacketCodec.decode(row.encodedPacket)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        runCatching { chatMessageDao.markIncomingPacketProcessed(row.packetId) }
+                        continue
+                    }
+                    if (packet.payloadType !in setOf(
+                            MeshPayloadType.SOS_BEACON_TEXT,
+                            MeshPayloadType.SOS,
+                            MeshPayloadType.SOS_BEACON
+                        )
+                    ) continue
+
+                    val localNodeId = identityStore.getOrCreateNodeId()
+                    if (packet.senderId == localNodeId ||
+                        packet.recipientId !in listOf(MeshPacket.BROADCAST_RECIPIENT, localNodeId)
+                    ) {
+                        runCatching { chatMessageDao.markIncomingPacketProcessed(row.packetId) }
+                        continue
+                    }
+
+                    val key = channelKeys.keyFor(packet.channelId) ?: continue
+                    try {
+                        when (packet.payloadType) {
+                            MeshPayloadType.SOS_BEACON_TEXT -> {
+                                val clear = packetEncryption.open(packet, key)
+                                val text = com.volnamesh.app.ui.screens.chat.ChatTextCodec.decode(clear)
+                                val ingress = runCatching {
+                                    com.volnamesh.app.domain.transport.MeshTransportId.valueOf(row.ingress)
+                                }.getOrNull()
+                                val routeLabel = when (ingress) {
+                                    com.volnamesh.app.domain.transport.MeshTransportId.BLE -> "Получено через BLE"
+                                    com.volnamesh.app.domain.transport.MeshTransportId.WIFI_DIRECT -> "Получено через Wi-Fi Direct"
+                                    com.volnamesh.app.domain.transport.MeshTransportId.INTERNET_MQTT -> "Получено через Интернет-мост"
+                                    null -> "Получено через Mesh"
+                                }
+                                val conversation = if (packet.recipientId == MeshPacket.BROADCAST_RECIPIENT) {
+                                    ""
+                                } else listOf(packet.senderId, packet.recipientId).sorted().joinToString(":")
+                                chatMessageDao.insert(
+                                    com.volnamesh.app.data.chat.ChatMessageEntity(
+                                        packetId = packet.packetId.toString(),
+                                        channelId = packet.channelId,
+                                        senderId = packet.senderId,
+                                        recipientId = packet.recipientId,
+                                        conversationId = conversation,
+                                        payloadType = packet.payloadType.wireValue,
+                                        timestampEpochMillis = packet.timestampEpochMillis,
+                                        encodedPacket = MeshPacketCodec.encode(packet),
+                                        routeLabel = routeLabel
+                                    )
+                                )
+                                if (text.startsWith(AUTO_BATTERY_BEACON_PREFIX) &&
+                                    shouldPlaySosAlert(packet.senderId)
+                                ) {
+                                    playIncomingSosAlert(packet.senderId)
+                                }
+                            }
+                            MeshPayloadType.SOS, MeshPayloadType.SOS_BEACON -> {
+                                if (packet.channelId != 1) {
+                                    val payload = SignedSosEnvelopeCodec.verifyAndDecode(
+                                        encoded = packetEncryption.open(packet, key),
+                                        expectedSenderNodeId = packet.senderId,
+                                        expectedPacketId = packet.packetId,
+                                        expectedChannelId = packet.channelId
+                                    )
+                                    val now = System.currentTimeMillis()
+                                    if (SosFreshnessPolicy.isFresh(
+                                            createdAtEpochMillis = payload.createdAtEpochMillis,
+                                            nowEpochMillis = now,
+                                            maxAgeMillis = SOS_ALERT_MAX_AGE_MILLIS,
+                                            futureToleranceMillis = SOS_ALERT_FUTURE_TOLERANCE_MILLIS
+                                        ) && shouldPlaySosAlert(packet.senderId)
+                                    ) {
+                                        playIncomingSosAlert(packet.senderId)
+                                    }
+                                }
+                            }
+                            else -> Unit
+                        }
+                        chatMessageDao.markIncomingPacketProcessed(row.packetId)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Invalid signatures/payloads are terminal; Room failures are retried.
+                        // Keep the row only when the failure came from storage.
+                        val isStillPending = runCatching {
+                            chatMessageDao.getPendingIncomingPackets(INCOMING_BATCH_SIZE)
+                                .any { it.packetId == row.packetId }
+                        }.getOrDefault(false)
+                        if (!isStillPending) continue
+                        runCatching { chatMessageDao.markIncomingPacketProcessed(row.packetId) }
+                    }
+                }
+                kotlinx.coroutines.delay(INCOMING_SOS_RETRY_INTERVAL_MILLIS)
             }
         }
     }
@@ -892,6 +967,7 @@ class MeshForegroundService : Service() {
         private const val SOS_ALERT_MAX_AGE_MILLIS = 5 * 60 * 1_000L
         private const val SOS_ALERT_FUTURE_TOLERANCE_MILLIS = 30_000L
         private const val SOS_ALERT_DEDUPLICATION_MILLIS = 30_000L
+        private const val INCOMING_SOS_RETRY_INTERVAL_MILLIS = 1_000L
         private const val AUTO_BATTERY_BEACON_PREFIX = "⚠️ АВТО-МАЯК РАЗРЯДА:"
 
         fun createStartIntent(
