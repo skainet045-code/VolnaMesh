@@ -164,16 +164,13 @@ object MeshModule {
         router: MeshRouter,
         monitor: MeshSystemMonitor,
         powerProfileStore: PowerProfileStore,
-        settingsStore: MqttIdentityStore
+        powerProfileStore: PowerProfileStore
     ): HybridTransportManager = HybridTransportManager(
         transports = listOf(ble, wifi),
         router = router,
-        internetValidated = monitor.internetValidated,
         batteryStatus = monitor.batteryStatus,
         screenInteractive = monitor.screenInteractive,
-        bridgeEnabledByDefault = true,
-        selectedPowerProfile = powerProfileStore.selected,
-        settingsStore = settingsStore
+        selectedPowerProfile = powerProfileStore.selected
     )
 
     @Provides
