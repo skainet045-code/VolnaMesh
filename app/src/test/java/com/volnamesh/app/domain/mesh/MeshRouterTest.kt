@@ -28,6 +28,28 @@ class MeshRouterTest {
     )
 
     @Test
+    fun incomingPacketsUseDurableAcceptanceStoreBeforeRouting() = runBlocking {
+        val acceptedIds = mutableSetOf<UUID>()
+        val incomingStore = object : IncomingPacketReplayStore {
+            override suspend fun persistIfNew(
+                packet: MeshPacket,
+                ingress: MeshTransportId,
+                receivedAtEpochMillis: Long
+            ): Boolean = acceptedIds.add(packet.packetId)
+        }
+        val router = MeshRouter(PacketDeduplicator(), incomingStore)
+        val original = packet()
+
+        assertNotNull(
+            router.accept(original, MeshTransportId.BLE, transports, bridgeEnabled = true)
+        )
+        assertNull(
+            router.accept(original, MeshTransportId.WIFI_DIRECT, transports, bridgeEnabled = true)
+        )
+        assertEquals(setOf(original.packetId), acceptedIds)
+    }
+
+    @Test
     fun duplicatePacketFromDifferentTransportsIsIgnored() = runBlocking {
         val router = MeshRouter()
         val original = packet()
