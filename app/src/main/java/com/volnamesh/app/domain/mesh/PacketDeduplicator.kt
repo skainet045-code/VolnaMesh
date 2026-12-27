@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.security.MessageDigest
 import java.util.LinkedHashMap
+import com.volnamesh.app.domain.transport.MeshTransportId
 
 /**
  * Storage contract for replay protection. Implementations must make markIfNew atomic
@@ -13,6 +14,18 @@ interface PacketReplayStore {
     suspend fun markIfNew(
         packet: MeshPacket,
         observedAtEpochMillis: Long = System.currentTimeMillis()
+    ): Boolean
+}
+
+/**
+ * Atomically persists an incoming packet and its replay fingerprint before the
+ * transport coordinator exposes it to application consumers.
+ */
+interface IncomingPacketReplayStore {
+    suspend fun persistIfNew(
+        packet: MeshPacket,
+        ingress: MeshTransportId,
+        receivedAtEpochMillis: Long = System.currentTimeMillis()
     ): Boolean
 }
 
