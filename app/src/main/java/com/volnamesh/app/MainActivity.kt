@@ -50,6 +50,7 @@ import com.volnamesh.app.presentation.onboarding.PermissionOnboardingScreen
 import com.volnamesh.app.service.MeshForegroundService
 import com.volnamesh.app.ui.navigation.VolnaMainHost
 import com.volnamesh.app.ui.screens.chat.ChatViewModel
+import com.volnamesh.app.ui.screens.chat.NostrChatsViewModel
 import com.volnamesh.app.ui.screens.radar.RadarViewModel
 import com.volnamesh.app.ui.screens.radio.RadioViewModel
 import com.volnamesh.app.ui.screens.settings.ProfileViewModel
@@ -92,6 +93,7 @@ class MainActivity : ComponentActivity() {
         val radioViewModel = ViewModelProvider(this)[RadioViewModel::class.java]
         val radarViewModel = ViewModelProvider(this)[RadarViewModel::class.java]
         val chatViewModel = ViewModelProvider(this)[ChatViewModel::class.java]
+        val nostrChatsViewModel = ViewModelProvider(this)[NostrChatsViewModel::class.java]
         val profileViewModel = ViewModelProvider(this)[ProfileViewModel::class.java]
         refreshPermissionState()
 
@@ -142,6 +144,7 @@ class MainActivity : ComponentActivity() {
                                 radioViewModel = radioViewModel,
                                 radarViewModel = radarViewModel,
                                 chatViewModel = chatViewModel,
+                                nostrChatsViewModel = nostrChatsViewModel,
                                 profileViewModel = profileViewModel,
                                 onOpenBatterySettings = ::openBatterySettings,
                                 onOpenAutostartSettings = ::openAutostartSettings,
