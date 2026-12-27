@@ -1,8 +1,8 @@
 # VolnaMesh 1.0.0 — engineering status
 
-Last reviewed: 2026-12-27  
+Last reviewed: 2026-12-28  
 Integration branch: `release/v1.0.0`  
-Current PR head: `4ebb8b94692b83922607129b02f040b9034de9f2`  
+Current PR head: see the exact head SHA shown on [PR #11](https://github.com/skainet045-code/VolnaMesh/pull/11); CI must be checked against that SHA.  
 Pull request: [#11](https://github.com/skainet045-code/VolnaMesh/pull/11) — Draft, open, not merged  
 Base branch: `main` — must remain unchanged until explicit approval
 
