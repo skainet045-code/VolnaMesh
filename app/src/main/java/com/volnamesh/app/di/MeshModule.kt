@@ -18,6 +18,9 @@ import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.chat.RoomVoiceNotePacketStore
 import com.volnamesh.app.data.chat.VoiceNotePacketStore
 import com.volnamesh.app.data.chat.RoomPacketReplayStore
+import com.volnamesh.app.data.chat.RoomIncomingPacketReplayStore
+import com.volnamesh.app.data.chat.VolnaDatabase
+import com.volnamesh.app.domain.mesh.IncomingPacketReplayStore
 import com.volnamesh.app.data.chat.RoomMeshPacketV2ReplayStore
 import com.volnamesh.app.data.transport.ble.BleMeshTransport
 import com.volnamesh.app.data.transport.mqtt.InternetMqttTransport
@@ -105,13 +108,20 @@ object MeshModule {
 
     @Provides
     @Singleton
+    fun provideIncomingPacketReplayStore(database: VolnaDatabase): IncomingPacketReplayStore =
+        RoomIncomingPacketReplayStore(database)
+
+    @Provides
+    @Singleton
     fun provideMeshPacketV2ReplayStore(dao: PacketReplayDao): MeshPacketV2ReplayStore =
         RoomMeshPacketV2ReplayStore(dao)
 
     @Provides
     @Singleton
-    fun provideMeshRouter(replayStore: PacketReplayStore): MeshRouter =
-        MeshRouter(replayStore)
+    fun provideMeshRouter(
+        replayStore: PacketReplayStore,
+        incomingReplayStore: IncomingPacketReplayStore
+    ): MeshRouter = MeshRouter(replayStore, incomingReplayStore)
 
     @Provides
     @Singleton
