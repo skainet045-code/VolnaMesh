@@ -422,7 +422,7 @@ class MeshForegroundService : Service() {
         incomingSosAlertJob = serviceScope.launch(Dispatchers.IO) {
             while (true) {
                 val pending = try {
-                    chatMessageDao.getPendingIncomingSosPackets(INCOMING_BATCH_SIZE)
+                    chatMessageDao.getPendingIncomingSosPackets(INCOMING_SOS_BATCH_SIZE)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -1027,6 +1027,7 @@ class MeshForegroundService : Service() {
         private const val SOS_ALERT_FUTURE_TOLERANCE_MILLIS = 30_000L
         private const val SOS_ALERT_DEDUPLICATION_MILLIS = 30_000L
         private const val INCOMING_SOS_RETRY_INTERVAL_MILLIS = 1_000L
+        private const val INCOMING_SOS_BATCH_SIZE = 128
         private const val AUTO_BATTERY_BEACON_PREFIX = "⚠️ АВТО-МАЯК РАЗРЯДА:"
 
         fun createStartIntent(
