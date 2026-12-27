@@ -232,8 +232,10 @@ class HybridTransportManagerTest {
     @Test
     fun packetEmittedSynchronouslyDuringTransportStartIsNotLost() = runBlocking {
         val earlyPacket = packet()
-        val ble = FakeTransport(MeshTransportId.BLE).apply { emitOnStart = earlyPacket }
-        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val ble = FakeTransport(MeshTransportId.BLE)
+        // Wi-Fi starts after BLE, so the first frame emitted during its own start
+        // has an already-connected local route available for relay.
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT).apply { emitOnStart = earlyPacket }
         val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT)
         val manager = HybridTransportManager(
             transports = listOf(ble, wifi, mqtt),
@@ -246,7 +248,7 @@ class HybridTransportManagerTest {
         manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
         val delivered = withTimeout(5_000) { manager.incomingPackets.first() }
         assertEquals(earlyPacket.packetId, delivered.packetId)
-        waitUntil { wifi.sentPackets.size == 1 }
+        waitUntil { ble.sentPackets.size == 1 }
         manager.stop()
     }
 
