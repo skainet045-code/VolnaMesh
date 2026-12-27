@@ -5,6 +5,8 @@ import com.volnamesh.app.data.messenger.MessengerEventEntity
 import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 
 data class NostrSendResult(
     val eventId: String,
@@ -75,7 +77,14 @@ class NostrNip17Sender @Inject constructor(
 
         val parsedGiftWrap = NostrEventCodec.parseAndVerify(giftWrap)
             ?: error("Locally generated NIP-59 gift wrap failed verification")
-        val relaysAccepted = relayPool.publishEvent(giftWrap)
+        val relaySends = relayPool.publishEvent(giftWrap)
+        // NIP-01 OK is relay acceptance, not proof of recipient delivery.
+        val acknowledged = if (relaySends > 0) {
+            withTimeoutOrNull(RELAY_ACK_TIMEOUT_MILLIS) {
+                relayPool.acknowledgements.first { it.eventId == parsedGiftWrap.id && it.accepted }
+            } != null
+        } else false
+        val relaysAccepted = if (acknowledged) 1 else 0
 
         // Keep the outgoing encrypted envelope in the messenger event cache.
         eventDao.insert(
@@ -131,6 +140,7 @@ class NostrNip17Sender @Inject constructor(
         const val GIFT_WRAP_KIND = 1059
         const val MAX_MESSAGE_BYTES = 65_535
         const val MAX_TIMESTAMP_RANDOMIZATION_SECONDS = 172_800
+        const val RELAY_ACK_TIMEOUT_MILLIS = 6_000L
         val HEX_32 = Regex("[0-9a-fA-F]{64}")
     }
 }
