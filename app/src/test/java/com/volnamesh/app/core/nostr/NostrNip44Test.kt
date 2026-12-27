@@ -31,6 +31,19 @@ class NostrNip44Test {
     }
 
     @Test
+    fun conversationKeyIsSymmetricWhenLocalBip340SecretNeedsNormalization() {
+        val secretWithOddPublicY = ByteArray(32).also { it[31] = 6 }
+        val peerSecret = ByteArray(32).also { it[31] = 7 }
+        val localPublic = NostrSchnorr.publicKey(secretWithOddPublicY)
+        val peerPublic = NostrSchnorr.publicKey(peerSecret)
+
+        val left = nip44.conversationKey(secretWithOddPublicY, peerPublic)
+        val right = nip44.conversationKey(peerSecret, localPublic)
+
+        assertEquals(left.toHex(), right.toHex())
+    }
+
+    @Test
     fun encryptionMatchesOfficialNip44Vector() {
         val conversationKey = hex("c41c775356fd92eadc63ff5a0dc1da211b268cbea22316767095b2871ea1412d")
         val nonce = hex("0000000000000000000000000000000000000000000000000000000000000001")
