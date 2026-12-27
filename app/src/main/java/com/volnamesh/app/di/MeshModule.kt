@@ -163,7 +163,6 @@ object MeshModule {
         wifi: WifiDirectTransport,
         router: MeshRouter,
         monitor: MeshSystemMonitor,
-        powerProfileStore: PowerProfileStore,
         powerProfileStore: PowerProfileStore
     ): HybridTransportManager = HybridTransportManager(
         transports = listOf(ble, wifi),
