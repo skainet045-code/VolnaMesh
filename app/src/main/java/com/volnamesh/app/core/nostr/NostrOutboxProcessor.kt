@@ -12,10 +12,13 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /**
- * Process-lifetime worker for the Room-backed NIP-17 outbox.
- * Pending envelopes survive process death; on next app start the same signed
- * JSON is republished, preserving the event ID and avoiding newly signed dupes.
+ * Dormant legacy process-scope dispatcher retained for reference only.
+ * It is not injected or started by the application. Runtime retry is handled
+ * exclusively by [NostrOutboxWorker] scheduled through WorkManager.
+ * Do not activate this class alongside the WorkManager worker: two dispatchers
+ * would race on the same durable outbox and retry metadata.
  */
+@Deprecated("Dormant legacy dispatcher; use NostrOutboxWorker via WorkManager")
 @Singleton
 class NostrOutboxProcessor @Inject constructor(
     private val eventDao: MessengerEventDao,

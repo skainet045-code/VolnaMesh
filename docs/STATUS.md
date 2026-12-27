@@ -19,19 +19,17 @@ Base branch: `main` — must remain unchanged until explicit approval
 
 ## Known implementation gaps
 
-- Chat UI remains MVP: manual recipient public-key entry and a combined message list; contact list and independent conversation threads are not complete.
-- Durable Nostr outbox retries are scheduled through WorkManager from `VolnaMeshApp`: one immediate one-time request and one periodic request (15-minute interval), both requiring a connected network and using exponential backoff. `NostrOutboxWorker` retries the persisted signed event JSON with the same event ID; it marks an item ACCEPTED only after a positive relay OK. This is relay acceptance, not recipient delivery. WorkManager timing is best-effort and may be deferred by Android background/battery constraints; force-stop halts scheduled work until the user launches the app again.
+- Chat UI remains MVP: NIP-02 contacts are synced and shown in a contact list; selecting a contact filters local history to that peer. Manual recipient public-key entry remains available. Relay history backfill, full profile metadata/avatars and multi-device history sync are not complete.
+- Durable Nostr outbox retries are scheduled through WorkManager from `VolnaMeshApp`: one immediate one-time request and one periodic request (15-minute interval), both requiring a connected network and using exponential backoff. `NostrOutboxWorker` retries the persisted signed event JSON with the same event ID; it marks an item ACCEPTED only after a positive relay OK. This is relay acceptance, not recipient delivery. WorkManager timing is best-effort and may be deferred by Android background/battery constraints; force-stop halts scheduled work until the user launches the app again. `NostrOutboxProcessor` remains a dormant legacy class and is not part of the application runtime.
 - Relay ACK state is currently event-level acceptance; full per-relay delivery telemetry and richer permanent/transient rejection classification remain future work.
 - Relay history backfill, multi-device history sync, Blossom/NIP-96 media upload, WebRTC calls and complete identity onboarding/backup UI are not complete.
 - Mesh and Nostr functionality have not yet been physically validated on multiple Android devices.
 
 ## CI and release status
 
-- GitHub Actions run [#52173514897](https://github.com/skainet045-code/VolnaMesh/actions/runs/52173514897) completed with `success` on exact PR head `17c25f09ed27b32d28b202affa3993ee029799f6` on 2026-12-27.
-- Passed hosted steps: `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleRelease`, `:app:bundleRelease` and artifact upload. The release-keystore step was skipped because signing secrets were not configured.
-- Artifact [VolnaMesh-apks](https://api.github.com/repos/skainet045-code/VolnaMesh/actions/artifacts/18002105614/zip) was uploaded successfully (132,012,845 bytes; retention through 2027-01-10). Artifact [VolnaMesh-lint-report](https://api.github.com/repos/skainet045-code/VolnaMesh/actions/artifacts/18000279464/zip) was also uploaded (44,431 bytes; retention through 2027-01-03).
-- This successful run validates hosted tests, lint and APK/AAB build for the stated HEAD only. It does not validate physical BLE/Wi-Fi/PTT hardware, audio routing, radio range or live relay interoperability.
-- Any later documentation commit must be validated by a new workflow run on the exact current PR head; the successful run above does not validate subsequent commits.
+- CI status is evaluated against the exact current HEAD of PR #11. Check the live [PR checks](https://github.com/skainet045-code/VolnaMesh/pull/11) and [GitHub Actions runs](https://github.com/skainet045-code/VolnaMesh/actions); a green run on an older SHA is not evidence for the current branch.
+- The workflow covers hosted unit tests, lint, Debug APK, Release APK/AAB build and artifact upload. Hosted success does not validate physical BLE/Wi-Fi/PTT hardware, audio routing, radio range or live relay interoperability.
+- Each code or documentation commit that changes the branch head requires its own CI result on that exact head.
 - Release signing secrets/keystore were not configured in CI; the generated release APK/AAB are unsigned and are not ready for RuStore publication.
 - No production release is declared.
 

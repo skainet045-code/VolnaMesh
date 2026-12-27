@@ -50,7 +50,7 @@ MeshTransport унифицирует состояние, входящие бин
 - PacketDeduplicator — bounded in-memory LRU. Room на этапе 5B сохраняет зашифрованные chat packets, но не заменяет persistent replay cache для всех транспортных пакетов.
 - Payload шифруется AES-256-GCM, 12-byte nonce, 128-bit tag. Routing/header metadata аутентифицируется через AAD, TTL не входит в AAD, потому что меняется при relay.
 - Закрытый канал использует PBKDF2-HMAC-SHA256 (310 000 итераций) для AES-256 key и HMAC-SHA256 для opaque topic ID. Слабая парольная фраза допускает offline guessing; рекомендации по качеству пароля отобразит этап 5.
-- Node ID — случайные 8 bytes, постоянные локально; частные значения профиля хранятся AES-GCM с ключом Android Keystore.
+- Node ID — первые 8 bytes SHA-256 от X.509-кодированного P-256 public key, созданного и удерживаемого Android Keystore. Это компактный 64-битный routing ID, а не глобально уникальное доказательство личности; приватный ключ привязан к устройству. Частные значения профиля отдельно шифруются AES-GCM ключом Android Keystore.
 - Открытый канал не является конфиденциальным. Его ключ — публичная совместимая ключевая фраза, а не секрет.
 
 ## Аудио PTT
@@ -86,7 +86,7 @@ MeshForegroundService запускает local Mesh manager и показыва�
 - ChatViewModel отправляет/принимает TEXT через HybridTransportManager и MeshPacketEncryption. Room сохраняет бинарный MeshPacket с AES-GCM ciphertext; открытый текст в БД не записывается. Схема Room v2 добавляет `packet_replay` через миграцию v1→v2, которая сохраняет существующую таблицу чата; destructive migration для этой базы отключена.
 - Личные сообщения адресуются recipient node ID; открытые сообщения канала используют BROADCAST. Отображение реального transport-hop/RSSI для каждого chat packet пока не поддерживается API HybridTransportManager, поэтому UI не выдаёт предположительную метку маршрута за факт.
 - Voice note capture подключён к PttAudioRecorder/VOICE_NOTE; PttAudioPlayer воспроизводит входящие voice frames в фоне. Отдельная история/предпрослушивание/визуализация voice note в чате ещё требует доработки.
-- LocalProfileStore хранит позывной с AES-GCM/Android Keystore; NodeIdentityStore предоставляет постоянный случайный 8-byte node ID.
+- LocalProfileStore хранит позывной с AES-GCM/Android Keystore; NodeIdentityStore вычисляет постоянный 8-byte node ID из публичного P-256 ключа Android Keystore.
 - R8 включён для release; правила сохранения Room, Mesh-протокола и Paho добавлены. Release APK ещё должен пройти minified build и проверку runtime после shrinker.
 - RuStore signing, публикационные метаданные и release pipeline ещё не настроены; signing key нельзя хранить в репозитории.
 
@@ -136,10 +136,10 @@ The current wire `nodeId` remains an 8-byte / 64-bit truncation to fit the exist
 
 ### Current implementation gaps / release gate
 
-- Чаты — MVP: ручной ввод одного recipient public key и объединённая лента; списка контактов/отдельных conversation threads пока нет.
+- Чаты — MVP: список контактов синхронизируется из собственного NIP-02 kind 3 и сохраняется в Room; выбор контакта фильтрует историю по собеседнику. Поле recipient public key остаётся редактируемым для ручного ввода. Полноценные profile metadata/avatars, relay backfill и multi-device history sync ещё не реализованы.
 - Локальная история восстанавливается из Room, но relay backfill/sync для нового устройства/после переустановки не реализован.
-- Durable outbox добавлен: `msg_outbox` хранит полный подписанный kind-1059 event JSON (ciphertext), event ID, адресата, статус и retry metadata. Sender сохраняет запись до WebSocket publish. `NostrOutboxProcessor` стартует вместе с Application, повторяет pending events после перезапуска процесса и reconnect с exponential backoff (до 1 часа), всегда публикуя исходный JSON и тот же event ID. Положительный NIP-01 OK переводит запись в ACCEPTED; отрицательный OK сохраняет текст ошибки и планирует повтор. Это подтверждает принятие relay, не доставку адресату. Сейчас retry живёт в process-scope, а не в WorkManager; Android force-stop/Doze могут отложить повторы до следующего запуска приложения.
+- Durable outbox: `msg_outbox` хранит полный подписанный kind-1059 event JSON (ciphertext), event ID, адресата, статус и retry metadata. Sender сохраняет запись до WebSocket publish. Runtime dispatcher — `NostrOutboxWorker`, который `VolnaMeshApp` планирует через WorkManager: немедленная one-time задача и periodic задача с интервалом 15 минут, ограничение CONNECTED и exponential backoff. Worker обрабатывает до 20 событий за запуск и повторяет тот же подписанный JSON/event ID. Только положительный NIP-01 OK переводит запись в ACCEPTED; это подтверждает принятие relay, не доставку адресату. `NostrOutboxProcessor` оставлен как dormant legacy-класс, не внедряется и не запускается приложением; его нельзя активировать параллельно с WorkManager. Doze/OEM могут отложить работу, а force-stop останавливает задачи до следующего запуска приложения.
 - В текущем sender ACK ожидание подтверждает первый положительный OK; отказ relay, частичные ACK и состояние нескольких relay требуют отдельной модели.
-- Blossom/NIP-96 media upload, WebRTC calls, contacts/profile metadata, onboarding/backup flow и multi-device history sync ещё не реализованы.
+- Blossom/NIP-96 media upload, WebRTC calls, полные profile metadata/avatars, onboarding/backup flow и multi-device history sync ещё не реализованы.
 - Hosted CI проверяет компиляцию/unit tests/lint, но не заменяет тесты с публичными relay и реальными Android устройствами.
 - RuStore signing secrets отсутствуют; CI release artifacts unsigned. PR #11 Draft/unmerged; main не изменять без отдельного разрешения.
