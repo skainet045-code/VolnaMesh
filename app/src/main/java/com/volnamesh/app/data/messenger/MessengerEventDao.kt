@@ -18,6 +18,21 @@ interface MessengerEventDao {
     suspend fun deleteHistoryOlderThan(cutoffEpochSeconds: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertOutbox(event: MessengerOutboxEntity): Long
+
+    @Query("SELECT * FROM msg_outbox WHERE status = 'PENDING' AND nextAttemptAtMillis <= :nowMillis ORDER BY createdAtMillis ASC LIMIT 50")
+    suspend fun pendingOutbox(nowMillis: Long): List<MessengerOutboxEntity>
+
+    @Query("UPDATE msg_outbox SET attemptCount = attemptCount + 1, nextAttemptAtMillis = :nextAttemptAtMillis, lastError = :lastError WHERE eventId = :eventId AND status = 'PENDING'")
+    suspend fun recordOutboxAttempt(eventId: String, nextAttemptAtMillis: Long, lastError: String?)
+
+    @Query("UPDATE msg_outbox SET status = 'ACCEPTED', acceptedAtMillis = :acceptedAtMillis, lastError = NULL WHERE eventId = :eventId")
+    suspend fun markOutboxAccepted(eventId: String, acceptedAtMillis: Long)
+
+    @Query("SELECT * FROM msg_outbox WHERE eventId = :eventId LIMIT 1")
+    suspend fun findOutbox(eventId: String): MessengerOutboxEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(event: MessengerEventEntity): Long
 
     @Query("SELECT * FROM msg_events ORDER BY createdAtSeconds ASC")
