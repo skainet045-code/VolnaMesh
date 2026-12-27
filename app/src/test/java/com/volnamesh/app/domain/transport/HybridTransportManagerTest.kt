@@ -194,12 +194,17 @@ class HybridTransportManagerTest {
         val ble = FakeTransport(MeshTransportId.BLE)
         val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
         val persistedIds = mutableSetOf<UUID>()
+        var persistenceAttempts = 0
         val incomingStore = object : IncomingPacketReplayStore {
             override suspend fun persistIfNew(
                 packet: MeshPacket,
                 ingress: MeshTransportId,
                 receivedAtEpochMillis: Long
-            ): Boolean = persistedIds.add(packet.packetId)
+            ): Boolean {
+                persistenceAttempts++
+                if (persistenceAttempts == 1) throw IllegalStateException("temporary Room lock")
+                return persistedIds.add(packet.packetId)
+            }
         }
         val mqtt = FakeTransport(MeshTransportId.INTERNET_MQTT).apply {
             durablePacketIds = persistedIds
@@ -218,6 +223,7 @@ class HybridTransportManagerTest {
 
         waitUntil { incoming.packetId in mqtt.acknowledgedPacketIds }
         assertTrue(incoming.packetId in persistedIds)
+        assertEquals(2, persistenceAttempts)
         assertTrue(mqtt.acknowledgementWasDurable)
 
         manager.stop()
