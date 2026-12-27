@@ -228,19 +228,52 @@ fun ChatScreen(
         ) {
             items(state.messages, key = { it.packetId }) { message ->
                 val isBatteryBeacon = message.text.startsWith("⚠️ АВТО-МАЯК РАЗРЯДА:")
-                Column(
-                    modifier = Modifier.fillMaxWidth(0.88f)
-                        .background(
-                            when {
-                                isBatteryBeacon -> Color(0xFF54232A)
-                                message.outgoing -> com.volnamesh.app.ui.theme.VolnaColors.SurfaceRaised
-                                else -> com.volnamesh.app.ui.theme.VolnaColors.SurfaceCard
-                            },
-                            RoundedCornerShape(16.dp)
-                        ).padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start
                 ) {
-                    Text(if (message.outgoing) "ВЫ" else message.senderId, style = MaterialTheme.typography.labelSmall)
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(0.88f),
+                        shape = RoundedCornerShape(
+                            topStart = 18.dp,
+                            topEnd = 18.dp,
+                            bottomEnd = if (message.outgoing) 5.dp else 18.dp,
+                            bottomStart = if (message.outgoing) 18.dp else 5.dp
+                        ),
+                        color = when {
+                            isBatteryBeacon -> Color(0xFF54232A)
+                            message.outgoing -> com.volnamesh.app.ui.theme.VolnaColors.SurfaceRaised
+                            else -> com.volnamesh.app.ui.theme.VolnaColors.SurfaceCard
+                        },
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            when {
+                                isBatteryBeacon -> com.volnamesh.app.ui.theme.VolnaColors.AlertCrimson.copy(alpha = 0.55f)
+                                message.outgoing -> com.volnamesh.app.ui.theme.VolnaColors.CyberCyan.copy(alpha = 0.32f)
+                                else -> com.volnamesh.app.ui.theme.VolnaColors.BorderSubtle
+                            }
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    if (message.outgoing) "ВЫ" else message.senderId,
+                                    color = if (message.outgoing) com.volnamesh.app.ui.theme.VolnaColors.CyberCyan
+                                        else com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    if (message.outgoing) "ОТПРАВЛЕНО" else "MESH",
+                                    color = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
                     if (message.imageBytes != null) {
                         val imageBitmap = remember(message.packetId) {
                             BitmapFactory.decodeByteArray(message.imageBytes, 0, message.imageBytes.size)?.asImageBitmap()
@@ -286,6 +319,8 @@ fun ChatScreen(
                         "${SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(message.timestampEpochMillis))} • ${message.routeLabel}",
                         style = MaterialTheme.typography.labelSmall
                     )
+                }
+                    }
                 }
             }
             items(state.voiceNotes, key = { "voice-note:" + it.sessionKey }) { note ->
