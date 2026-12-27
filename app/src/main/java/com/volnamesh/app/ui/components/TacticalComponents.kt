@@ -93,8 +93,6 @@ fun LiveStatusHeader(
     actualPhy: String,
     longRangeControlEnabled: Boolean = true,
     onLongRangeChange: (Boolean) -> Unit,
-    bridgeEnabled: Boolean = false,
-    onBridgeChange: (Boolean) -> Unit = {},
     onOpenProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -203,38 +201,6 @@ fun LiveStatusHeader(
                             fontWeight = FontWeight.Bold
                         )
                         Text("обнаружено", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = VolnaColors.SurfaceRaised
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 10.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                            Text("ИНТЕРНЕТ-МОСТ", color = VolnaColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
-                            Text(
-                                if (bridgeEnabled) "Включён" else "Выключен",
-                                color = VolnaColors.TextSecondary,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                        Switch(
-                            checked = bridgeEnabled,
-                            onCheckedChange = onBridgeChange,
-                            modifier = Modifier.size(width = 48.dp, height = 30.dp),
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = VolnaColors.ObsidianBg,
-                                checkedTrackColor = VolnaColors.CyberCyan.copy(alpha = 0.72f),
-                                checkedBorderColor = VolnaColors.CyberCyan,
-                                uncheckedThumbColor = VolnaColors.TextSecondary,
-                                uncheckedTrackColor = VolnaColors.SurfaceDeep,
-                                uncheckedBorderColor = VolnaColors.BorderSubtle
-                            )
-                        )
                     }
                 }
             }
