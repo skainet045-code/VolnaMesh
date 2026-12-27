@@ -27,10 +27,10 @@ Base branch: `main` — must remain unchanged until explicit approval
 
 ## CI and release status
 
-- GitHub Actions run [#52168422090](https://github.com/skainet045-code/VolnaMesh/actions/runs/52168422090) completed with `success` on the earlier application-code head `00b0f4d9f9841e40761c85157192aa360eb05a30` on 2026-12-27. It does not validate later commits.
-- Passed hosted steps: `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleRelease`, `:app:bundleRelease` and artifact upload.
-- Artifact `VolnaMesh-apks` was uploaded successfully (132,012,861 bytes; retention through 2027-01-10). It contains the generated APK/AAB outputs. Artifact `VolnaMesh-lint-report` was also uploaded (44,430 bytes; retention through 2027-01-03).
-- CI run [#52173090538](https://github.com/skainet045-code/VolnaMesh/actions/runs/52173090538) targets the current head `4ebb8b94692b83922607129b02f040b9034de9f2`. At the time of this status update it remains `in_progress` at `:app:testDebugUnitTest`; lint, APK/AAB builds and artifact upload have not started. Do not treat this head as CI-verified until that exact run completes successfully.
+- GitHub Actions run [#52173514897](https://github.com/skainet045-code/VolnaMesh/actions/runs/52173514897) completed with `success` on exact PR head `17c25f09ed27b32d28b202affa3993ee029799f6` on 2026-12-27.
+- Passed hosted steps: `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleRelease`, `:app:bundleRelease` and artifact upload. The release-keystore step was skipped because signing secrets were not configured.
+- Artifact [VolnaMesh-apks](https://api.github.com/repos/skainet045-code/VolnaMesh/actions/artifacts/18002105614/zip) was uploaded successfully (132,012,845 bytes; retention through 2027-01-10). Artifact [VolnaMesh-lint-report](https://api.github.com/repos/skainet045-code/VolnaMesh/actions/artifacts/18000279464/zip) was also uploaded (44,431 bytes; retention through 2027-01-03).
+- This successful run validates hosted tests, lint and APK/AAB build for the stated HEAD only. It does not validate physical BLE/Wi-Fi/PTT hardware, audio routing, radio range or live relay interoperability.
 - CI validates hosted compilation, unit tests, lint and artifact generation only. It does not validate actual BLE/Wi-Fi/PTT hardware, audio routing, radio range or live relay interoperability.
 - Release signing secrets/keystore were not configured in CI; the generated release APK/AAB are unsigned and are not ready for RuStore publication.
 - No production release is declared.
