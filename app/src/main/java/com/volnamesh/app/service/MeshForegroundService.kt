@@ -597,7 +597,7 @@ class MeshForegroundService : Service() {
                 }
 
                 if (pending.isEmpty()) {
-                    kotlinx.coroutines.delay(30_000L)
+                    kotlinx.coroutines.delay(5_000L)
                     continue
                 }
 
