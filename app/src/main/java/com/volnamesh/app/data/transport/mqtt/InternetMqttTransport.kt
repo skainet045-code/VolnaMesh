@@ -344,7 +344,10 @@ class InternetMqttTransport(
             val payload = incoming.payload.copyOf()
             val packet = runCatching { MeshPacketCodec.decode(payload) }.getOrNull()
             if (packet == null) {
-                runCatching { client.messageArrivedComplete(incoming.id, incoming.qos) }
+                // A malformed Mesh envelope is deterministic poison input. Complete
+                // its QoS delivery through the same guarded path as other invalid frames;
+                // if the broker ACK cannot be sent, reconnect so the session can recover.
+                acknowledgeImmediately(client, incoming)
                 return
             }
 
