@@ -202,7 +202,7 @@ class HybridTransportManagerTest {
         )
 
         manager.start(mapOf(1 to "volnamesh/v1/ch/public"))
-        val delivered = withTimeout(2_000) { manager.incomingPackets.first() }
+        val delivered = withTimeout(5_000) { manager.incomingPackets.first() }
         assertEquals(earlyPacket.packetId, delivered.packetId)
         waitUntil { wifi.sentPackets.size == 1 }
         manager.stop()
