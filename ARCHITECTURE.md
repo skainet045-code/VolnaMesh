@@ -13,9 +13,9 @@
 - **service** — Android Foreground Service и видимый lifecycle долгоживущего эфира.
 - **di** — Hilt modules для транспорта, криптографии, аудио и системных служб.
 
-## Гибридная транспортная архитектура
+## Локальная транспортная архитектура Mesh
 
-MeshTransport унифицирует состояние, входящие бинарные пакеты и отправку. HybridTransportManager владеет lifecycle транспортов и передаёт все входящие кадры в MeshRouter.
+MeshTransport унифицирует состояние, входящие бинарные пакеты и отправку. HybridTransportManager владеет только BLE и Wi-Fi Direct. MQTT не регистрируется в менеджере, не запускается им и не может быть ingress/egress для MeshRouter. Интернет-мессенджер Nostr имеет отдельный транспортный контур.
 
 ### BLE — обнаружение и компактные пакеты
 
@@ -35,20 +35,18 @@ MeshTransport унифицирует состояние, входящие бин
 - Socket IO работает на IO dispatcher и закрывается при disconnect/stop.
 - Wi-Fi Direct является локальным P2P каналом, не считается интернетом и не гарантирует широкополосный доступ.
 
-### Internet MQTT — опциональный bridge
+### MQTT implementation — изолирован от Mesh
 
-- InternetMqttTransport использует Eclipse Paho MQTT async client через TLS URI ssl://host:8883.
-- Публичный broker pool: broker.hivemq.com и test.mosquitto.org, failover и ограниченный exponential backoff.
-- MQTT активируется только при включённом пользовательском bridge, validated Internet и заряде выше 15% без системного low-battery сигнала. По умолчанию переключатель bridge включён.
-- Перед публикацией payload уже является AES-GCM ciphertext. В topic передаётся открытый channel ID для публичного канала или opaque HMAC-derived ID для закрытого канала.
-- Публичные брокеры — общие тестовые endpoints. TLS защищает только участок телефон—брокер; broker видит topic/сетевые метаданные, не предоставляет гарантированных ACL/SLA или приватности. Opaque topic не является контролем доступа.
-- При отсутствии MQTT или интернета режим остаётся OFFLINE_MESH; BLE/Wi-Fi локальная сеть продолжает работать.
+- InternetMqttTransport и его DI provider сохранены как отдельная реализация, но не передаются в HybridTransportManager.
+- MeshRouter отбрасывает MQTT как исходящий транспорт и отвергает MQTT ingress; даже если вызывающая сторона предложит MQTT среди доступных Mesh transport IDs, пакет туда не маршрутизируется.
+- В Profile UI нет переключателя Internet Bridge. MQTT broker connectivity не меняет Mesh network mode.
+- MQTT provider/implementation может быть удалён или повторно использован только в отдельном сценарии после проверки всех потребителей; он не является частью Mesh transport contract в runtime.
 
 ## Mesh-протокол, маршрутизация и защита
 
 - MeshPacket сохраняет wire values payload types 1–5 и расширяется PTT_AUDIO=6, VOICE_NOTE=7.
 - MeshPacketCodec ограничивает размеры, валидирует поля и отклоняет trailing bytes.
-- MeshRouter дедуплицирует UUID между BLE/Wi-Fi/MQTT, исключает ingress transport и выполняет TTL relay только при TTL > 1.
+- MeshRouter дедуплицирует UUID между BLE и Wi-Fi Direct, исключает ingress transport, отклоняет MQTT ingress/egress и выполняет TTL relay только при TTL > 1.
 - PacketDeduplicator — bounded in-memory LRU. Room на этапе 5B сохраняет зашифрованные chat packets, но не заменяет persistent replay cache для всех транспортных пакетов.
 - Payload шифруется AES-256-GCM, 12-byte nonce, 128-bit tag. Routing/header metadata аутентифицируется через AAD, TTL не входит в AAD, потому что меняется при relay.
 - Закрытый канал использует PBKDF2-HMAC-SHA256 (310 000 итераций) для AES-256 key и HMAC-SHA256 для opaque topic ID. Слабая парольная фраза допускает offline guessing; рекомендации по качеству пароля отобразит этап 5.
@@ -67,13 +65,13 @@ MeshTransport унифицирует состояние, входящие бин
 
 ## Foreground Service и разрешения
 
-MeshForegroundService запускает local Mesh manager и показывает постоянное уведомление: статус Онлайн + Mesh / Автономный эфир и число найденных BLE/GATT узлов. Service использует connectedDevice для работы транспортов. microphone FGS type добавляется только по явному пользовательскому запросу PTT при выданном RECORD_AUDIO; после завершения захвата служба возвращается к connected-device type.
+MeshForegroundService запускает local Mesh manager и показывает постоянное уведомление о локальном радиоэфире и числе найденных BLE/GATT узлов. Интернет-состояние Nostr не меняет состояние Mesh. Service использует connectedDevice для работы транспортов. microphone FGS type добавляется только по явному пользовательскому запросу PTT при выданном RECORD_AUDIO; после завершения захвата служба возвращается к connected-device type.
 
 - Android 8–11: legacy Bluetooth runtime/location permissions согласно API и Wifi P2P discovery.
 - Android 12+: BLUETOOTH_SCAN, BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT.
 - Android 13+: NEARBY_WIFI_DEVICES, POST_NOTIFICATIONS.
 - Microphone permission и microphone FGS type включаются только в PTT сценарии.
-- INTERNET нужен для локальных Wi-Fi Direct sockets и опционального MQTT, но собственный cloud backend не используется.
+- INTERNET permission используется независимым Nostr messenger и другими интернет-функциями; Mesh-пакеты не используют Интернет-транспорт.
 - Battery / OEM настройки пользователь меняет вручную через системные экраны; приложение не обходит Doze или ограничения платформы.
 
 ## Статус этапов 3–4
