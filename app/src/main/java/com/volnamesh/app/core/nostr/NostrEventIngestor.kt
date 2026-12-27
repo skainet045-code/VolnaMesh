@@ -19,7 +19,8 @@ import javax.inject.Singleton
 @Singleton
 class NostrEventIngestor @Inject constructor(
     private val relayPool: NostrRelayPool,
-    private val eventDao: MessengerEventDao
+    private val eventDao: MessengerEventDao,
+    private val identityStore: NostrIdentityStore
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -30,10 +31,12 @@ class NostrEventIngestor @Inject constructor(
             }
         }
         // Cache only encrypted DM envelope kinds. No plaintext note kinds are subscribed.
+        val ourPublicKey = identityStore.publicKeyHex()
         relayPool.subscribe(
             subscriptionId = SUBSCRIPTION_ID,
             filterJson = JSONObject()
                 .put("kinds", JSONArray().put(4).put(1059))
+                .put("#p", JSONArray().put(ourPublicKey))
                 .put("limit", 500)
                 .toString()
         )
@@ -45,6 +48,8 @@ class NostrEventIngestor @Inject constructor(
         val eventObject = frame.optJSONObject(2) ?: return
         val event = NostrEventCodec.parseAndVerify(eventObject.toString()) ?: return
         if (event.kind !in ENCRYPTED_DM_KINDS) return
+        val ourPublicKey = identityStore.publicKeyHex()
+        if (event.tags.none { it.size >= 2 && it[0] == "p" && it[1].equals(ourPublicKey, ignoreCase = true) }) return
 
         val tagsJson = JSONArray().also { outer ->
             event.tags.forEach { tag ->
