@@ -52,8 +52,6 @@ fun ProfileScreen(
     effectivePowerProfile: PowerProfile,
     powerProfileAutomatic: Boolean,
     onPowerProfileChange: (PowerProfile) -> Unit,
-    volumePttEnabled: Boolean,
-    onVolumePttEnabledChange: (Boolean) -> Unit,
     audioRouteLabel: String,
     onToggleAudioRoute: () -> Unit,
     onOpenAutostartSettings: () -> Unit,
@@ -147,28 +145,6 @@ fun ProfileScreen(
             "Когда у вас есть интернет, телефон автоматически помогает передавать сообщения друзей без сети в общий канал. Соединение с брокером защищено TLS, а содержимое сообщений — AES-256-GCM. Публичный брокер всё ещё видит сетевые метаданные.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        ProfileSectionTitle("УПРАВЛЕНИЕ РАЦИЕЙ")
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Аппаратная тангента", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    "Использовать кнопки громкости как тангенту рации (PTT)",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            Switch(
-                checked = volumePttEnabled,
-                onCheckedChange = onVolumePttEnabledChange
-            )
-        }
-        Text(
-            "Кнопки громкости работают как PTT, пока приложение открыто. Кнопки гарнитуры поддерживаются через медиасессию фоновой службы.",
-            style = MaterialTheme.typography.bodySmall
         )
         OutlinedButton(onClick = onToggleAudioRoute, modifier = Modifier.fillMaxWidth()) {
             Text("ВЫХОД ЗВУКА • $audioRouteLabel")
