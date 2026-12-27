@@ -51,6 +51,22 @@ class RoomIncomingPacketReplayStoreTest {
     }
 
     @Test
+    fun sosInboxQuerySelectsOnlySosAndBeaconPayloads() = runBlocking {
+        val text = packet()
+        val beacon = packet().copy(payloadType = MeshPayloadType.SOS_BEACON)
+        val beaconText = packet().copy(payloadType = MeshPayloadType.SOS_BEACON_TEXT)
+
+        assertTrue(store.persistIfNew(text, MeshTransportId.BLE, 1_000L))
+        assertTrue(store.persistIfNew(beacon, MeshTransportId.BLE, 1_001L))
+        assertTrue(store.persistIfNew(beaconText, MeshTransportId.BLE, 1_002L))
+
+        assertEquals(
+            setOf(beacon.packetId.toString(), beaconText.packetId.toString()),
+            database.chatMessageDao().getPendingIncomingSosPackets(10).map { it.packetId }.toSet()
+        )
+    }
+
+    @Test
     fun replayMarkerExpiryDoesNotConflictWithAnExistingInboxRow() = runBlocking {
         val shortRetentionStore = RoomIncomingPacketReplayStore(
             database,
