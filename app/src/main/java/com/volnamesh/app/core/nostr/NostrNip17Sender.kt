@@ -2,6 +2,7 @@ package com.volnamesh.app.core.nostr
 
 import com.volnamesh.app.data.messenger.MessengerEventDao
 import com.volnamesh.app.data.messenger.MessengerEventEntity
+import com.volnamesh.app.data.messenger.MessengerOutboxEntity
 import java.security.SecureRandom
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -77,7 +78,23 @@ class NostrNip17Sender @Inject constructor(
 
         val parsedGiftWrap = NostrEventCodec.parseAndVerify(giftWrap)
             ?: error("Locally generated NIP-59 gift wrap failed verification")
+        // Persist the complete signed ciphertext envelope BEFORE network I/O.
+        // The durable outbox retries this exact JSON/event ID after reconnect.
+        eventDao.insertOutbox(
+            MessengerOutboxEntity(
+                eventId = parsedGiftWrap.id,
+                recipientPubkey = recipient,
+                eventJson = giftWrap,
+                createdAtMillis = System.currentTimeMillis()
+            )
+        )
+
         val relaySends = relayPool.publishEvent(giftWrap)
+        eventDao.recordOutboxAttempt(
+            eventId = parsedGiftWrap.id,
+            nextAttemptAtMillis = System.currentTimeMillis() + if (relaySends > 0) 30_000L else 5_000L,
+            lastError = if (relaySends > 0) null else "No connected relay accepted the WebSocket send"
+        )
         // NIP-01 OK is relay acceptance, not proof of recipient delivery.
         val acknowledged = if (relaySends > 0) {
             withTimeoutOrNull(RELAY_ACK_TIMEOUT_MILLIS) {
@@ -85,6 +102,9 @@ class NostrNip17Sender @Inject constructor(
             } != null
         } else false
         val relaysAccepted = if (acknowledged) 1 else 0
+        if (acknowledged) {
+            eventDao.markOutboxAccepted(parsedGiftWrap.id, System.currentTimeMillis())
+        }
 
         // Keep the outgoing encrypted envelope in the messenger event cache.
         eventDao.insert(
