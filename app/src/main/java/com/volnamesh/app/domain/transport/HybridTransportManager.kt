@@ -2,7 +2,6 @@ package com.volnamesh.app.domain.transport
 
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.IncomingPacketConflictException
-import com.volnamesh.app.core.settings.MqttIdentityStore
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.mesh.MeshRouter
@@ -36,10 +35,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Offline-first coordinator for BLE, Wi-Fi Direct and optional MQTT.
- *
- * Network validation and battery events are supplied by platform monitors;
- * transport orchestration and packet routing remain independently testable.
+ * Offline-first coordinator for local BLE and Wi-Fi Direct Mesh links.
+ * Internet messaging is owned by a separate subsystem.
  */
 data class MeshPacketDelivery(val packet: MeshPacket, val ingress: MeshTransportId)
 
@@ -57,23 +54,19 @@ class HybridTransportManager(
     private val batteryStatus: StateFlow<BatteryStatus>,
     private val screenInteractive: StateFlow<Boolean> = MutableStateFlow(true),
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    bridgeEnabledByDefault: Boolean = true,
+    @Suppress("UNUSED_PARAMETER") bridgeEnabledByDefault: Boolean = false,
     private val selectedPowerProfile: StateFlow<PowerProfile> = MutableStateFlow(PowerProfile.BALANCED),
-    private val settingsStore: MqttIdentityStore? = null
+    @Suppress("UNUSED_PARAMETER") settingsStore: Any? = null
 ) {
-    private val transportList = transports.toList()
+    private val transportList = transports.filter { it.id == MeshTransportId.BLE || it.id == MeshTransportId.WIFI_DIRECT }
     private val transportsById = transportList.associateBy { it.id }
     private val bleTransport = requireTransport(MeshTransportId.BLE)
     private val wifiTransport = requireTransport(MeshTransportId.WIFI_DIRECT)
-    private val mqttTransport = requireTransport(MeshTransportId.INTERNET_MQTT)
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lifecycleMutex = Mutex()
-    private val mutableRequestedBridge = MutableStateFlow(bridgeEnabledByDefault)
     private val mutablePttActive = MutableStateFlow(false)
-    private val mutableEffectiveBridge = MutableStateFlow(false)
     private val mutableNetworkMode = MutableStateFlow(NetworkMode.OFFLINE_MESH)
-    private val mutableInternetAvailable = MutableStateFlow(internetValidated.value)
     private val mutableEffectivePowerProfile = MutableStateFlow(
         PowerProfilePolicy.resolve(
             selectedPowerProfile.value,
@@ -92,12 +85,6 @@ class HybridTransportManager(
         (bleTransport as? MeshTransportDiagnostics)?.diagnosticMessage ?: MutableStateFlow(null)
     val wifiDiagnostic: StateFlow<String?> =
         (wifiTransport as? MeshTransportDiagnostics)?.diagnosticMessage ?: MutableStateFlow(null)
-    val internetBridgeStatus: StateFlow<TransportStatus> = mqttTransport.state
-    val internetBridgeDiagnostic: StateFlow<String?> =
-        (mqttTransport as? MeshTransportDiagnostics)?.diagnosticMessage ?: MutableStateFlow(null)
-
-    val bridgeEnabledByUser: StateFlow<Boolean> = mutableRequestedBridge
-    val effectiveBridgeEnabled: StateFlow<Boolean> = mutableEffectiveBridge
     val networkMode: StateFlow<NetworkMode> = mutableNetworkMode
     val effectivePowerProfile: StateFlow<EffectivePowerProfile> = mutableEffectivePowerProfile
     val incomingPackets: SharedFlow<MeshPacket> = mutableIncoming.asSharedFlow()
@@ -120,22 +107,7 @@ class HybridTransportManager(
         require(transportList.size == REQUIRED_TRANSPORTS.size &&
             transportsById.keys.containsAll(REQUIRED_TRANSPORTS)
         ) {
-            "Hybrid manager requires BLE, Wi-Fi Direct and MQTT transports"
-        }
-        settingsStore?.let { store ->
-            scope.launch(dispatcher) {
-                store.bridgeEnabled.collect { mutableRequestedBridge.value = it }
-            }
-        }
-        scope.launch(dispatcher) {
-            internetValidated.collect { available ->
-                if (available) {
-                    mutableInternetAvailable.value = true
-                } else {
-                    delay(INTERNET_DISCONNECT_DEBOUNCE_MILLIS)
-                    if (!internetValidated.value) mutableInternetAvailable.value = false
-                }
-            }
+            "Mesh manager requires BLE and Wi-Fi Direct transports"
         }
         scope.launch(dispatcher) {
             combine(selectedPowerProfile, batteryStatus) { selected, battery ->
@@ -153,14 +125,6 @@ class HybridTransportManager(
         }
     ) = lifecycleMutex.withLock {
         if (started) return@withLock
-        // Read the persisted opt-out before any transport can start; otherwise a
-        // cold launch could briefly enable MQTT using the in-memory default.
-        settingsStore?.let { store ->
-            // Fail closed if settings cannot be read: never enable Internet relay
-            // on an uncertain persisted preference.
-            mutableRequestedBridge.value = runCatching { store.bridgeEnabled.first() }
-                .getOrDefault(false)
-        }
         require(channelTopics.isNotEmpty() && channelTopics.keys.all { it in 1..99 }) {
             "Channel topic map must contain valid Mesh channel IDs"
         }
@@ -199,34 +163,6 @@ class HybridTransportManager(
 
             jobs += scope.launch(dispatcher) {
                 combine(
-                    mutableInternetAvailable,
-                    batteryStatus,
-                    mutableRequestedBridge,
-                    mutableEffectivePowerProfile
-                ) { internet, battery, requested, effectiveProfile ->
-                    effectiveProfile.effective != PowerProfile.SURVIVAL &&
-                        HybridTransportPolicy.shouldRunInternetBridge(
-                            userEnabled = requested,
-                            internetValidated = internet,
-                            batteryPercent = battery.percent,
-                            systemLow = battery.systemLow
-                        )
-                }.distinctUntilChanged().collect { shouldRunBridge ->
-                    mutableEffectiveBridge.value = shouldRunBridge
-                    if (shouldRunBridge) {
-                        if (mqttTransport.state.value == TransportStatus.STOPPED ||
-                            mqttTransport.state.value == TransportStatus.FAILED
-                        ) {
-                            runCatching { mqttTransport.start() }
-                        }
-                    } else if (mqttTransport.state.value != TransportStatus.STOPPED) {
-                        runCatching { mqttTransport.stop() }
-                    }
-                }
-            }
-
-            jobs += scope.launch(dispatcher) {
-                combine(
                     screenInteractive,
                     batteryStatus,
                     mutablePttActive,
@@ -245,17 +181,9 @@ class HybridTransportManager(
             }
 
             jobs += scope.launch(dispatcher) {
-                combine(
-                    bleTransport.state,
-                    wifiTransport.state,
-                    mqttTransport.state,
-                    mutableEffectiveBridge
-                ) { bleState, wifiState, mqttState, bridgeEnabled ->
-                    HybridTransportPolicy.resolveNetworkMode(
-                        mqttConnected = bridgeEnabled && mqttState == TransportStatus.CONNECTED,
-                        localMeshConnected = bleState == TransportStatus.CONNECTED ||
-                            wifiState == TransportStatus.CONNECTED
-                    )
+                combine(bleTransport.state, wifiTransport.state) { bleState, wifiState ->
+                    if (bleState == TransportStatus.CONNECTED || wifiState == TransportStatus.CONNECTED)
+                        NetworkMode.OFFLINE_MESH else NetworkMode.OFFLINE_MESH
                 }.distinctUntilChanged().collect { mutableNetworkMode.value = it }
             }
         } catch (exception: Exception) {
@@ -265,7 +193,6 @@ class HybridTransportManager(
             startedLocalTransports.asReversed().forEach { transport ->
                 runCatching { transport.stop() }
             }
-            mutableEffectiveBridge.value = false
             mutableNetworkMode.value = NetworkMode.OFFLINE_MESH
             throw exception
         }
@@ -280,44 +207,8 @@ class HybridTransportManager(
         } ?: false
     }
 
-    fun setBridgeEnabled(enabled: Boolean) {
-        mutableRequestedBridge.value = enabled
-        settingsStore?.let { store -> scope.launch(dispatcher) { store.setBridgeEnabled(enabled) } }
-    }
-
     fun setPttActive(active: Boolean) {
         mutablePttActive.value = active
-    }
-
-    /**
-     * Re-subscribes MQTT to the selected channel set without restarting local BLE/Wi-Fi.
-     * Used by the channel selector when a user changes channels after Mesh startup.
-     */
-    suspend fun updateChannelTopics(channelTopics: Map<Int, String>) = lifecycleMutex.withLock {
-        require(channelTopics.isNotEmpty() && channelTopics.keys.all { it in 1..99 }) {
-            "Channel topic map must contain valid Mesh channel IDs"
-        }
-        require(channelTopics.values.all(::isValidChannelTopic)) {
-            "Channel topics must be valid VolnaMesh v1 topics"
-        }
-
-        val previousTopics = activeChannelTopics
-        val bridgeShouldRun = mutableEffectiveBridge.value
-        mqttTransport.stop()
-
-        try {
-            mqttTransport.configureChannelTopics(channelTopics)
-            activeChannelTopics = channelTopics.toMap()
-            if (started && bridgeShouldRun) mqttTransport.start()
-        } catch (exception: Exception) {
-            runCatching { mqttTransport.stop() }
-            runCatching { mqttTransport.configureChannelTopics(previousTopics) }
-            activeChannelTopics = previousTopics
-            if (started && bridgeShouldRun) {
-                runCatching { mqttTransport.start() }
-            }
-            throw exception
-        }
     }
 
     /** Routes a locally originated packet through every currently connected transport. */
@@ -333,7 +224,6 @@ class HybridTransportManager(
                 packet = packet,
                 ingress = null,
                 availableTransports = availableTransportIds(),
-                bridgeEnabled = mutableEffectiveBridge.value,
                 retryPreviouslyAcceptedLocalPacket = retryPreviouslyAcceptedPacket
             )
         } catch (cancelled: CancellationException) {
@@ -375,17 +265,6 @@ class HybridTransportManager(
         ) return
 
         val packet = runCatching { MeshPacketCodec.decode(encodedPacket) }.getOrNull() ?: return
-        // PTT audio is real-time local traffic. Never accept delayed broker copies:
-        // MQTT is deliberately excluded from the PTT route in both directions.
-        if (ingress == MeshTransportId.INTERNET_MQTT &&
-            packet.payloadType == MeshPayloadType.PTT_AUDIO
-        ) {
-            runCatching {
-                (mqttTransport as? MeshTransportIncomingAcknowledger)
-                    ?.acknowledgeIncoming(packet.packetId)
-            }
-            return
-        }
         var decision: MeshRoutingDecision? = null
         var acceptedByRouter = false
         var retryDelayMillis = INITIAL_INGRESS_RETRY_DELAY_MILLIS
@@ -407,12 +286,6 @@ class HybridTransportManager(
             } catch (_: IncomingPacketConflictException) {
                 // A packet ID reused for different authenticated content is a
                 // deterministic invalid frame, not a transient Room outage.
-                if (ingress == MeshTransportId.INTERNET_MQTT) {
-                    runCatching {
-                        (mqttTransport as? MeshTransportIncomingAcknowledger)
-                            ?.acknowledgeIncoming(packet.packetId)
-                    }
-                }
                 return
             } catch (_: Exception) {
                 delay(retryDelayMillis)
@@ -421,15 +294,6 @@ class HybridTransportManager(
             }
         }
         if (!acceptedByRouter || !started) return
-
-        // The router's Room transaction has committed (or confirmed an already durable
-        // duplicate) before the broker is told that its QoS 1 delivery is complete.
-        if (ingress == MeshTransportId.INTERNET_MQTT) {
-            runCatching {
-                (mqttTransport as? MeshTransportIncomingAcknowledger)
-                    ?.acknowledgeIncoming(packet.packetId)
-            }
-        }
 
         val accepted = decision ?: return
         mutableIncoming.emit(accepted.packetForLocalDelivery)
@@ -447,7 +311,6 @@ class HybridTransportManager(
     private fun availableTransportIds(): Set<MeshTransportId> =
         transportList.asSequence()
             .filter { it.state.value == TransportStatus.CONNECTED }
-            .filter { it.id != MeshTransportId.INTERNET_MQTT || mutableEffectiveBridge.value }
             .map { it.id }
             .toSet()
 
@@ -463,7 +326,6 @@ class HybridTransportManager(
     companion object {
         private const val INCOMING_PACKET_CAPACITY = 64
         private const val INCOMING_PACKET_REPLAY_CAPACITY = 64
-        private const val INTERNET_DISCONNECT_DEBOUNCE_MILLIS = 5_000L
         private const val MAX_ENCODED_PACKET_BYTES = 300 * 1024
         private const val INITIAL_INGRESS_RETRY_DELAY_MILLIS = 250L
         private const val MAX_INGRESS_RETRY_DELAY_MILLIS = 5_000L
@@ -471,8 +333,7 @@ class HybridTransportManager(
         private const val PUBLIC_CHANNEL_TOPIC = "volnamesh/v1/ch/public"
         private val REQUIRED_TRANSPORTS = setOf(
             MeshTransportId.BLE,
-            MeshTransportId.WIFI_DIRECT,
-            MeshTransportId.INTERNET_MQTT
+            MeshTransportId.WIFI_DIRECT
         )
     }
 }
