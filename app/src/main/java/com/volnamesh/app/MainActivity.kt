@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
-import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -53,7 +52,6 @@ import com.volnamesh.app.ui.navigation.VolnaMainHost
 import com.volnamesh.app.ui.screens.chat.ChatViewModel
 import com.volnamesh.app.ui.screens.radar.RadarViewModel
 import com.volnamesh.app.ui.screens.radio.RadioViewModel
-import com.volnamesh.app.ui.screens.radio.PttViewModel
 import com.volnamesh.app.ui.screens.settings.ProfileViewModel
 import com.volnamesh.app.ui.theme.VolnaTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -63,7 +61,6 @@ import android.content.pm.PackageManager
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private lateinit var onboardingViewModel: OnboardingViewModel
-    private lateinit var pttViewModel: PttViewModel
     @Volatile private var meshUiActive = false
 
     @Inject lateinit var batteryOptimizationHelper: BatteryOptimizationHelper
@@ -92,7 +89,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         onboardingViewModel = ViewModelProvider(this)[OnboardingViewModel::class.java]
-        pttViewModel = ViewModelProvider(this)[PttViewModel::class.java]
         val radioViewModel = ViewModelProvider(this)[RadioViewModel::class.java]
         val radarViewModel = ViewModelProvider(this)[RadarViewModel::class.java]
         val chatViewModel = ViewModelProvider(this)[ChatViewModel::class.java]
@@ -148,7 +144,6 @@ class MainActivity : ComponentActivity() {
                                 chatViewModel = chatViewModel,
                                 profileViewModel = profileViewModel,
                                 onOpenBatterySettings = ::openBatterySettings,
-                                pttViewModel = pttViewModel,
                                 onOpenAutostartSettings = ::openAutostartSettings,
                                 batteryOptimizationGuidance = batteryOptimizationHelper.userGuidance,
                                 modifier = Modifier.fillMaxSize()
@@ -161,19 +156,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @SuppressLint("RestrictedApi")
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (meshUiActive && MeshForegroundService.isRunning && ::pttViewModel.isInitialized &&
-            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) &&
-            pttViewModel.onHardwareKeyEvent(event.keyCode, event.action, event.repeatCount)
-        ) {
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        super.dispatchKeyEvent(event)
 
     override fun onPause() {
-        if (::pttViewModel.isInitialized) pttViewModel.releaseActivePress()
         super.onPause()
     }
 
