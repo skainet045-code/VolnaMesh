@@ -156,8 +156,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
-        super.dispatchKeyEvent(event)
 
     override fun onPause() {
         super.onPause()
