@@ -98,62 +98,137 @@ fun LiveStatusHeader(
     onOpenProfile: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val statusColor = if (networkMode == NetworkMode.ONLINE_HYBRID) {
-        VolnaColors.RadarEmerald
-    } else {
-        VolnaColors.SignalOrange
-    }
-    val statusLabel = if (networkMode == NetworkMode.ONLINE_HYBRID) {
-        "ОНЛАЙН + MESH"
-    } else {
-        "АВТОНОМНЫЙ ЭФИР"
-    }
+    val online = networkMode == NetworkMode.ONLINE_HYBRID
+    val statusColor = if (online) VolnaColors.RadarEmerald else VolnaColors.SignalOrange
+    val statusLabel = if (online) "СЕТЬ ДОСТУПНА" else "АВТОНОМНЫЙ РЕЖИМ"
 
-    TacticalPanel(modifier = modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = VolnaColors.SurfaceCard,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            Brush.horizontalGradient(
+                listOf(
+                    VolnaColors.Brass.copy(alpha = 0.55f),
+                    VolnaColors.BorderSubtle,
+                    VolnaColors.CyberCyan.copy(alpha = 0.22f)
+                )
+            )
+        ),
+        shadowElevation = 8.dp
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
-                    modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor)
-                )
-                Text(
-                    text = statusLabel,
-                    modifier = Modifier.weight(1f),
-                    color = statusColor,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1
-                )
-                Text(
-                    text = "НАЙДЕНО: ${nearbyPeerCount.toString().padStart(2, '0')}",
-                    color = VolnaColors.TextPrimary,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1
-                )
-                IconButton(onClick = onOpenProfile, modifier = Modifier.size(34.dp)) {
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(VolnaColors.Brass.copy(alpha = 0.24f), VolnaColors.CyberCyan.copy(alpha = 0.10f))
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Mic,
+                        contentDescription = null,
+                        tint = VolnaColors.Brass,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "VOLNA MESH",
+                        color = VolnaColors.TextPrimary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "ЗАЩИЩЁННАЯ СЕТЬ СВЯЗИ",
+                        color = VolnaColors.TextSecondary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = statusColor.copy(alpha = 0.12f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, statusColor.copy(alpha = 0.30f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(statusColor))
+                        Text(
+                            statusLabel,
+                            color = statusColor,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1
+                        )
+                    }
+                }
+                IconButton(onClick = onOpenProfile, modifier = Modifier.size(36.dp)) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Профиль и дальность",
-                        tint = VolnaColors.CyberCyan
+                        contentDescription = "Профиль и настройки",
+                        tint = VolnaColors.TextSecondary
                     )
                 }
             }
+
+            androidx.compose.foundation.layout.HorizontalDivider(color = VolnaColors.BorderSubtle.copy(alpha = 0.75f))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Шлюз", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
-                Switch(
-                    checked = bridgeEnabled,
-                    onCheckedChange = onBridgeChange,
-                    modifier = Modifier.size(width = 46.dp, height = 28.dp)
-                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("УЗЛЫ РЯДОМ", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.labelSmall)
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text(
+                            nearbyPeerCount.toString().padStart(2, '0'),
+                            color = VolnaColors.TextPrimary,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("обнаружено", color = VolnaColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = VolnaColors.SurfaceRaised
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 10.dp, end = 7.dp, top = 5.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text("ИНТЕРНЕТ-МОСТ", color = VolnaColors.TextPrimary, style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                if (bridgeEnabled) "Включён" else "Выключен",
+                                color = VolnaColors.TextSecondary,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        Switch(
+                            checked = bridgeEnabled,
+                            onCheckedChange = onBridgeChange,
+                            modifier = Modifier.size(width = 48.dp, height = 30.dp)
+                        )
+                    }
+                }
             }
         }
     }
