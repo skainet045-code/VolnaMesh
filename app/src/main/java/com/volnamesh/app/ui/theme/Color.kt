@@ -3,22 +3,22 @@ package com.volnamesh.app.ui.theme
 import androidx.compose.ui.graphics.Color
 
 /**
- * Premium Tactical palette: graphite surfaces, restrained brass highlights,
- * cool steel telemetry and clear semantic connection states.
+ * Modern Glass palette: deep navy surfaces, luminous violet/cyan accents,
+ * cool readable text and distinct semantic connection states.
  */
 object VolnaColors {
-    val ObsidianBg = Color(0xFF090B0E)
-    val SurfaceCard = Color(0xFF14181D)
-    val BorderSubtle = Color(0xFF303943)
-    val SignalOrange = Color(0xFFD9A45B)
-    val RadarEmerald = Color(0xFF79B995)
-    val CyberCyan = Color(0xFF8CBBC8)
-    val AlertCrimson = Color(0xFFE36F68)
-    val TextPrimary = Color(0xFFF1F0EA)
-    val TextSecondary = Color(0xFFA0A8AC)
-    val SurfaceRaised = Color(0xFF20262D)
-    val Brass = Color(0xFFC58E4C)
-    val BrassMuted = Color(0xFF765A38)
-    val Steel = Color(0xFF64727E)
-    val SurfaceDeep = Color(0xFF0F1318)
+    val ObsidianBg = Color(0xFF070B18)
+    val SurfaceCard = Color(0xE6172340)
+    val BorderSubtle = Color(0xFF34496D)
+    val SignalOrange = Color(0xFFB69CFF)
+    val RadarEmerald = Color(0xFF54D6AE)
+    val CyberCyan = Color(0xFF55C8FF)
+    val AlertCrimson = Color(0xFFFF647C)
+    val TextPrimary = Color(0xFFF3F5FF)
+    val TextSecondary = Color(0xFFA8B5D0)
+    val SurfaceRaised = Color(0xCC24365A)
+    val Brass = Color(0xFF9D8BFF)
+    val BrassMuted = Color(0xFF665A9D)
+    val Steel = Color(0xFF7184A8)
+    val SurfaceDeep = Color(0xFF0B1328)
 }
