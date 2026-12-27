@@ -72,6 +72,7 @@ class RoomIncomingPacketReplayStoreTest {
                 packetId = packet.packetId.toString(),
                 ingress = MeshTransportId.BLE.name,
                 receivedAtEpochMillis = 1L,
+                payloadType = MeshPayloadType.TEXT.wireValue,
                 encodedPacket = byteArrayOf(1)
             )
         )
