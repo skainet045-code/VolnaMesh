@@ -28,8 +28,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -64,7 +65,10 @@ fun VolnaMainHost(
     val radio by radioViewModel.uiState.collectAsStateWithLifecycle()
     val volumePttEnabled by pttViewModel.volumePttEnabled.collectAsStateWithLifecycle()
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    var destination by remember { mutableStateOf(MainDestination.RADIO) }
+    var destination by rememberSaveable { mutableStateOf(MainDestination.RADIO) }
+    BackHandler(enabled = destination != MainDestination.RADIO) {
+        destination = MainDestination.RADIO
+    }
     VolnaTheme {
         Column(
             modifier = modifier
