@@ -18,6 +18,20 @@ data class NostrEvent(
 object NostrEventCodec {
     private const val MAX_EVENT_JSON_CHARS = 1_048_576
 
+    /** Return the canonical NIP-01 event id for signed events and unsigned rumors. */
+    fun eventId(
+        pubkeyHex: String,
+        createdAtSeconds: Long,
+        kind: Int,
+        tags: List<List<String>>,
+        content: String
+    ): String {
+        require(pubkeyHex.matches(HEX_32))
+        require(createdAtSeconds >= 0L && kind in 0..65_535)
+        return sha256(canonicalJson(pubkeyHex.lowercase(), createdAtSeconds, kind, tags, content)
+            .toByteArray(Charsets.UTF_8)).toHex()
+    }
+
     fun encodeSigned(
         pubkeyHex: String,
         createdAtSeconds: Long,
