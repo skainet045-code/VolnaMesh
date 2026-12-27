@@ -1133,7 +1133,10 @@ class ChatViewModel @Inject constructor(
             text = if (packet.payloadType in setOf(MeshPayloadType.TEXT, MeshPayloadType.SOS_BEACON_TEXT)) ChatTextCodec.decode(clear) else "",
             timestampEpochMillis = row.timestampEpochMillis,
             outgoing = row.senderId == localNodeId,
-            routeLabel = row.routeLabel,
+            routeLabel = when (row.routeLabel) {
+                "outgoing-pending" -> "В очереди • ожидает связи"
+                else -> row.routeLabel
+            },
             imageBytes = clear.takeIf { packet.payloadType == MeshPayloadType.IMAGE_WEBP }
         )
     } catch (_: Exception) {
