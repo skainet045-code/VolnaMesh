@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.volnamesh.app.ui.components.TacticalPanel
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -94,6 +95,19 @@ fun ProfileScreen(
         modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        TacticalPanel {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text("ПРОФИЛЬ УЗЛА", style = MaterialTheme.typography.titleLarge, color = com.volnamesh.app.ui.theme.VolnaColors.TextPrimary)
+                Text(
+                    "Позывной, подключение и параметры радиосвязи",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary
+                )
+            }
+        }
         ProfileSectionTitle("ПРОФИЛЬ И ЭФИР")
         OutlinedTextField(
             value = state.callSign,
