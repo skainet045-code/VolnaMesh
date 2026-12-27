@@ -581,11 +581,18 @@ class ChatViewModel @Inject constructor(
                     channelId = state.channelId,
                     payloadType = MeshPayloadType.IMAGE_WEBP
                 )
+                // Persist the encrypted packet before network I/O so process death or
+                // a transport outage cannot erase the user's photo.
+                dao.insert(packet.toEntity("outgoing-pending"))
                 ensureMeshServiceReady(includeMicrophone = false)
-                check(withContext(Dispatchers.IO) { transport.send(packet) }) {
-                    "Фото не отправлено: нет активного Mesh-транспорта"
+                val accepted = withContext(Dispatchers.IO) { transport.send(packet) }
+                if (accepted) {
+                    dao.markOutgoingPacketAccepted(packet.packetId.toString())
+                } else {
+                    mutableState.value = mutableState.value.copy(
+                        error = "Фото сохранено в исходящих и будет отправлено при появлении связи."
+                    )
                 }
-                dao.insert(packet.toEntity("Фото • ${compressed.bytes.size / 1024} КБ"))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (exception: Exception) {
@@ -838,11 +845,19 @@ class ChatViewModel @Inject constructor(
                         channelId = state.channelId,
                         payloadType = MeshPayloadType.TEXT
                     )
+                    // Room is the source of truth for pending delivery. The packet is
+                    // already encrypted and can be retried unchanged after process restart.
+                    dao.insert(packet.toEntity("outgoing-pending"))
+                    mutableState.value = mutableState.value.copy(draft = "")
                     ensureMeshServiceReady(includeMicrophone = false)
                     val accepted = withContext(Dispatchers.IO) { transport.send(packet) }
-                    if (!accepted) error("Пакет не отправлен: нет активного транспорта")
-                    dao.insert(packet.toEntity("Отправлено в Mesh"))
-                    mutableState.value = mutableState.value.copy(draft = "")
+                    if (accepted) {
+                        dao.markOutgoingPacketAccepted(packet.packetId.toString())
+                    } else {
+                        mutableState.value = mutableState.value.copy(
+                            error = "Сообщение сохранено в исходящих и будет отправлено при появлении связи."
+                        )
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (exception: Exception) {
