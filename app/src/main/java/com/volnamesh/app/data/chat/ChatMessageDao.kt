@@ -63,6 +63,9 @@ interface ChatMessageDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIncomingPacket(packet: IncomingPacketEntity): Long
 
+    @Query("SELECT * FROM incoming_packets WHERE packetId = :packetId LIMIT 1")
+    suspend fun getIncomingPacket(packetId: String): IncomingPacketEntity?
+
     @Query("SELECT * FROM incoming_packets WHERE processed = 0 ORDER BY receivedAtEpochMillis ASC, packetId ASC")
     fun observeIncomingPackets(): Flow<List<IncomingPacketEntity>>
 
