@@ -84,6 +84,37 @@ class MessengerOutboxDaoTest {
         assertNull(stored?.lastError)
     }
 
+
+    @Test
+    fun duplicateEventIdDoesNotReplaceOriginalEnvelope() = runBlocking {
+        val original = """{"id":"${EVENT_ID}","kind":1059,"content":"original-ciphertext"}"""
+        val duplicate = """{"id":"${EVENT_ID}","kind":1059,"content":"different-payload"}"""
+
+        assertTrue(
+            dao.insertOutbox(
+                MessengerOutboxEntity(
+                    eventId = EVENT_ID,
+                    recipientPubkey = RECIPIENT,
+                    eventJson = original,
+                    createdAtMillis = 1_000L
+                )
+            ) > 0L
+        )
+        assertEquals(
+            -1L,
+            dao.insertOutbox(
+                MessengerOutboxEntity(
+                    eventId = EVENT_ID,
+                    recipientPubkey = RECIPIENT,
+                    eventJson = duplicate,
+                    createdAtMillis = 2_000L
+                )
+            )
+        )
+
+        assertEquals(original, dao.findOutbox(EVENT_ID)?.eventJson)
+    }
+
     private companion object {
         const val EVENT_ID = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         const val RECIPIENT = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
