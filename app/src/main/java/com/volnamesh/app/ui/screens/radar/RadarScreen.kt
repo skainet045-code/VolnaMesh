@@ -714,16 +714,33 @@ private fun GroupMemberRow(member: GroupLocationMember, ownLocation: Location?) 
         if (it >= 1_000f) String.format(java.util.Locale.getDefault(), "%.1f км", it / 1_000f)
         else "${it.toInt()} м"
     } ?: "расстояние неизвестно"
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(member.senderNodeId, style = MaterialTheme.typography.labelMedium)
-            Text(
-                "${distanceLabel} • ${member.speedKmh.toInt()} км/ч • батарея ${member.batteryPercent}%",
-                style = MaterialTheme.typography.bodySmall,
-                color = VolnaColors.TextSecondary
-            )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = VolnaColors.SurfaceDeep,
+        border = androidx.compose.foundation.BorderStroke(1.dp, VolnaColors.BorderSubtle)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(member.senderNodeId, style = MaterialTheme.typography.labelMedium, color = VolnaColors.TextPrimary)
+                Text(
+                    "${distanceLabel} • ${member.speedKmh.toInt()} км/ч • батарея ${member.batteryPercent}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VolnaColors.TextSecondary
+                )
+            }
+            Surface(color = VolnaColors.CyberCyan.copy(alpha = 0.12f), shape = RoundedCornerShape(8.dp)) {
+                Text(
+                    "${secondsAgo(member.timestampEpochMillis)} сек.",
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VolnaColors.CyberCyan
+                )
+            }
         }
-        Text("${secondsAgo(member.timestampEpochMillis)} сек.", style = MaterialTheme.typography.labelSmall)
     }
 }
 
