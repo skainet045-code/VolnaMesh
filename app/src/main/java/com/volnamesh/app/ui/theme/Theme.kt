@@ -13,77 +13,49 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val VolnaDarkScheme = darkColorScheme(
-    primary = VolnaColors.Brass,
-    onPrimary = VolnaColors.ObsidianBg,
-    primaryContainer = VolnaColors.SurfaceRaised,
+    primary = VolnaColors.WalkieCyan,
+    onPrimary = VolnaColors.BackgroundDeep,
+    primaryContainer = VolnaColors.SurfaceElevated,
     onPrimaryContainer = VolnaColors.TextPrimary,
-    secondary = VolnaColors.CyberCyan,
-    onSecondary = VolnaColors.ObsidianBg,
-    secondaryContainer = VolnaColors.SurfaceRaised,
+    secondary = VolnaColors.MessengerEmerald,
+    onSecondary = VolnaColors.BackgroundDeep,
+    secondaryContainer = VolnaColors.SurfaceElevated,
     onSecondaryContainer = VolnaColors.TextPrimary,
-    tertiary = VolnaColors.RadarEmerald,
-    onTertiary = VolnaColors.ObsidianBg,
-    background = VolnaColors.ObsidianBg,
+    tertiary = VolnaColors.WalkieAmber,
+    onTertiary = VolnaColors.BackgroundDeep,
+    background = VolnaColors.BackgroundDeep,
     onBackground = VolnaColors.TextPrimary,
     surface = VolnaColors.SurfaceCard,
     onSurface = VolnaColors.TextPrimary,
-    surfaceVariant = VolnaColors.SurfaceRaised,
+    surfaceVariant = VolnaColors.SurfaceElevated,
     onSurfaceVariant = VolnaColors.TextSecondary,
-    outline = VolnaColors.BorderSubtle,
-    outlineVariant = VolnaColors.BorderSubtle,
+    outline = VolnaColors.Outline,
+    outlineVariant = VolnaColors.Outline,
     error = VolnaColors.AlertCrimson,
     onError = VolnaColors.TextPrimary
 )
 
 private val VolnaTypography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp
-    ),
-    headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp
-    ),
-    titleLarge = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp
-    ),
-    titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp
-    ),
+    displayLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 32.sp, lineHeight = 38.sp),
+    headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 24.sp, lineHeight = 30.sp),
+    titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 20.sp),
+    titleMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 16.sp),
     bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 23.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
     labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
-    labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 11.sp,
-        letterSpacing = 0.8.sp
-    ),
-    labelSmall = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontSize = 10.sp,
-        letterSpacing = 0.4.sp
-    )
+    labelMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 0.6.sp),
+    labelSmall = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 10.sp, letterSpacing = 0.3.sp)
 )
 
 private val VolnaShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp)
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(32.dp)
 )
 
 @Composable
 fun VolnaTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = VolnaDarkScheme,
-        typography = VolnaTypography,
-        shapes = VolnaShapes,
-        content = content
-    )
+    MaterialTheme(colorScheme = VolnaDarkScheme, typography = VolnaTypography, shapes = VolnaShapes, content = content)
 }
