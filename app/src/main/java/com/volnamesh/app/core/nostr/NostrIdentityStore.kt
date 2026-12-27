@@ -27,6 +27,18 @@ class NostrIdentityStore @Inject constructor(
     @Synchronized
     fun publicKeyHex(): String = NostrSchnorr.publicKey(loadOrCreateSecret()).toHex()
 
+    /** Public, shareable NIP-19 identifier. Safe to display in profile and QR. */
+    @Synchronized
+    fun publicKeyNpub(): String = NostrBech32.encodeNpub(NostrSchnorr.publicKey(loadOrCreateSecret()))
+
+    /**
+     * Explicit private-key backup operation. Never call from onboarding or normal UI.
+     * The returned nsec must only be shown after a user-initiated backup confirmation.
+     */
+    @Synchronized
+    fun exportPrivateKeyNsecForBackup(): String =
+        NostrBech32.encodeNsec(loadOrCreateSecret())
+
     @Synchronized
     fun signEventId(eventId32: ByteArray): ByteArray =
         NostrSchnorr.sign(eventId32, loadOrCreateSecret(), ByteArray(32).also(random::nextBytes))
