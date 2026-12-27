@@ -6,6 +6,7 @@ import com.volnamesh.app.core.settings.MqttIdentityStore
 import com.volnamesh.app.domain.transport.MeshTransport
 import com.volnamesh.app.domain.transport.MeshTransportId
 import com.volnamesh.app.domain.transport.MeshTransportDiagnostics
+import com.volnamesh.app.domain.transport.MeshTransportIncomingAcknowledger
 import com.volnamesh.app.domain.transport.TransportStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -31,6 +32,7 @@ import org.eclipse.paho.client.mqttv3.MqttConnectOptions
 import org.eclipse.paho.client.mqttv3.MqttMessage
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import java.util.concurrent.ConcurrentHashMap
+import java.util.UUID
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
@@ -48,7 +50,7 @@ class InternetMqttTransport(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val identityStore: MqttIdentityStore? = null,
     initialNodeId: String? = null
-) : MeshTransport, MeshTransportDiagnostics {
+) : MeshTransport, MeshTransportDiagnostics, MeshTransportIncomingAcknowledger {
     init {
         require(clientId.matches(Regex("[A-Za-z0-9_-]{1,23}"))) {
             "MQTT clientId must contain 1–23 safe ASCII characters"
@@ -75,6 +77,8 @@ class InternetMqttTransport(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val reconnectSignals = Channel<Unit>(Channel.CONFLATED)
+    private data class PendingIncomingAck(val messageId: Int, val qos: Int)
+    private val pendingIncomingAcks = ConcurrentHashMap<UUID, PendingIncomingAck>()
     private val channelTopics = ConcurrentHashMap<Int, String>()
 
     @Volatile
@@ -114,6 +118,7 @@ class InternetMqttTransport(
         connectionJob?.cancelAndJoin()
         connectionJob = null
         closeCurrentClient()
+        pendingIncomingAcks.clear()
         while (reconnectSignals.tryReceive().isSuccess) Unit
         mutableState.value = TransportStatus.STOPPED
     }
@@ -140,6 +145,15 @@ class InternetMqttTransport(
             // Wait for the bounded PUBACK so callers never report success merely because
             // Paho accepted the publish into its local queue.
             client.publish(topic, message).waitForCompletion(PUBLISH_ACK_TIMEOUT_MS)
+            true
+        }.getOrDefault(false)
+    }
+
+    override suspend fun acknowledgeIncoming(packetId: UUID): Boolean = withContext(dispatcher) {
+        val pending = pendingIncomingAcks.remove(packetId) ?: return@withContext false
+        val client = mqttClient?.takeIf { it.isConnected } ?: return@withContext false
+        runCatching {
+            client.messageArrivedComplete(pending.messageId, pending.qos)
             true
         }.getOrDefault(false)
     }
@@ -185,6 +199,7 @@ class InternetMqttTransport(
             var candidate: MqttAsyncClient? = null
             try {
                 candidate = MqttAsyncClient(endpoint.serverUri, activeClientId, MemoryPersistence())
+                candidate.setManualAcks(true)
                 candidate.setCallback(createCallback())
                 withContext(dispatcher) {
                     candidate?.connect(createConnectOptions())?.waitForCompletion(CONNECT_TIMEOUT_MS)
@@ -248,7 +263,8 @@ class InternetMqttTransport(
     }
 
     private fun createConnectOptions() = MqttConnectOptions().apply {
-        isCleanSession = true
+        // Keep broker-side QoS 1 deliveries until the Room inbox transaction commits.
+        isCleanSession = false
         isAutomaticReconnect = false
         connectionTimeout = 10
         keepAliveInterval = 25
@@ -258,6 +274,7 @@ class InternetMqttTransport(
     private fun createCallback() = object : MqttCallback {
         override fun connectionLost(cause: Throwable?) {
             if (!running) return
+            pendingIncomingAcks.clear()
             mutableState.value = TransportStatus.DEGRADED
             mutableDiagnosticMessage.value = cause?.let { describeConnectionFailure("активный брокер", it) }
                 ?: "Соединение с MQTT-брокером потеряно. Повторяем подключение."
@@ -265,10 +282,37 @@ class InternetMqttTransport(
         }
 
         override fun messageArrived(topic: String?, message: MqttMessage?) {
-            if (topic == null || topic !in subscriptionTopics()) return
-            val payload = message?.payload ?: return
-            if (payload.isEmpty() || payload.size > MAX_PACKET_BYTES) return
-            mutableIncoming.tryEmit(payload.copyOf())
+            val incoming = message ?: return
+            val client = mqttClient ?: return
+
+            // Invalid or out-of-scope frames are deterministically discarded and acked,
+            // so a poison message cannot permanently occupy the broker's in-flight window.
+            if (topic == null || topic !in subscriptionTopics() ||
+                incoming.payload.isEmpty() || incoming.payload.size > MAX_PACKET_BYTES
+            ) {
+                runCatching { client.messageArrivedComplete(incoming.id, incoming.qos) }
+                return
+            }
+
+            val payload = incoming.payload.copyOf()
+            val packet = runCatching { MeshPacketCodec.decode(payload) }.getOrNull()
+            if (packet == null) {
+                runCatching { client.messageArrivedComplete(incoming.id, incoming.qos) }
+                return
+            }
+
+            pendingIncomingAcks[packet.packetId] = PendingIncomingAck(incoming.id, incoming.qos)
+            if (!mutableIncoming.tryEmit(payload)) {
+                pendingIncomingAcks.remove(packet.packetId)
+                // Do not ack: a persistent broker session can redeliver this QoS 1 frame.
+                // Disconnecting also prevents a full SharedFlow from silently stalling the
+                // callback while the broker believes the delivery is complete.
+                mutableState.value = TransportStatus.DEGRADED
+                scope.launch(dispatcher) {
+                    runCatching { client.disconnectForcibly(0L, 500L) }
+                    reconnectSignals.trySend(Unit)
+                }
+            }
         }
 
         override fun deliveryComplete(token: IMqttDeliveryToken?) = Unit
