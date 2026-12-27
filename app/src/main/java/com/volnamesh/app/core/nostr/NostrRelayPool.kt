@@ -3,7 +3,6 @@ package com.volnamesh.app.core.nostr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
+import javax.inject.Singleton
 
 enum class NostrConnectionStatus { SEARCHING, CONNECTED }
 
@@ -31,6 +31,7 @@ data class NostrRelayConnection(
  * Maintains parallel best-effort WebSocket connections to the built-in relay
  * pool. This class deliberately does not send Mesh packets or PTT traffic.
  */
+@Singleton
 class NostrRelayPool @Inject constructor() {
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
