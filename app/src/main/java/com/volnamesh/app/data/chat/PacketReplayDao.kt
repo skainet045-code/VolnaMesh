@@ -40,6 +40,19 @@ abstract class PacketReplayDao {
         observedAtEpochMillis: Long,
         retentionMillis: Long,
         maxEntries: Int
+    ): Boolean = markIfNewInCurrentTransaction(
+        fingerprint, observedAtEpochMillis, retentionMillis, maxEntries
+    )
+
+    /**
+     * Caller must already be inside the same Room transaction as any durable inbox
+     * insert. This deliberately has no @Transaction wrapper of its own.
+     */
+    open suspend fun markIfNewInCurrentTransaction(
+        fingerprint: String,
+        observedAtEpochMillis: Long,
+        retentionMillis: Long,
+        maxEntries: Int
     ): Boolean {
         require(fingerprint.matches(Regex("[a-f0-9]{64}")))
         require(observedAtEpochMillis >= 0L)
