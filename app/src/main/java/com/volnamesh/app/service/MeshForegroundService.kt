@@ -45,7 +45,6 @@ import com.volnamesh.app.data.audio.PttAudioRecorder
 import com.volnamesh.app.data.location.GroupLocationTracker
 import com.volnamesh.app.data.chat.VoiceNotePacketStore
 import com.volnamesh.app.data.chat.ChatMessageDao
-import com.volnamesh.app.data.chat.IncomingPacketEntity
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPayloadType
 import com.volnamesh.app.domain.mesh.SosLocationPayload
@@ -101,7 +100,6 @@ class MeshForegroundService : Service() {
     private var managerStartJob: Job? = null
     private var voiceNoteOutboxRetryJob: Job? = null
     private var outgoingOutboxRetryJob: Job? = null
-    private var incomingInboxJob: Job? = null
     private var incomingSosAlertJob: Job? = null
     private var notificationJob: Job? = null
     private var hardwarePttJob: Job? = null
@@ -161,8 +159,6 @@ class MeshForegroundService : Service() {
                 voiceNoteOutboxRetryJob = null
                 outgoingOutboxRetryJob?.cancel()
                 outgoingOutboxRetryJob = null
-                incomingInboxJob?.cancel()
-                incomingInboxJob = null
                 incomingSosAlertJob?.cancel()
                 incomingSosAlertJob = null
                 batteryBeaconRetryJob?.cancel()
@@ -226,7 +222,6 @@ class MeshForegroundService : Service() {
             managerStartJob = serviceScope.launch {
                 try {
                     transportManager.start()
-                    startIncomingInboxPersistence()
                     startIncomingSosAlerts()
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
@@ -493,37 +488,6 @@ class MeshForegroundService : Service() {
         showPttMessage("ТРЕВОГА SOS • проверенный маяк от узла $senderId")
     }
 
-    private fun startIncomingInboxPersistence() {
-        if (incomingInboxJob?.isActive == true) return
-        incomingInboxJob = serviceScope.launch(Dispatchers.IO) {
-            transportManager.incomingDeliveries.collect { delivery ->
-                val packet = delivery.packet
-                // Location updates are ephemeral live state; persisting every 20-second heartbeat
-                // would grow the durable message inbox without adding recovery value.
-                if (packet.payloadType == MeshPayloadType.GROUP_LOCATION) return@collect
-                val row = IncomingPacketEntity(
-                    packetId = packet.packetId.toString(),
-                    ingress = delivery.ingress.name,
-                    receivedAtEpochMillis = System.currentTimeMillis(),
-                    encodedPacket = MeshPacketCodec.encode(packet)
-                )
-                var persisted = false
-                var retryDelayMillis = 1_000L
-                while (!persisted) {
-                    try {
-                        chatMessageDao.insertIncomingPacket(row)
-                        persisted = true
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        kotlinx.coroutines.delay(retryDelayMillis)
-                        retryDelayMillis = (retryDelayMillis * 2L).coerceAtMost(30_000L)
-                    }
-                }
-            }
-        }
-    }
-
     private fun startVoiceNoteOutboxRetry() {
         if (voiceNoteOutboxRetryJob?.isActive == true) return
         voiceNoteOutboxRetryJob = serviceScope.launch(Dispatchers.IO) {
@@ -657,7 +621,6 @@ class MeshForegroundService : Service() {
         wakeLockRenewalJob?.cancel()
         wakeLockObserverJob?.cancel()
         notificationJob?.cancel()
-        incomingInboxJob?.cancel()
         incomingSosAlertJob?.cancel()
         batteryBeaconRetryJob?.cancel()
         runCatching { mediaSession?.isActive = false }
