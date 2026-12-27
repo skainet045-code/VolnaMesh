@@ -324,22 +324,62 @@ fun ChatScreen(
                 }
             }
             items(state.voiceNotes, key = { "voice-note:" + it.sessionKey }) { note ->
-                Column(
-                    modifier = Modifier.fillMaxWidth(0.88f)
-                        .background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(14.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(0.88f),
+                    shape = RoundedCornerShape(16.dp),
+                    color = com.volnamesh.app.ui.theme.VolnaColors.SurfaceCard,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.32f)
+                    )
                 ) {
-                    Text("ГОЛОСОВОЕ СООБЩЕНИЕ • ${note.senderId}", style = MaterialTheme.typography.labelSmall)
-                    Text("Длительность: ${note.durationMillis / 1_000} сек. • Кадров: ${note.frameCount}",
-                        style = MaterialTheme.typography.bodyMedium)
-                    Text("Запись восстановлена из зашифрованного архива", style = MaterialTheme.typography.labelSmall)
-                    Button(
-                        onClick = { viewModel.toggleVoiceNotePlayback(note) }
+                    Column(
+                        modifier = Modifier.padding(13.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        Text(if (state.playingVoiceNoteSessionKey == note.sessionKey) {
-                            if (state.voiceNotePlaybackPaused) "▶ ПРОДОЛЖИТЬ" else "Ⅱ ПАУЗА"
-                        } else "▶ СЛУШАТЬ")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "ГОЛОСОВОЕ СООБЩЕНИЕ",
+                                color = com.volnamesh.app.ui.theme.VolnaColors.Brass,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(
+                                "АРХИВ • MESH",
+                                color = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
+                        Text(
+                            note.senderId,
+                            color = com.volnamesh.app.ui.theme.VolnaColors.TextPrimary,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            "Длительность: ${note.durationMillis / 1_000} сек. • Кадров: ${note.frameCount}",
+                            color = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "Запись восстановлена из зашифрованного архива",
+                            color = com.volnamesh.app.ui.theme.VolnaColors.TextSecondary,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Button(
+                            onClick = { viewModel.toggleVoiceNotePlayback(note) },
+                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                containerColor = com.volnamesh.app.ui.theme.VolnaColors.Brass.copy(alpha = 0.18f),
+                                contentColor = com.volnamesh.app.ui.theme.VolnaColors.Brass
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(if (state.playingVoiceNoteSessionKey == note.sessionKey) {
+                                if (state.voiceNotePlaybackPaused) "▶ ПРОДОЛЖИТЬ" else "Ⅱ ПАУЗА"
+                            } else "▶ СЛУШАТЬ")
+                        }
                     }
                 }
             }
