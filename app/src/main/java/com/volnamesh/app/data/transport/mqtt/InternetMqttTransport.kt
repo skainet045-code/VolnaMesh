@@ -168,6 +168,14 @@ class InternetMqttTransport(
         }
     }
 
+    private fun acknowledgeImmediately(client: MqttAsyncClient, message: MqttMessage) {
+        val acknowledged = runCatching {
+            client.messageArrivedComplete(message.id, message.qos)
+            true
+        }.getOrDefault(false)
+        if (!acknowledged) forceReconnect(client)
+    }
+
     private suspend fun connectionLoop() {
         var backoffMs = INITIAL_BACKOFF_MS
         while (running) {
@@ -308,7 +316,7 @@ class InternetMqttTransport(
             if (topic == null || topic !in subscriptionTopics() ||
                 incoming.payload.isEmpty() || incoming.payload.size > MAX_PACKET_BYTES
             ) {
-                runCatching { client.messageArrivedComplete(incoming.id, incoming.qos) }
+                acknowledgeImmediately(client, incoming)
                 return
             }
 
