@@ -1,5 +1,7 @@
 package com.volnamesh.app.ui.screens.chat
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +40,9 @@ fun NostrChatsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var relaySettingsExpanded by remember { mutableStateOf(false) }
+    val visibleMessages = state.messages.filter {
+        state.recipientPublicKey.length != 64 || it.peerPubkey.equals(state.recipientPublicKey, ignoreCase = true)
+    }
     Column(modifier = modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
@@ -79,28 +85,59 @@ fun NostrChatsScreen(
                 }
             }
         }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = VolnaColors.SurfaceCard
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Контакты Nostr", style = MaterialTheme.typography.labelMedium, color = VolnaColors.CyberCyan)
+                if (state.contacts.isEmpty()) {
+                    Text("Адресная книга пока пуста. Контакты синхронизируются из твоего списка NIP-02.", style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary)
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        state.contacts.forEach { contact ->
+                            val selected = state.recipientPublicKey.equals(contact.pubkey, ignoreCase = true)
+                            Surface(
+                                modifier = Modifier.clickable { viewModel.selectContact(contact.pubkey) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (selected) VolnaColors.CyberCyan.copy(alpha = 0.18f) else VolnaColors.SurfaceElevated
+                            ) {
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(contact.petname?.takeIf { it.isNotBlank() } ?: contact.pubkey.take(10) + "…", style = MaterialTheme.typography.labelMedium, color = if (selected) VolnaColors.CyberCyan else VolnaColors.TextPrimary)
+                                    Text(contact.pubkey.take(8) + "…", style = MaterialTheme.typography.labelSmall, color = VolnaColors.TextSecondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         OutlinedTextField(
             value = state.recipientPublicKey,
             onValueChange = viewModel::updateRecipient,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Публичный ключ собеседника (hex)") },
-            supportingText = { Text("Вставь 64 hex-символа. Это отдельный интернет-чат, не Mesh-канал.") },
+            supportingText = { Text("Выбери контакт или введи 64 hex-символа вручную. Это отдельный интернет-чат, не Mesh-канал.") },
             singleLine = true
         )
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (state.messages.isEmpty()) {
+            if (visibleMessages.isEmpty()) {
                 item {
                     Text(
-                        "Сообщений пока нет. Входящие сообщения появятся здесь, пока приложение запущено.",
+                        if (state.recipientPublicKey.length == 64) "В этой переписке пока нет сообщений." else "Сообщений пока нет. Входящие сообщения появятся здесь, пока приложение запущено.",
                         color = VolnaColors.TextSecondary,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
             }
-            items(state.messages, key = { it.id }) { message ->
+            items(visibleMessages, key = { it.id }) { message ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start
