@@ -3,7 +3,6 @@ package com.volnamesh.app.data.chat
 import androidx.room.Room
 import com.volnamesh.app.domain.mesh.MeshPacket
 import com.volnamesh.app.domain.mesh.MeshPayloadType
-import com.volnamesh.app.domain.mesh.MeshPacketFingerprint
 import com.volnamesh.app.domain.transport.MeshTransportId
 import kotlinx.coroutines.runBlocking
 import org.junit.After
