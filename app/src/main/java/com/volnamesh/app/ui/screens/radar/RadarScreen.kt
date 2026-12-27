@@ -136,17 +136,37 @@ fun RadarScreen(
         verticalArrangement = Arrangement.spacedBy(15.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "РАДАР / SOS",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = VolnaColors.TextPrimary
-                )
-                Text(
-                    text = "BLE-СКАНЕР • ОФЛАЙН-КОМПАС",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = VolnaColors.CyberCyan
-                )
+            TacticalPanel {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "РАДАР / SOS",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = VolnaColors.TextPrimary
+                        )
+                        Text(
+                            text = "BLE • WI-FI DIRECT • ОФЛАЙН-КОМПАС",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VolnaColors.CyberCyan
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = VolnaColors.RadarEmerald.copy(alpha = 0.12f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, VolnaColors.RadarEmerald.copy(alpha = 0.28f))
+                    ) {
+                        Text(
+                            "LIVE",
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                            color = VolnaColors.RadarEmerald,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
             }
         }
         item {
