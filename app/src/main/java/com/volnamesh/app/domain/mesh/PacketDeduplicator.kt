@@ -17,6 +17,9 @@ interface PacketReplayStore {
     ): Boolean
 }
 
+/** Deterministic packet-ID/content conflict; callers should reject rather than retry it. */
+class IncomingPacketConflictException(message: String) : IllegalStateException(message)
+
 /**
  * Atomically persists an incoming packet and its replay fingerprint before the
  * transport coordinator exposes it to application consumers.
