@@ -103,6 +103,7 @@ class RoomVoiceNotePacketStoreTest {
                 packetId = "123e4567-e89b-12d3-a456-426614174099",
                 ingress = "BLE",
                 receivedAtEpochMillis = 1_700_000_000_000L,
+                payloadType = MeshPayloadType.VOICE_NOTE.wireValue,
                 encodedPacket = byteArrayOf(1, 2, 3)
             )
 
@@ -163,9 +164,17 @@ class RoomVoiceNotePacketStoreTest {
             incomingRows[packet.packetId] = packet
             return 1L
         }
+        override suspend fun getIncomingPacket(packetId: String): IncomingPacketEntity? =
+            incomingRows[packetId]
+
         override fun observeIncomingPackets(): Flow<List<IncomingPacketEntity>> = emptyFlow()
         override suspend fun getPendingIncomingPackets(limit: Int): List<IncomingPacketEntity> =
             incomingRows.values.filter { !it.processed }.take(limit)
+
+        override suspend fun getPendingIncomingSosPackets(limit: Int): List<IncomingPacketEntity> =
+            incomingRows.values.filter {
+                !it.processed && it.payloadType in setOf(4, 10, 11)
+            }.take(limit)
         override suspend fun markIncomingPacketProcessed(packetId: String): Int {
             val row = incomingRows[packetId] ?: return 0
             if (row.processed) return 0
