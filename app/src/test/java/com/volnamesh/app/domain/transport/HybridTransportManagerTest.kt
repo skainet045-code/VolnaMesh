@@ -21,6 +21,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
 
 class HybridTransportManagerTest {
     @Test
@@ -326,7 +327,9 @@ class HybridTransportManagerTest {
         override val state = mutableState
         private val mutableIncoming = MutableSharedFlow<ByteArray>(extraBufferCapacity = 16)
         override val incomingPackets: Flow<ByteArray> = mutableIncoming
-        val sentPackets = mutableListOf<ByteArray>()
+        // The manager routes ingress on Dispatchers.IO while assertions run on the test
+        // coroutine. A thread-safe collection avoids flaky visibility/race failures.
+        val sentPackets = CopyOnWriteArrayList<ByteArray>()
         var sendResult: Boolean = true
         var stopCount: Int = 0
         var startFailure: Exception? = null
