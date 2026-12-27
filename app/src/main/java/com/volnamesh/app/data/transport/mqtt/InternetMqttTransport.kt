@@ -198,9 +198,10 @@ class InternetMqttTransport(
             val endpointIndex = brokerPool.brokers.indexOf(endpoint)
             var candidate: MqttAsyncClient? = null
             try {
-                candidate = MqttAsyncClient(endpoint.serverUri, activeClientId, MemoryPersistence())
-                candidate.setManualAcks(true)
-                candidate.setCallback(createCallback())
+                val newClient = MqttAsyncClient(endpoint.serverUri, activeClientId, MemoryPersistence())
+                candidate = newClient
+                newClient.setManualAcks(true)
+                newClient.setCallback(createCallback(newClient))
                 withContext(dispatcher) {
                     candidate?.connect(createConnectOptions())?.waitForCompletion(CONNECT_TIMEOUT_MS)
                     subscriptionTopics().forEach { topic ->
@@ -271,7 +272,7 @@ class InternetMqttTransport(
         maxInflight = 32
     }
 
-    private fun createCallback() = object : MqttCallback {
+    private fun createCallback(client: MqttAsyncClient) = object : MqttCallback {
         override fun connectionLost(cause: Throwable?) {
             if (!running) return
             pendingIncomingAcks.clear()
@@ -283,8 +284,6 @@ class InternetMqttTransport(
 
         override fun messageArrived(topic: String?, message: MqttMessage?) {
             val incoming = message ?: return
-            val client = mqttClient ?: return
-
             // Invalid or out-of-scope frames are deterministically discarded and acked,
             // so a poison message cannot permanently occupy the broker's in-flight window.
             if (topic == null || topic !in subscriptionTopics() ||
