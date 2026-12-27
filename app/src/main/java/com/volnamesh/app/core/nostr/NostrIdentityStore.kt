@@ -18,7 +18,8 @@ import javax.inject.Singleton
 @Singleton
 class NostrIdentityStore @Inject constructor(
     @ApplicationContext context: Context,
-    private val nip44: NostrNip44
+    private val nip44: NostrNip44,
+    private val nip04: NostrNip04
 ) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private val random = SecureRandom()
@@ -46,6 +47,14 @@ class NostrIdentityStore @Inject constructor(
         require(peerPublicKey.size == 32) { "Peer public key must be 32-byte hex" }
         val conversationKey = nip44.conversationKey(loadOrCreateSecret(), peerPublicKey)
         return nip44.decrypt(payload, conversationKey)
+    }
+
+    /** Decrypt a legacy NIP-04 kind-4 payload. Use only after NIP-01 signature verification. */
+    @Synchronized
+    fun decryptLegacyMessage(payload: String, peerPublicKeyHex: String): String {
+        val peerPublicKey = peerPublicKeyHex.hexToBytes()
+        require(peerPublicKey.size == 32) { "Peer public key must be 32-byte hex" }
+        return nip04.decrypt(payload, loadOrCreateSecret(), peerPublicKey)
     }
 
     private fun loadOrCreateSecret(): ByteArray {
