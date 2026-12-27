@@ -27,6 +27,8 @@ class MeshRouter(
         @Suppress("UNUSED_PARAMETER") bridgeEnabled: Boolean = false,
         retryPreviouslyAcceptedLocalPacket: Boolean = false
     ): MeshRoutingDecision? {
+        // Internet MQTT is not a Mesh ingress, even if a future caller passes it here.
+        if (ingress == MeshTransportId.INTERNET_MQTT) return null
         val forwarded = packet.forwarded()
         val targets = if (forwarded == null) {
             emptySet()
