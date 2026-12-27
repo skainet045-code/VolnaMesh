@@ -86,7 +86,12 @@ class PacketReassembler(
         transfer.parts[fragment.index] = fragment.payload.copyOf()
         transfer.receivedBytes += fragment.payload.size
         if (transfer.parts.any { it == null }) return null
-        require(transfer.receivedBytes == transfer.totalSize) { "Reassembled size mismatch" }
+        if (transfer.receivedBytes != transfer.totalSize) {
+            // A complete but malformed transfer must not remain cached: otherwise
+            // duplicate fragments can never repair it and the transfer slot is pinned.
+            transfers.remove(fragment.transferId)
+            throw IllegalArgumentException("Reassembled size mismatch")
+        }
 
         val output = ByteArrayOutputStream(transfer.totalSize)
         transfer.parts.forEach { output.write(it!!) }
