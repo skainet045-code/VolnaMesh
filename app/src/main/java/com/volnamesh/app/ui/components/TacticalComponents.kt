@@ -186,7 +186,7 @@ fun LiveStatusHeader(
                 }
             }
 
-            androidx.compose.foundation.layout.HorizontalDivider(color = VolnaColors.BorderSubtle.copy(alpha = 0.75f))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(VolnaColors.BorderSubtle.copy(alpha = 0.75f)))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
