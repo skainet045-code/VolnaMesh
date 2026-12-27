@@ -4,6 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.volnamesh.app.domain.mesh.MeshPacketCodec
 
 @Database(
     entities = [ChatMessageEntity::class, PacketReplayEntity::class, IncomingPacketEntity::class],
@@ -20,6 +21,22 @@ abstract class VolnaDatabase : RoomDatabase() {
                 database.execSQL(
                     "ALTER TABLE `incoming_packets` ADD COLUMN `payloadType` INTEGER NOT NULL DEFAULT 0"
                 )
+                // Backfill pending rows created by v3 so SOS recovery can select them
+                // without scanning unrelated inbox entries.
+                database.query(
+                    "SELECT `packetId`, `encodedPacket` FROM `incoming_packets` WHERE `payloadType` = 0"
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val packetId = cursor.getString(0)
+                        val payloadType = runCatching {
+                            MeshPacketCodec.decode(cursor.getBlob(1)).payloadType.wireValue
+                        }.getOrDefault(0)
+                        database.execSQL(
+                            "UPDATE `incoming_packets` SET `payloadType` = ? WHERE `packetId` = ?",
+                            arrayOf(payloadType, packetId)
+                        )
+                    }
+                }
             }
         }
 
