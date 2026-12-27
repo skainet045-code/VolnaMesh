@@ -13,8 +13,7 @@ import java.util.UUID
 class MeshRouterTest {
     private val transports = setOf(
         MeshTransportId.BLE,
-        MeshTransportId.WIFI_DIRECT,
-        MeshTransportId.INTERNET_MQTT
+        MeshTransportId.WIFI_DIRECT
     )
 
     private fun packet(ttl: Int = 5) = MeshPacket(
@@ -57,7 +56,7 @@ class MeshRouterTest {
         val first = router.accept(original, MeshTransportId.BLE, transports, bridgeEnabled = true)
         assertNotNull(first)
         assertEquals(
-            setOf(MeshTransportId.WIFI_DIRECT, MeshTransportId.INTERNET_MQTT),
+            setOf(MeshTransportId.WIFI_DIRECT),
             first!!.targetTransports
         )
         assertEquals(4, first.forwardedPacket!!.ttl)
@@ -150,7 +149,7 @@ class MeshRouterTest {
 
 
     @Test
-    fun pushToTalkAudioNeverUsesHighLatencyPublicMqttBridge() = runBlocking {
+    fun meshRouterNeverSelectsInternetMqttForAnyPayload() = runBlocking {
         val audioPacket = packet().copy(payloadType = MeshPayloadType.PTT_AUDIO)
         val decision = MeshRouter().accept(
             audioPacket,
