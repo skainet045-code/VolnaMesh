@@ -15,8 +15,8 @@ object VolnaIcons {
                 lineTo(5.5f, 21f); lineTo(5.5f, 8f); close()
                 moveTo(8f, 10f); lineTo(16f, 10f); lineTo(16f, 14f); lineTo(8f, 14f); close()
                 moveTo(9f, 17f); lineTo(15f, 17f)
-                moveTo(20f, 8f); cubicTo(22f, 10f, 22f, 14f, 20f, 16f)
-                moveTo(3.5f, 8f); cubicTo(1.5f, 10f, 1.5f, 14f, 3.5f, 16f)
+                moveTo(20f, 8f); curveTo(22f, 10f, 22f, 14f, 20f, 16f)
+                moveTo(3.5f, 8f); curveTo(1.5f, 10f, 1.5f, 14f, 3.5f, 16f)
             }
         }.build()
     }
@@ -52,11 +52,11 @@ object VolnaIcons {
         ImageVector.Builder("VolnaProfileShield", 24.dp, 24.dp, 24f, 24f).apply {
             path(fill = SolidColor(Color.Transparent), stroke = SolidColor(VolnaColors.MessengerEmerald), strokeLineWidth = 1.6f) {
                 moveTo(12f, 2f); lineTo(20f, 5f); lineTo(20f, 11f)
-                cubicTo(20f, 16f, 16.5f, 20f, 12f, 22f)
-                cubicTo(7.5f, 20f, 4f, 16f, 4f, 11f); lineTo(4f, 5f); close()
+                curveTo(20f, 16f, 16.5f, 20f, 12f, 22f)
+                curveTo(7.5f, 20f, 4f, 16f, 4f, 11f); lineTo(4f, 5f); close()
                 moveTo(9f, 10f); arcTo(3f, 3f, 0f, false, true, 15f, 10f)
                 arcTo(3f, 3f, 0f, false, true, 9f, 10f)
-                moveTo(7.5f, 16f); cubicTo(8.5f, 13.5f, 15.5f, 13.5f, 16.5f, 16f)
+                moveTo(7.5f, 16f); curveTo(8.5f, 13.5f, 15.5f, 13.5f, 16.5f, 16f)
             }
         }.build()
     }
