@@ -17,10 +17,10 @@ import javax.inject.Singleton
 /** Nostr secp256k1 secret stored as AES-GCM ciphertext under an Android Keystore key. */
 @Singleton
 class NostrIdentityStore @Inject constructor(
-    @ApplicationContext context: Context,
-    private val random: SecureRandom = SecureRandom()
+    @ApplicationContext context: Context
 ) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    private val random = SecureRandom()
 
     @Synchronized
     fun publicKeyHex(): String = NostrSchnorr.publicKey(loadOrCreateSecret()).toHex()
