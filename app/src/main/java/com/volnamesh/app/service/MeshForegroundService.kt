@@ -583,6 +583,9 @@ class MeshForegroundService : Service() {
     private fun startOutgoingOutboxRetry() {
         if (outgoingOutboxRetryJob?.isActive == true) return
         outgoingOutboxRetryJob = serviceScope.launch(Dispatchers.IO) {
+            // Give the initiating ViewModel's immediate send attempt time to finish;
+            // this worker is the restart/offline fallback, not a competing first sender.
+            kotlinx.coroutines.delay(10_000L)
             var retryDelayMillis = 5_000L
             while (true) {
                 val pending = try {
