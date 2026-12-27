@@ -82,34 +82,50 @@ class RoomIncomingPacketReplayStoreTest {
 
     @Test
     fun inboxInsertFailureRollsBackReplayFingerprint() = runBlocking {
-        val packet = packet()
-        database.chatMessageDao().insertIncomingPacket(
-            IncomingPacketEntity(
-                packetId = packet.packetId.toString(),
-                ingress = MeshTransportId.BLE.name,
-                receivedAtEpochMillis = 1L,
-                payloadType = MeshPayloadType.TEXT.wireValue,
-                encodedPacket = byteArrayOf(1)
-            )
+        database.openHelper.writableDatabase.execSQL(
+            """
+            CREATE TRIGGER fail_incoming_insert
+            BEFORE INSERT ON incoming_packets
+            BEGIN
+                SELECT RAISE(ABORT, 'forced inbox insert failure');
+            END
+            """.trimIndent()
         )
-        val conflictingPacket = packet.copy(encryptedPayload = byteArrayOf(9, 8, 7))
-
+        val packet = packet()
         var failed = false
         try {
-            store.persistIfNew(conflictingPacket, MeshTransportId.WIFI_DIRECT, 2L)
-        } catch (_: IllegalStateException) {
+            store.persistIfNew(packet, MeshTransportId.WIFI_DIRECT, 2L)
+        } catch (_: Exception) {
             failed = true
         }
-        assertTrue("The conflicting inbox row must abort the transaction", failed)
+        database.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_incoming_insert")
 
-        // If the transaction rolled back correctly, the replay fingerprint was not
-        // committed and can be claimed by the regular replay adapter.
+        assertTrue("The forced inbox insert must fail", failed)
+        // The replay fingerprint was written earlier in the same transaction. It
+        // must be absent after the inbox insert aborts and Room rolls back.
         assertTrue(
-            RoomPacketReplayStore(database.packetReplayDao()).markIfNew(
-                conflictingPacket,
-                3L
-            )
+            RoomPacketReplayStore(database.packetReplayDao()).markIfNew(packet, 3L)
         )
+        assertEquals(emptyList<IncomingPacketEntity>(), database.chatMessageDao().getPendingIncomingPackets(10))
+    }
+
+    @Test
+    fun packetIdReusedWithDifferentAuthenticatedContentIsRejected() = runBlocking {
+        val original = packet()
+        assertTrue(store.persistIfNew(original, MeshTransportId.BLE, 1_000L))
+
+        var conflict = false
+        try {
+            store.persistIfNew(
+                original.copy(encryptedPayload = byteArrayOf(9, 8, 7)),
+                MeshTransportId.WIFI_DIRECT,
+                1_001L
+            )
+        } catch (_: IllegalStateException) {
+            conflict = true
+        }
+        assertTrue(conflict)
+        assertEquals(1, database.chatMessageDao().getPendingIncomingPackets(10).size)
     }
 
     private fun packet() = MeshPacket(
