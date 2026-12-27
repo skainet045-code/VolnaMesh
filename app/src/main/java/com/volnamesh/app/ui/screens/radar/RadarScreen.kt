@@ -160,7 +160,7 @@ fun RadarScreen(
                         border = androidx.compose.foundation.BorderStroke(1.dp, VolnaColors.RadarEmerald.copy(alpha = 0.28f))
                     ) {
                         Text(
-                            "LIVE",
+                            "СКАНЕР",
                             modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
                             color = VolnaColors.RadarEmerald,
                             style = MaterialTheme.typography.labelSmall
