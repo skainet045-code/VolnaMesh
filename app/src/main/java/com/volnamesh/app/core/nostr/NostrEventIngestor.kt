@@ -33,9 +33,9 @@ class NostrEventIngestor @Inject constructor(
     private val nip17Processor: NostrNip17Processor
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val _incomingRumors = MutableSharedFlow<NostrRumor>(extraBufferCapacity = 64)
+    private val _incomingRumors = MutableSharedFlow<NostrRumor>(replay = 64, extraBufferCapacity = 64)
     val incomingRumors = _incomingRumors.asSharedFlow()
-    private val _incomingLegacyMessages = MutableSharedFlow<NostrLegacyDirectMessage>(extraBufferCapacity = 64)
+    private val _incomingLegacyMessages = MutableSharedFlow<NostrLegacyDirectMessage>(replay = 64, extraBufferCapacity = 64)
     val incomingLegacyMessages = _incomingLegacyMessages.asSharedFlow()
 
     fun start() {
