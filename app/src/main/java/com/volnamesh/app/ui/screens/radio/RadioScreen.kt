@@ -101,24 +101,33 @@ fun RadioScreen(
         modifier = modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("РАЦИЯ", style = MaterialTheme.typography.titleLarge, color = VolnaColors.TextPrimary)
-                Text(
-                    "CH-${state.channelId.toString().padStart(2, '0')} • MESH VOICE",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = VolnaColors.CyberCyan
-                )
+        TacticalPanel {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("РАЦИЯ", style = MaterialTheme.typography.titleLarge, color = VolnaColors.TextPrimary)
+                    Text(
+                        "CH-${state.channelId.toString().padStart(2, '0')} • MESH VOICE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VolnaColors.CyberCyan
+                    )
+                }
+                Surface(
+                    color = VolnaColors.SurfaceRaised,
+                    shape = RoundedCornerShape(50),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, VolnaColors.BorderSubtle)
+                ) {
+                    Text(
+                        state.callSign.ifBlank { "БЕЗ ПОЗЫВНОГО" },
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = VolnaColors.TextSecondary,
+                        maxLines = 1
+                    )
+                }
             }
-            Text(
-                state.callSign.ifBlank { "БЕЗ ПОЗЫВНОГО" },
-                style = MaterialTheme.typography.labelSmall,
-                color = VolnaColors.TextSecondary,
-                maxLines = 1
-            )
         }
 
         LazyRow(
@@ -132,16 +141,16 @@ fun RadioScreen(
                     onClick = { viewModel.selectChannel(channel) },
                     enabled = !state.isTransmitting,
                     shape = RoundedCornerShape(10.dp),
-                    color = if (selected) VolnaColors.SignalOrange.copy(alpha = 0.18f) else VolnaColors.SurfaceRaised,
+                    color = if (selected) VolnaColors.CyberCyan.copy(alpha = 0.16f) else VolnaColors.SurfaceRaised,
                     border = androidx.compose.foundation.BorderStroke(
                         1.dp,
-                        if (selected) VolnaColors.SignalOrange else VolnaColors.BorderSubtle
+                        if (selected) VolnaColors.CyberCyan else VolnaColors.BorderSubtle
                     )
                 ) {
                     Text(
                         channel.toString().padStart(2, '0'),
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                        color = if (selected) VolnaColors.SignalOrange else VolnaColors.TextSecondary,
+                        color = if (selected) VolnaColors.CyberCyan else VolnaColors.TextSecondary,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -163,7 +172,7 @@ fun RadioScreen(
                             else -> "ЭФИР СВОБОДЕН"
                         },
                         modifier = Modifier.padding(start = 8.dp),
-                        color = if (state.isTransmitting) VolnaColors.SignalOrange else VolnaColors.RadarEmerald,
+                        color = if (state.isTransmitting) VolnaColors.Brass else VolnaColors.RadarEmerald,
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1
                     )
@@ -227,20 +236,20 @@ fun RadioScreen(
                     val center = androidx.compose.ui.geometry.Offset(size.width / 2f, size.height / 2f)
                     val outer = size.minDimension / 2f - 5.dp.toPx()
                     drawCircle(
-                        color = VolnaColors.SignalOrange.copy(alpha = if (state.isTransmitting) 0.58f else 0.28f),
+                        color = VolnaColors.CyberCyan.copy(alpha = if (state.isTransmitting) 0.72f else 0.30f),
                         radius = outer,
                         center = center,
                         style = Stroke(width = 2.dp.toPx())
                     )
                     drawCircle(
-                        color = VolnaColors.SignalOrange.copy(alpha = 0.18f),
+                        color = VolnaColors.Brass.copy(alpha = 0.20f),
                         radius = outer - 10.dp.toPx(),
                         center = center,
                         style = Stroke(width = 1.dp.toPx())
                     )
                     if (state.isTransmitting) {
                         drawCircle(
-                            color = VolnaColors.SignalOrange.copy(alpha = (1f - pulse) * 0.42f),
+                            color = VolnaColors.Brass.copy(alpha = (1f - pulse) * 0.42f),
                             radius = outer * (0.62f + pulse * 0.32f),
                             center = center,
                             style = Stroke(width = 2.dp.toPx())
@@ -250,7 +259,7 @@ fun RadioScreen(
                 Box(
                     modifier = Modifier.size(innerSize).clip(CircleShape).background(
                         Brush.verticalGradient(
-                            listOf(VolnaColors.SignalOrange, VolnaColors.SignalOrange.copy(alpha = 0.78f))
+                            listOf(VolnaColors.Brass, VolnaColors.CyberCyan)
                         )
                     ),
                     contentAlignment = Alignment.Center
