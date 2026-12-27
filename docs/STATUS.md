@@ -19,21 +19,21 @@ Base branch: `main` (must remain unchanged until explicit approval)
 ## Known implementation gaps
 
 - Chat UI remains MVP: manual recipient public-key entry and a combined message list; contact list and independent conversation threads are not complete.
-- Outbox retry currently runs in an application process scope, not WorkManager. Force-stop and Android background restrictions can defer retry until next launch.
+- Durable outbox retry is scheduled through WorkManager: an immediate network-constrained run plus a 15-minute periodic run, with exponential backoff. Android force-stop still stops scheduled work until the user launches the app again; WorkManager timing is best-effort.
 - Relay ACK state is currently event-level acceptance; full per-relay delivery telemetry and richer permanent/transient rejection classification remain future work.
 - Relay history backfill, multi-device history sync, Blossom/NIP-96 media upload, WebRTC calls and complete identity onboarding/backup UI are not complete.
 - Mesh and Nostr functionality have not yet been physically validated on multiple Android devices.
 
 ## CI and release status
 
-- GitHub Actions must pass on the exact current PR head. Earlier successes on older SHAs do not validate the current head.
+- GitHub Actions passed on exact PR head `cd6b4c2c027c0a5855445a96e8bfb52e2b62bd64` on 2026-12-27: unit tests, lint, debug APK, release APK, release AAB and artifact upload all succeeded. This validates hosted build/test steps only.
 - CI can validate compilation, unit tests, lint and artifact generation; it cannot validate actual BLE/Wi-Fi/PTT hardware, audio routing, radio range or live relay interoperability.
 - Release signing secrets/keystore are not configured. CI release APK/AAB outputs are unsigned and are not ready for RuStore publication.
 - No production release is declared.
 
 ## Required validation before release
 
-1. Green CI on exact PR head: unit tests, lint, debug/release build, AAB and artifact upload.
+1. CI on exact PR head: PASSED on `cd6b4c2`; preserve the run as the current hosted validation record.
 2. Extend unit tests to cover duplicate event ID handling, positive/negative ACK processing and migration 2→3 (basic DAO persistence/retry/accepted filtering tests are now present).
 3. Live Nostr tests against more than one relay, including reconnect and relay rejection.
 4. Physical two-device Android test matrix for BLE/GATT, Wi-Fi Direct, PTT, audio, background restrictions and battery behavior.
