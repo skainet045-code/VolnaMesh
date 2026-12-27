@@ -28,6 +28,17 @@ class MeshRouterTest {
     )
 
     @Test
+    fun newPacketsFromInternetMqttAreRejectedAtMeshIngress() = runBlocking {
+        val packet = packet()
+        val decision = MeshRouter().accept(
+            packet = packet,
+            ingress = MeshTransportId.INTERNET_MQTT,
+            availableTransports = transports
+        )
+        assertNull(decision)
+    }
+
+    @Test
     fun incomingPacketsUseDurableAcceptanceStoreBeforeRouting() = runBlocking {
         val acceptedIds = mutableSetOf<UUID>()
         val incomingStore = object : IncomingPacketReplayStore {
