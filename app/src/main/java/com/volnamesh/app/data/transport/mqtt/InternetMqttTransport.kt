@@ -150,12 +150,10 @@ class InternetMqttTransport(
     }
 
     override suspend fun acknowledgeIncoming(packetId: UUID): Boolean = withContext(dispatcher) {
-        val pending = pendingIncomingAcks.remove(packetId)
+        // A missing token can mean this is a buffered frame from the connection
+        // that was already lost; the broker will redeliver its unacked QoS 1 copy.
+        val pending = pendingIncomingAcks.remove(packetId) ?: return@withContext false
         val client = mqttClient?.takeIf { it.isConnected } ?: return@withContext false
-        if (pending == null) {
-            forceReconnect(client)
-            return@withContext false
-        }
         val acknowledged = runCatching {
             client.messageArrivedComplete(pending.messageId, pending.qos)
             true
