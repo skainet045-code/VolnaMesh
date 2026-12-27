@@ -7,7 +7,7 @@ Base branch: `main` (must remain unchanged until explicit approval)
 
 ## Implemented software areas
 
-- Offline Mesh packet codecs, fragmentation/replay handling, BLE/GATT, Wi-Fi Direct, optional MQTT bridge, Room persistence and AES-GCM payload protection.
+- Offline Mesh packet codecs, fragmentation/replay handling, BLE/GATT and Wi-Fi Direct only, Room persistence and AES-GCM payload protection. MQTT is retained as a separate transport implementation but is not registered with Mesh, accepted by MeshRouter, or routed as Mesh traffic.
 - Radio/PTT audio path, ADPCM and conditional Opus path, foreground service, Radar/SOS and four main Compose destinations.
 - Separate Nostr internet-messenger transport and Room database; internet DM traffic is not routed through BLE/Wi-Fi Direct/MQTT Mesh.
 - Nostr relay pool with parallel WebSocket connections, subscriptions, reconnect/backoff and relay status.
@@ -19,7 +19,7 @@ Base branch: `main` (must remain unchanged until explicit approval)
 ## Known implementation gaps
 
 - Chat UI remains MVP: manual recipient public-key entry and a combined message list; contact list and independent conversation threads are not complete.
-- Durable outbox retry is scheduled through WorkManager: an immediate network-constrained run plus a 15-minute periodic run, with exponential backoff. Android force-stop still stops scheduled work until the user launches the app again; WorkManager timing is best-effort.
+- Durable Nostr outbox retry currently runs in an application process scope, not WorkManager. Android force-stop/Doze can defer retries until the next app launch; this is not guaranteed background delivery.
 - Relay ACK state is currently event-level acceptance; full per-relay delivery telemetry and richer permanent/transient rejection classification remain future work.
 - Relay history backfill, multi-device history sync, Blossom/NIP-96 media upload, WebRTC calls and complete identity onboarding/backup UI are not complete.
 - Mesh and Nostr functionality have not yet been physically validated on multiple Android devices.
@@ -46,3 +46,13 @@ Base branch: `main` (must remain unchanged until explicit approval)
 - Do not treat a WebSocket send as relay acceptance, or relay acceptance as recipient delivery.
 - Do not route Nostr internet DMs through the offline Mesh transports.
 - Do not merge PR #11 or modify `main` without explicit authorization.
+
+
+## Mesh / Nostr transport separation — 2026-12-27
+
+- Mesh DI passes only BLE and Wi-Fi Direct to `HybridTransportManager`; the manager also filters its constructor input to those two transports.
+- `MeshRouter` drops all MQTT egress candidates and rejects MQTT ingress. MQTT is not started, collected, or stopped by the Mesh manager.
+- Removed Internet Bridge controls/state from Profile UI and ViewModel. Existing MQTT provider/transport code is retained but isolated from Mesh.
+- Regression tests cover MQTT candidate exclusion, MQTT ingress rejection, and manager behavior when an MQTT fake is supplied.
+- Current PR head: `c6d85900a5cb87d700379177cd72f5f1f0693eb5`. CI is pending for this exact SHA; do not treat the change as verified until that run completes.
+- PR #11 remains Draft and unmerged. `main` remains unchanged.
