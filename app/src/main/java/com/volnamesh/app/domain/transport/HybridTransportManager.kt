@@ -1,6 +1,7 @@
 package com.volnamesh.app.domain.transport
 
 import com.volnamesh.app.domain.mesh.MeshPacket
+import com.volnamesh.app.domain.mesh.IncomingPacketConflictException
 import com.volnamesh.app.core.settings.MqttIdentityStore
 import com.volnamesh.app.domain.mesh.MeshPacketCodec
 import com.volnamesh.app.domain.mesh.MeshPayloadType
@@ -392,6 +393,16 @@ class HybridTransportManager(
                 acceptedByRouter = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (_: IncomingPacketConflictException) {
+                // A packet ID reused for different authenticated content is a
+                // deterministic invalid frame, not a transient Room outage.
+                if (ingress == MeshTransportId.INTERNET_MQTT) {
+                    runCatching {
+                        (mqttTransport as? MeshTransportIncomingAcknowledger)
+                            ?.acknowledgeIncoming(packet.packetId)
+                    }
+                }
+                return
             } catch (_: Exception) {
                 delay(retryDelayMillis)
                 retryDelayMillis =
