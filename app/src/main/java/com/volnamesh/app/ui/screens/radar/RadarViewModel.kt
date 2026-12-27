@@ -131,8 +131,6 @@ class RadarViewModel @Inject constructor(
         viewModelScope.launch { wifiDirectTransport.state.collect { status -> mutableState.update { it.copy(wifiTransportStatus = status, wifiConnectedCount = wifiDirectTransport.connectedPeerCount) } } }
         viewModelScope.launch { transportManager.bleDiagnostic.collect { message -> mutableState.update { it.copy(bleDiagnosticMessage = message) } } }
         viewModelScope.launch { transportManager.wifiDiagnostic.collect { message -> mutableState.update { it.copy(wifiDiagnosticMessage = message) } } }
-        viewModelScope.launch { transportManager.internetBridgeStatus.collect { status -> mutableState.update { it.copy(mqttTransportStatus = status) } } }
-        viewModelScope.launch { transportManager.internetBridgeDiagnostic.collect { message -> mutableState.update { it.copy(mqttDiagnosticMessage = message) } } }
         viewModelScope.launch {
             compassSensorManager.headingDegrees.collect { heading ->
                 mutableState.update { current ->
