@@ -135,9 +135,9 @@ class NostrChatsViewModel @Inject constructor(
                 mutableState.value = mutableState.value.copy(
                     draft = "",
                     deliveryInfo = if (result.relaysAccepted > 0) {
-                        "Передано в WebSocket ${result.relaysAccepted} relay; доставка адресату не подтверждена."
+                        "Relay подтвердил принятие события NIP-01 OK; доставка адресату всё ещё не подтверждена."
                     } else {
-                        "Сообщение сохранено локально, но сейчас нет relay, принявшего отправку."
+                        "Нет подтверждения NIP-01 OK. Событие могло уйти в сеть, но принятие relay не подтверждено."
                     }
                 )
             } catch (error: Exception) {
