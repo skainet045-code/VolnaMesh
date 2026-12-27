@@ -369,8 +369,17 @@ fun ChatScreen(
                 ),
                 label = "voice-recording-alpha"
             )
-        Row(
+        Surface(
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = com.volnamesh.app.ui.theme.VolnaColors.SurfaceCard,
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                com.volnamesh.app.ui.theme.VolnaColors.BorderSubtle
+            )
+        ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
@@ -451,6 +460,7 @@ fun ChatScreen(
             ) {
                 Text("➤")
             }
+        }
         }
         if (state.recordingVoiceNote) {
             Row(
