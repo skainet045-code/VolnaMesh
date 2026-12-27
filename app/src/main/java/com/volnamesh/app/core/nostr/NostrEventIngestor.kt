@@ -14,6 +14,13 @@ import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class NostrLegacyDirectMessage(
+    val eventId: String,
+    val senderPubkey: String,
+    val createdAtSeconds: Long,
+    val plaintext: String
+)
+
 /**
  * Verifies relay EVENT frames before caching encrypted Nostr DM envelopes.
  * This deliberately stores ciphertext only; decryption/display is a separate step.
@@ -28,6 +35,8 @@ class NostrEventIngestor @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _incomingRumors = MutableSharedFlow<NostrRumor>(extraBufferCapacity = 64)
     val incomingRumors = _incomingRumors.asSharedFlow()
+    private val _incomingLegacyMessages = MutableSharedFlow<NostrLegacyDirectMessage>(extraBufferCapacity = 64)
+    val incomingLegacyMessages = _incomingLegacyMessages.asSharedFlow()
 
     fun start() {
         scope.launch {
@@ -79,12 +88,23 @@ class NostrEventIngestor @Inject constructor(
         // NIP-17 plaintext is emitted only in memory. The Room inbox remains ciphertext-only.
         if (event.kind == NIP17_GIFT_WRAP_KIND) {
             nip17Processor.unwrap(event)?.let(_incomingRumors::tryEmit)
+        } else if (event.kind == NIP04_KIND) {
+            // NIP-04 is legacy and unauthenticated at the content layer. The outer
+            // NIP-01 signature is verified above; plaintext is never written to Room.
+            runCatching { identityStore.decryptLegacyMessage(event.content, event.pubkey) }
+                .getOrNull()
+                ?.let { plaintext ->
+                    _incomingLegacyMessages.tryEmit(
+                        NostrLegacyDirectMessage(event.id, event.pubkey, event.createdAtSeconds, plaintext)
+                    )
+                }
         }
     }
 
     private companion object {
         const val SUBSCRIPTION_ID = "volnamesh-encrypted-dm-cache"
+        const val NIP04_KIND = 4
         const val NIP17_GIFT_WRAP_KIND = 1059
-        val ENCRYPTED_DM_KINDS = setOf(4, NIP17_GIFT_WRAP_KIND)
+        val ENCRYPTED_DM_KINDS = setOf(NIP04_KIND, NIP17_GIFT_WRAP_KIND)
     }
 }
