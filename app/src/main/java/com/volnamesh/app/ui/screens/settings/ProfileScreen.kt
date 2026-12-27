@@ -358,12 +358,20 @@ private fun PowerProfileChoice(
     OutlinedButton(
         onClick = { onSelect(profile) },
         modifier = modifier,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 9.dp),
+        shape = RoundedCornerShape(13.dp),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (selected == profile) com.volnamesh.app.ui.theme.VolnaColors.CyberCyan
+            else com.volnamesh.app.ui.theme.VolnaColors.BorderSubtle
+        ),
         colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
-            containerColor = if (selected == profile) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surface,
-            contentColor = if (selected == profile) MaterialTheme.colorScheme.onPrimaryContainer
-                else MaterialTheme.colorScheme.onSurface
+            containerColor = if (selected == profile)
+                com.volnamesh.app.ui.theme.VolnaColors.CyberCyan.copy(alpha = 0.14f)
+            else com.volnamesh.app.ui.theme.VolnaColors.SurfaceCard,
+            contentColor = if (selected == profile)
+                com.volnamesh.app.ui.theme.VolnaColors.CyberCyan
+            else com.volnamesh.app.ui.theme.VolnaColors.TextSecondary
         )
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall)
@@ -372,27 +380,37 @@ private fun PowerProfileChoice(
 
 @Composable
 private fun ProfileSectionTitle(title: String) {
-    Row(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        shape = RoundedCornerShape(12.dp),
+        color = com.volnamesh.app.ui.theme.VolnaColors.SurfaceCard,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            com.volnamesh.app.ui.theme.VolnaColors.BorderSubtle
+        )
     ) {
-        androidx.compose.foundation.layout.Box(
-            Modifier
-                .width(3.dp)
-                .height(18.dp)
-                .background(com.volnamesh.app.ui.theme.VolnaColors.Brass, RoundedCornerShape(2.dp))
-        )
-        Text(
-            title,
-            color = com.volnamesh.app.ui.theme.VolnaColors.Brass,
-            style = MaterialTheme.typography.titleMedium
-        )
-        androidx.compose.foundation.layout.Box(
-            Modifier
-                .weight(1f)
-                .height(1.dp)
-                .background(com.volnamesh.app.ui.theme.VolnaColors.BorderSubtle)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            androidx.compose.foundation.layout.Box(
+                Modifier
+                    .width(3.dp)
+                    .height(18.dp)
+                    .background(com.volnamesh.app.ui.theme.VolnaColors.CyberCyan, RoundedCornerShape(2.dp))
+            )
+            Text(
+                title,
+                color = com.volnamesh.app.ui.theme.VolnaColors.TextPrimary,
+                style = MaterialTheme.typography.titleSmall
+            )
+            androidx.compose.foundation.layout.Box(
+                Modifier
+                    .weight(1f)
+                    .height(1.dp)
+                    .background(com.volnamesh.app.ui.theme.VolnaColors.BorderSubtle)
+            )
+        }
     }
 }
