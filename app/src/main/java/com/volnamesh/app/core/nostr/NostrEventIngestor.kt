@@ -5,6 +5,8 @@ import com.volnamesh.app.data.messenger.MessengerEventEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.json.JSONArray
@@ -20,9 +22,12 @@ import javax.inject.Singleton
 class NostrEventIngestor @Inject constructor(
     private val relayPool: NostrRelayPool,
     private val eventDao: MessengerEventDao,
-    private val identityStore: NostrIdentityStore
+    private val identityStore: NostrIdentityStore,
+    private val nip17Processor: NostrNip17Processor
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _incomingRumors = MutableSharedFlow<NostrRumor>(extraBufferCapacity = 64)
+    val incomingRumors = _incomingRumors.asSharedFlow()
 
     fun start() {
         scope.launch {
@@ -70,10 +75,16 @@ class NostrEventIngestor @Inject constructor(
                 relayUrl = message.relayUrl
             )
         )
+
+        // NIP-17 plaintext is emitted only in memory. The Room inbox remains ciphertext-only.
+        if (event.kind == NIP17_GIFT_WRAP_KIND) {
+            nip17Processor.unwrap(event)?.let(_incomingRumors::tryEmit)
+        }
     }
 
     private companion object {
         const val SUBSCRIPTION_ID = "volnamesh-encrypted-dm-cache"
-        val ENCRYPTED_DM_KINDS = setOf(4, 1059)
+        const val NIP17_GIFT_WRAP_KIND = 1059
+        val ENCRYPTED_DM_KINDS = setOf(4, NIP17_GIFT_WRAP_KIND)
     }
 }
