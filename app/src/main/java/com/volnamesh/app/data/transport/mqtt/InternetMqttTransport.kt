@@ -150,8 +150,12 @@ class InternetMqttTransport(
     }
 
     override suspend fun acknowledgeIncoming(packetId: UUID): Boolean = withContext(dispatcher) {
-        val pending = pendingIncomingAcks.remove(packetId) ?: return@withContext false
+        val pending = pendingIncomingAcks.remove(packetId)
         val client = mqttClient?.takeIf { it.isConnected } ?: return@withContext false
+        if (pending == null) {
+            forceReconnect(client)
+            return@withContext false
+        }
         val acknowledged = runCatching {
             client.messageArrivedComplete(pending.messageId, pending.qos)
             true
