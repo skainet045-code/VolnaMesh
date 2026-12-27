@@ -17,6 +17,7 @@ import okhttp3.WebSocketListener
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.inject.Inject
 
 enum class NostrConnectionStatus { SEARCHING, CONNECTED }
 
@@ -30,12 +31,11 @@ data class NostrRelayConnection(
  * Maintains parallel best-effort WebSocket connections to the built-in relay
  * pool. This class deliberately does not send Mesh packets or PTT traffic.
  */
-class NostrRelayPool(
+class NostrRelayPool @Inject constructor() {
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
-) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val started = AtomicBoolean(false)
     private val sockets = ConcurrentHashMap<String, WebSocket>()
