@@ -24,7 +24,7 @@ class MeshRouter(
         packet: MeshPacket,
         ingress: MeshTransportId?,
         availableTransports: Set<MeshTransportId>,
-        bridgeEnabled: Boolean,
+        @Suppress("UNUSED_PARAMETER") bridgeEnabled: Boolean = false,
         retryPreviouslyAcceptedLocalPacket: Boolean = false
     ): MeshRoutingDecision? {
         val forwarded = packet.forwarded()
@@ -32,9 +32,7 @@ class MeshRouter(
             emptySet()
         } else {
             availableTransports.filterTo(linkedSetOf()) { transport ->
-                transport != ingress &&
-                    (transport != MeshTransportId.INTERNET_MQTT ||
-                        (bridgeEnabled && packet.payloadType != MeshPayloadType.PTT_AUDIO))
+                transport != ingress && transport != MeshTransportId.INTERNET_MQTT
             }
         }
 
