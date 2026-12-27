@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-12-27  
 Integration branch: `release/v1.0.0`  
-Current PR head: `00b0f4d9f9841e40761c85157192aa360eb05a30`  
+Current PR head: `4ebb8b94692b83922607129b02f040b9034de9f2`  
 Pull request: [#11](https://github.com/skainet045-code/VolnaMesh/pull/11) — Draft, open, not merged  
 Base branch: `main` — must remain unchanged until explicit approval
 
@@ -20,16 +20,17 @@ Base branch: `main` — must remain unchanged until explicit approval
 ## Known implementation gaps
 
 - Chat UI remains MVP: manual recipient public-key entry and a combined message list; contact list and independent conversation threads are not complete.
-- Durable Nostr outbox retry currently runs in an application process scope, not WorkManager. Android force-stop/Doze can defer retries until the next app launch; this is not guaranteed background delivery.
+- Durable Nostr outbox retries are scheduled through WorkManager from `VolnaMeshApp`: one immediate one-time request and one periodic request (15-minute interval), both requiring a connected network and using exponential backoff. `NostrOutboxWorker` retries the persisted signed event JSON with the same event ID; it marks an item ACCEPTED only after a positive relay OK. This is relay acceptance, not recipient delivery. WorkManager timing is best-effort and may be deferred by Android background/battery constraints; force-stop halts scheduled work until the user launches the app again.
 - Relay ACK state is currently event-level acceptance; full per-relay delivery telemetry and richer permanent/transient rejection classification remain future work.
 - Relay history backfill, multi-device history sync, Blossom/NIP-96 media upload, WebRTC calls and complete identity onboarding/backup UI are not complete.
 - Mesh and Nostr functionality have not yet been physically validated on multiple Android devices.
 
 ## CI and release status
 
-- GitHub Actions run [#52168422090](https://github.com/skainet045-code/VolnaMesh/actions/runs/52168422090) completed with `success` on exact PR head `00b0f4d9f9841e40761c85157192aa360eb05a30` on 2026-12-27.
+- GitHub Actions run [#52168422090](https://github.com/skainet045-code/VolnaMesh/actions/runs/52168422090) completed with `success` on the earlier application-code head `00b0f4d9f9841e40761c85157192aa360eb05a30` on 2026-12-27. It does not validate later commits.
 - Passed hosted steps: `:app:testDebugUnitTest`, `:app:lintDebug`, `:app:assembleDebug`, `:app:assembleRelease`, `:app:bundleRelease` and artifact upload.
 - Artifact `VolnaMesh-apks` was uploaded successfully (132,012,861 bytes; retention through 2027-01-10). It contains the generated APK/AAB outputs. Artifact `VolnaMesh-lint-report` was also uploaded (44,430 bytes; retention through 2027-01-03).
+- CI run [#52173090538](https://github.com/skainet045-code/VolnaMesh/actions/runs/52173090538) targets the current head `4ebb8b94692b83922607129b02f040b9034de9f2`. At the time of this status update it remains `in_progress` at `:app:testDebugUnitTest`; lint, APK/AAB builds and artifact upload have not started. Do not treat this head as CI-verified until that exact run completes successfully.
 - CI validates hosted compilation, unit tests, lint and artifact generation only. It does not validate actual BLE/Wi-Fi/PTT hardware, audio routing, radio range or live relay interoperability.
 - Release signing secrets/keystore were not configured in CI; the generated release APK/AAB are unsigned and are not ready for RuStore publication.
 - No production release is declared.
