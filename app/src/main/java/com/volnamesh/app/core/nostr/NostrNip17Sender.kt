@@ -85,7 +85,10 @@ class NostrNip17Sender @Inject constructor(
                 eventId = parsedGiftWrap.id,
                 recipientPubkey = recipient,
                 eventJson = giftWrap,
-                createdAtMillis = System.currentTimeMillis()
+                createdAtMillis = System.currentTimeMillis(),
+                // Keep the dispatcher from racing the first foreground publish.
+                // If the process dies before publish, the next app launch still retries it.
+                nextAttemptAtMillis = System.currentTimeMillis() + INITIAL_OUTBOX_GRACE_MILLIS
             )
         )
 
@@ -161,6 +164,7 @@ class NostrNip17Sender @Inject constructor(
         const val MAX_MESSAGE_BYTES = 65_535
         const val MAX_TIMESTAMP_RANDOMIZATION_SECONDS = 172_800
         const val RELAY_ACK_TIMEOUT_MILLIS = 6_000L
+        const val INITIAL_OUTBOX_GRACE_MILLIS = 60_000L
         val HEX_32 = Regex("[0-9a-fA-F]{64}")
     }
 }
