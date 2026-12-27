@@ -183,6 +183,27 @@ class RoomVoiceNotePacketStoreTest {
                 .sortedWith(compareBy<ChatMessageEntity> { it.timestampEpochMillis }.thenBy { it.id })
                 .take(limit)
 
+        override suspend fun getPendingOutgoingPackets(limit: Int): List<ChatMessageEntity> =
+            rows.filter { it.routeLabel == "outgoing-pending" && it.payloadType in listOf(1, 11) }
+                .sortedWith(compareBy<ChatMessageEntity> { it.timestampEpochMillis }.thenBy { it.id })
+                .take(limit)
+
+        override suspend fun markOutgoingPacketAccepted(packetId: String): Int {
+            val index = rows.indexOfFirst { it.packetId == packetId && it.routeLabel == "outgoing-pending" }
+            if (index < 0) return 0
+            rows[index] = rows[index].copy(
+                routeLabel = if (rows[index].payloadType == 11) "Фото отправлено в Mesh" else "Отправлено в Mesh"
+            )
+            return 1
+        }
+
+        override suspend fun markOutgoingPacketCorrupt(packetId: String): Int {
+            val index = rows.indexOfFirst { it.packetId == packetId && it.routeLabel == "outgoing-pending" }
+            if (index < 0) return 0
+            rows[index] = rows[index].copy(routeLabel = "Не удалось восстановить отправку")
+            return 1
+        }
+
         override suspend fun markVoiceNotePacketAccepted(packetId: String): Int {
             val index = rows.indexOfFirst { it.packetId == packetId && it.routeLabel == "voice-note-pending" }
             if (index < 0) return 0
