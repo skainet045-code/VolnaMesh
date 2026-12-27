@@ -53,7 +53,7 @@ class NostrRelayPool @Inject constructor() {
     private val subscriptions = ConcurrentHashMap<String, String>()
     private val mutableIncoming = MutableSharedFlow<NostrRelayMessage>(extraBufferCapacity = 128)
     val incomingMessages: SharedFlow<NostrRelayMessage> = mutableIncoming.asSharedFlow()
-    private val mutableAcknowledgements = MutableSharedFlow<NostrRelayAck>(extraBufferCapacity = 256)
+    private val mutableAcknowledgements = MutableSharedFlow<NostrRelayAck>(replay = 32, extraBufferCapacity = 256)
     val acknowledgements: SharedFlow<NostrRelayAck> = mutableAcknowledgements.asSharedFlow()
     private val mutableConnections = MutableStateFlow(
         DefaultNetworkConfig.nostrRelays.map { NostrRelayConnection(it, false) }
