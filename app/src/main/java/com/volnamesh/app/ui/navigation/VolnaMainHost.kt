@@ -39,6 +39,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.ui.components.LiveStatusHeader
 import com.volnamesh.app.ui.screens.chat.ChatScreen
 import com.volnamesh.app.ui.screens.chat.ChatViewModel
+import com.volnamesh.app.ui.screens.chat.NostrChatsViewModel
+import com.volnamesh.app.ui.screens.chat.NostrChatsScreen
 import com.volnamesh.app.ui.screens.radar.RadarScreen
 import com.volnamesh.app.ui.screens.radar.RadarViewModel
 import com.volnamesh.app.ui.screens.radio.RadioScreen
@@ -55,6 +57,7 @@ fun VolnaMainHost(
     radioViewModel: RadioViewModel,
     radarViewModel: RadarViewModel,
     chatViewModel: ChatViewModel,
+    nostrChatsViewModel: NostrChatsViewModel,
     profileViewModel: ProfileViewModel,
     onOpenBatterySettings: () -> Unit,
     onOpenAutostartSettings: () -> Unit,
@@ -101,7 +104,7 @@ fun VolnaMainHost(
                 when (target) {
                     MainDestination.RADIO -> RadioScreen(radioViewModel, Modifier.fillMaxSize())
                     MainDestination.RADAR -> RadarScreen(radarViewModel, radioViewModel, Modifier.fillMaxSize())
-                    MainDestination.CHATS -> ChatScreen(chatViewModel, Modifier.fillMaxSize())
+                    MainDestination.CHATS -> NostrChatsScreen(nostrChatsViewModel, Modifier.fillMaxSize())
                     MainDestination.PROFILE -> ProfileScreen(
                         viewModel = profileViewModel,
                         onOpenBatterySettings = onOpenBatterySettings,
