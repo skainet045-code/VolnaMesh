@@ -38,7 +38,8 @@ class NostrChatsViewModel @Inject constructor(
     private val identityStore: NostrIdentityStore,
     private val relayPool: NostrRelayPool,
     private val ingestor: NostrEventIngestor,
-    private val sender: NostrNip17Sender
+    private val sender: NostrNip17Sender,
+    private val eventDao: MessengerEventDao
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
         NostrChatsUiState(publicKey = identityStore.publicKeyHex())
