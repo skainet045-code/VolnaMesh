@@ -12,6 +12,7 @@ import com.volnamesh.app.core.nostr.DefaultNetworkConfig
 import com.volnamesh.app.data.settings.AppSettingsStore
 import com.volnamesh.app.data.messenger.MessengerEventDao
 import com.volnamesh.app.data.messenger.MessengerHistoryEntity
+import com.volnamesh.app.data.messenger.MessengerContactEntity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +34,7 @@ data class NostrChatsUiState(
     val recipientPublicKey: String = "",
     val draft: String = "",
     val messages: List<NostrChatMessageUi> = emptyList(),
+    val contacts: List<MessengerContactEntity> = emptyList(),
     val relayStatus: NostrConnectionStatus = NostrConnectionStatus.SEARCHING,
     val sending: Boolean = false,
     val error: String? = null,
@@ -65,6 +67,11 @@ class NostrChatsViewModel @Inject constructor(
         viewModelScope.launch {
             relayPool.connections.collect { relays ->
                 mutableState.value = mutableState.value.copy(relayConnections = relays)
+            }
+        }
+        viewModelScope.launch {
+            eventDao.observeContacts().collect { contacts ->
+                mutableState.value = mutableState.value.copy(contacts = contacts)
             }
         }
         viewModelScope.launch {
@@ -111,6 +118,15 @@ class NostrChatsViewModel @Inject constructor(
         }
     }
 
+    fun selectContact(pubkey: String) {
+        if (!pubkey.matches(Regex("[0-9a-fA-F]{64}"))) return
+        mutableState.value = mutableState.value.copy(
+            recipientPublicKey = pubkey.lowercase(),
+            error = null,
+            deliveryInfo = null
+        )
+    }
+
     fun updateRelayInput(value: String) {
         mutableState.value = mutableState.value.copy(relayInput = value.take(512), relayError = null)
     }
@@ -146,7 +162,8 @@ class NostrChatsViewModel @Inject constructor(
     fun updateRecipient(value: String) {
         mutableState.value = mutableState.value.copy(
             recipientPublicKey = value.filter { it.isDigit() || it.lowercaseChar() in 'a'..'f' }.take(64),
-            error = null
+            error = null,
+            deliveryInfo = null
         )
     }
 
