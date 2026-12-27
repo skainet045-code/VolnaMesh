@@ -448,7 +448,9 @@ class PttAudioPlayer(
                                     completed = false
                                     break
                                 }
-                                if (track == null || trackRate != request.plan.sampleRateHz) {
+                                if (track == null || trackRate != request.plan.sampleRateHz ||
+                                    trackUsage != AudioAttributes.USAGE_MEDIA
+                                ) {
                                     trackUsage = AudioAttributes.USAGE_MEDIA
                                     track = replaceTrack(track, request.plan.sampleRateHz, trackUsage)
                                     trackRate = request.plan.sampleRateHz
@@ -539,7 +541,9 @@ class PttAudioPlayer(
                 val frame = queued.value
                 val pcm = frame.pcm ?: continue
 
-                if (track == null || trackRate != frame.sampleRateHz) {
+                if (track == null || trackRate != frame.sampleRateHz ||
+                    trackUsage != AudioAttributes.USAGE_VOICE_COMMUNICATION
+                ) {
                     trackUsage = AudioAttributes.USAGE_VOICE_COMMUNICATION
                     track = replaceTrack(track, frame.sampleRateHz, trackUsage)
                     trackRate = frame.sampleRateHz
