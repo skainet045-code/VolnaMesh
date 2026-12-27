@@ -78,7 +78,7 @@ class InternetMqttTransport(
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val reconnectSignals = Channel<Unit>(Channel.CONFLATED)
-    private data class PendingIncomingAck(val messageId: Int, val qos: Int)
+    private data class PendingIncomingAck(val client: MqttAsyncClient, val messageId: Int, val qos: Int)
     private val pendingIncomingAcks = ConcurrentHashMap<UUID, ConcurrentLinkedQueue<PendingIncomingAck>>()
     private val channelTopics = ConcurrentHashMap<Int, String>()
 
@@ -159,7 +159,7 @@ class InternetMqttTransport(
             if (queue.isEmpty()) null else queue
         }
         val token = pending ?: return@withContext false
-        val client = mqttClient?.takeIf { it.isConnected } ?: return@withContext false
+        val client = token.client.takeIf { it.isConnected } ?: return@withContext false
         val acknowledged = runCatching {
             client.messageArrivedComplete(token.messageId, token.qos)
             true
@@ -182,10 +182,11 @@ class InternetMqttTransport(
     }
 
     private fun forceReconnect(client: MqttAsyncClient) {
-        mutableState.value = TransportStatus.DEGRADED
+        val isCurrentClient = mqttClient === client
+        if (isCurrentClient) mutableState.value = TransportStatus.DEGRADED
         scope.launch(dispatcher) {
             runCatching { client.disconnectForcibly(0L, 500L) }
-            reconnectSignals.trySend(Unit)
+            if (isCurrentClient && mqttClient === client) reconnectSignals.trySend(Unit)
         }
     }
 
@@ -351,7 +352,7 @@ class InternetMqttTransport(
                 return
             }
 
-            val pendingAck = PendingIncomingAck(incoming.id, incoming.qos)
+            val pendingAck = PendingIncomingAck(client, incoming.id, incoming.qos)
             enqueueIncomingAck(packet.packetId, pendingAck)
             if (!mutableIncoming.tryEmit(payload)) {
                 removeIncomingAck(packet.packetId, pendingAck)
