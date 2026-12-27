@@ -145,7 +145,7 @@ class NostrNip44 @Inject constructor() {
 
     private fun hkdfExpand(prk: ByteArray, info: ByteArray, length: Int): ByteArray {
         val generator = HKDFBytesGenerator(SHA256Digest())
-        generator.init(HKDFParameters(prk, null, info))
+        generator.init(HKDFParameters.skipExtractParameters(prk, info))
         return ByteArray(length).also { generator.generateBytes(it, 0, length) }
     }
 
