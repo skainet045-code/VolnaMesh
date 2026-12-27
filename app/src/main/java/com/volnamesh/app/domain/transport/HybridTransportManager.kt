@@ -62,6 +62,7 @@ class HybridTransportManager(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lifecycleMutex = Mutex()
     private val mutablePttActive = MutableStateFlow(false)
+    private val mutableNetworkMode = MutableStateFlow(NetworkMode.OFFLINE_MESH)
     private val mutableEffectivePowerProfile = MutableStateFlow(
         PowerProfilePolicy.resolve(
             selectedPowerProfile.value,
@@ -81,6 +82,8 @@ class HybridTransportManager(
     val wifiDiagnostic: StateFlow<String?> =
         (wifiTransport as? MeshTransportDiagnostics)?.diagnosticMessage ?: MutableStateFlow(null)
     val effectivePowerProfile: StateFlow<EffectivePowerProfile> = mutableEffectivePowerProfile
+    /** Mesh is intentionally local-only; an Internet-connected state is never reported here. */
+    val networkMode: StateFlow<NetworkMode> = mutableNetworkMode
     val incomingPackets: SharedFlow<MeshPacket> = mutableIncoming.asSharedFlow()
     private val mutableIncomingDeliveries = MutableSharedFlow<MeshPacketDelivery>(
         replay = INCOMING_PACKET_REPLAY_CAPACITY,
