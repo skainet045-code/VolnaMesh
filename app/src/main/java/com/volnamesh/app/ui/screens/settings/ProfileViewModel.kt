@@ -10,7 +10,6 @@ import com.volnamesh.app.data.settings.AppSettingsStore
 import com.volnamesh.app.data.translation.OfflineTranslatorManager
 import com.volnamesh.app.data.translation.LanguageModelState
 import com.volnamesh.app.service.MeshForegroundService
-import com.volnamesh.app.domain.transport.HybridTransportManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +23,6 @@ data class ProfileUiState(
     val nodeId: String = "",
     val error: String? = null,
     val saved: Boolean = false,
-    val bridgeEnabled: Boolean = true,
     val batteryOptimizationIgnored: Boolean = false,
     val autoTranslateIncoming: Boolean = false,
     val translateOutgoingToPeerLanguage: Boolean = false,
@@ -37,7 +35,6 @@ class ProfileViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val profileStore: LocalProfileStore,
     identityStore: NodeIdentityStore,
-    private val transportManager: HybridTransportManager,
     private val settings: AppSettingsStore,
     private val translator: OfflineTranslatorManager
 ) : ViewModel() {
@@ -52,11 +49,6 @@ class ProfileViewModel @Inject constructor(
     val uiState: StateFlow<ProfileUiState> = mutableState.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            transportManager.bridgeEnabledByUser.collect { enabled ->
-                mutableState.value = mutableState.value.copy(bridgeEnabled = enabled)
-            }
-        }
         viewModelScope.launch {
             settings.autoTranslateIncoming.collect { enabled ->
                 mutableState.value = mutableState.value.copy(autoTranslateIncoming = enabled)
@@ -116,10 +108,6 @@ class ProfileViewModel @Inject constructor(
                     )
                 }
         }
-    }
-
-    fun setBridgeEnabled(enabled: Boolean) {
-        transportManager.setBridgeEnabled(enabled)
     }
 
     fun updateCallSign(value: String) {
