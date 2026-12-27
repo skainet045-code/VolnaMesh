@@ -36,11 +36,15 @@ class NostrOutboxWorker(
         if (pending.isEmpty()) return Result.success()
 
         var hadTransientFailure = false
-        for (item in pending) {
+        for (item in pending.take(MAX_EVENTS_PER_RUN)) {
             val accepted = coroutineScope {
+                // Any positive relay OK is sufficient; a negative OK from another
+                // relay must not win a race against a later positive acknowledgement.
                 // Start collecting before publish to avoid missing a fast relay OK.
                 val ackWaiter = async {
-                    relayPool.acknowledgements.first { it.eventId == item.eventId }
+                    relayPool.acknowledgements.first {
+                        it.eventId == item.eventId && it.accepted
+                    }
                 }
                 val sent = relayPool.publishEvent(item.eventJson)
                 if (sent <= 0) {
@@ -53,19 +57,14 @@ class NostrOutboxWorker(
                     false
                 } else {
                     val ack = withTimeoutOrNull(ACK_TIMEOUT_MS) { ackWaiter.await() }
-                    if (ack?.accepted == true) {
+                    if (ack != null) {
                         eventDao.markOutboxAccepted(item.eventId, System.currentTimeMillis())
                         true
                     } else {
-                        val error = if (ack == null) {
-                            "Timed out waiting for relay OK"
-                        } else {
-                            "${ack.relayUrl}: ${ack.message}".take(500)
-                        }
                         eventDao.recordOutboxAttempt(
                             item.eventId,
                             System.currentTimeMillis() + retryDelayMillis(item.attemptCount),
-                            error
+                            "No positive relay OK received before timeout"
                         )
                         false
                     }
@@ -73,7 +72,11 @@ class NostrOutboxWorker(
             }
             if (!accepted) hadTransientFailure = true
         }
-        return if (hadTransientFailure) Result.retry() else Result.success()
+
+        // Leave a safety margin under WorkManager's execution limit. If this
+        // batch filled, ask WorkManager to continue with the remaining rows.
+        val hasMoreEligibleEvents = pending.size > MAX_EVENTS_PER_RUN
+        return if (hadTransientFailure || hasMoreEligibleEvents) Result.retry() else Result.success()
     }
 
     private fun retryDelayMillis(attemptCount: Int): Long {
@@ -84,5 +87,6 @@ class NostrOutboxWorker(
     private companion object {
         const val CONNECT_TIMEOUT_MS = 20_000L
         const val ACK_TIMEOUT_MS = 12_000L
+        const val MAX_EVENTS_PER_RUN = 20
     }
 }
