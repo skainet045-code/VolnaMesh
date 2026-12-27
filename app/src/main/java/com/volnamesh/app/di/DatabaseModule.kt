@@ -5,6 +5,8 @@ import androidx.room.Room
 import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.chat.PacketReplayDao
 import com.volnamesh.app.data.chat.VolnaDatabase
+import com.volnamesh.app.data.messenger.MessengerDatabase
+import com.volnamesh.app.data.messenger.MessengerEventDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -21,6 +23,16 @@ object DatabaseModule {
         Room.databaseBuilder(context, VolnaDatabase::class.java, "volnamesh.db")
             .addMigrations(VolnaDatabase.MIGRATION_1_2, VolnaDatabase.MIGRATION_2_3, VolnaDatabase.MIGRATION_3_4)
             .build()
+
+    @Provides
+    @Singleton
+    fun provideMessengerDatabase(@ApplicationContext context: Context): MessengerDatabase =
+        Room.databaseBuilder(context, MessengerDatabase::class.java, "volnamesh_messenger.db")
+            .build()
+
+    @Provides
+    fun provideMessengerEventDao(database: MessengerDatabase): MessengerEventDao =
+        database.messengerEventDao()
 
     @Provides
     fun provideChatMessageDao(database: VolnaDatabase): ChatMessageDao =
