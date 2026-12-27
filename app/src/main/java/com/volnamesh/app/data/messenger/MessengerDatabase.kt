@@ -10,14 +10,61 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * It must never share Mesh/Radio entities or database migrations.
  */
 @Database(
-    entities = [MessengerEventEntity::class, MessengerHistoryEntity::class, MessengerOutboxEntity::class],
-    version = 3,
+    entities = [
+        MessengerEventEntity::class,
+        MessengerHistoryEntity::class,
+        MessengerOutboxEntity::class,
+        MessengerContactEntity::class,
+        MessengerContactBlockEntity::class,
+        MessengerContactSyncStateEntity::class
+    ],
+    version = 4,
     exportSchema = false
 )
 abstract class MessengerDatabase : RoomDatabase() {
     abstract fun messengerEventDao(): MessengerEventDao
 
     companion object {
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS msg_contacts (
+                        pubkey TEXT NOT NULL,
+                        relayHint TEXT,
+                        petname TEXT,
+                        updatedAtSeconds INTEGER NOT NULL,
+                        sourceEventId TEXT NOT NULL,
+                        PRIMARY KEY(pubkey)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_msg_contacts_petname ON msg_contacts(petname)"
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS msg_contact_blocks (
+                        pubkey TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        reason TEXT,
+                        PRIMARY KEY(pubkey)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS msg_contact_sync_state (
+                        authorPubkey TEXT NOT NULL,
+                        lastCreatedAtSeconds INTEGER NOT NULL,
+                        lastEventId TEXT NOT NULL,
+                        PRIMARY KEY(authorPubkey)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         val MIGRATION_2_3: Migration = object : Migration(2, 3) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL(

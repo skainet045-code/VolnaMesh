@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -46,4 +47,65 @@ interface MessengerEventDao {
 
     @Query("DELETE FROM msg_events WHERE createdAtSeconds < :cutoffEpochSeconds")
     suspend fun deleteOlderThan(cutoffEpochSeconds: Long): Int
+
+    @Query("SELECT * FROM msg_contacts ORDER BY COALESCE(petname, pubkey) COLLATE NOCASE ASC")
+    fun observeContacts(): Flow<List<MessengerContactEntity>>
+
+    @Query("SELECT * FROM msg_contacts WHERE pubkey = :pubkey LIMIT 1")
+    suspend fun findContact(pubkey: String): MessengerContactEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putContact(contact: MessengerContactEntity)
+
+    @Query("DELETE FROM msg_contacts WHERE pubkey = :pubkey")
+    suspend fun deleteContact(pubkey: String): Int
+
+    @Query("SELECT * FROM msg_contact_blocks ORDER BY createdAtMillis DESC")
+    fun observeBlockedContacts(): Flow<List<MessengerContactBlockEntity>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM msg_contact_blocks WHERE pubkey = :pubkey)")
+    suspend fun isContactBlocked(pubkey: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putContactBlock(block: MessengerContactBlockEntity)
+
+    @Query("DELETE FROM msg_contact_blocks WHERE pubkey = :pubkey")
+    suspend fun unblockContact(pubkey: String): Int
+
+    @Query("SELECT * FROM msg_contact_sync_state WHERE authorPubkey = :authorPubkey LIMIT 1")
+    suspend fun findContactSyncState(authorPubkey: String): MessengerContactSyncStateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun putContactSyncState(state: MessengerContactSyncStateEntity)
+
+    @Query("DELETE FROM msg_contacts")
+    suspend fun clearSyncedContacts()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun replaceSyncedContacts(contacts: List<MessengerContactEntity>)
+
+    /** Atomically applies only a newer replaceable kind-3 event. */
+    @Transaction
+    suspend fun replaceContactListIfNewer(
+        authorPubkey: String,
+        eventId: String,
+        createdAtSeconds: Long,
+        contacts: List<MessengerContactEntity>
+    ): Boolean {
+        val previous = findContactSyncState(authorPubkey)
+        if (previous != null) {
+            if (previous.lastCreatedAtSeconds > createdAtSeconds) return false
+            if (previous.lastCreatedAtSeconds == createdAtSeconds && previous.lastEventId <= eventId) return false
+        }
+        clearSyncedContacts()
+        if (contacts.isNotEmpty()) replaceSyncedContacts(contacts)
+        putContactSyncState(
+            MessengerContactSyncStateEntity(
+                authorPubkey = authorPubkey,
+                lastCreatedAtSeconds = createdAtSeconds,
+                lastEventId = eventId
+            )
+        )
+        return true
+    }
 }

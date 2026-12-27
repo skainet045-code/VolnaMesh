@@ -54,6 +54,15 @@ class NostrEventIngestor @Inject constructor(
                 .put("limit", 500)
                 .toString()
         )
+        // NIP-02 kind 3 is replaceable: subscribe only to our own address book.
+        relayPool.subscribe(
+            subscriptionId = CONTACTS_SUBSCRIPTION_ID,
+            filterJson = JSONObject()
+                .put("kinds", JSONArray().put(3))
+                .put("authors", JSONArray().put(ourPublicKey))
+                .put("limit", 1)
+                .toString()
+        )
     }
 
     private suspend fun ingestFrame(message: NostrRelayMessage) {
@@ -61,8 +70,18 @@ class NostrEventIngestor @Inject constructor(
         if (frame.length() < 3 || frame.optString(0) != "EVENT") return
         val eventObject = frame.optJSONObject(2) ?: return
         val event = NostrEventCodec.parseAndVerify(eventObject.toString()) ?: return
-        if (event.kind !in ENCRYPTED_DM_KINDS) return
         val ourPublicKey = identityStore.publicKeyHex()
+        if (event.kind == CONTACT_LIST_KIND) {
+            val contacts = NostrContactListParser.parseVerified(event, ourPublicKey) ?: return
+            eventDao.replaceContactListIfNewer(
+                authorPubkey = ourPublicKey,
+                eventId = event.id,
+                createdAtSeconds = event.createdAtSeconds,
+                contacts = contacts
+            )
+            return
+        }
+        if (event.kind !in ENCRYPTED_DM_KINDS) return
         if (event.tags.none { it.size >= 2 && it[0] == "p" && it[1].equals(ourPublicKey, ignoreCase = true) }) return
 
         val tagsJson = JSONArray().also { outer ->
@@ -103,6 +122,8 @@ class NostrEventIngestor @Inject constructor(
 
     private companion object {
         const val SUBSCRIPTION_ID = "volnamesh-encrypted-dm-cache"
+        const val CONTACTS_SUBSCRIPTION_ID = "volnamesh-nip02-contacts"
+        const val CONTACT_LIST_KIND = 3
         const val NIP04_KIND = 4
         const val NIP17_GIFT_WRAP_KIND = 1059
         val ENCRYPTED_DM_KINDS = setOf(NIP04_KIND, NIP17_GIFT_WRAP_KIND)
