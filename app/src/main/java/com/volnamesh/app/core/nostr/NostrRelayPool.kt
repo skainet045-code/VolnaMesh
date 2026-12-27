@@ -33,6 +33,7 @@ data class NostrRelayConnection(
 )
 
 data class NostrRelayMessage(val relayUrl: String, val payload: String)
+data class NostrRelayAck(val relayUrl: String, val eventId: String, val accepted: Boolean, val message: String)
 
 /**
  * Maintains parallel best-effort WebSocket connections to the built-in relay
@@ -52,6 +53,8 @@ class NostrRelayPool @Inject constructor() {
     private val subscriptions = ConcurrentHashMap<String, String>()
     private val mutableIncoming = MutableSharedFlow<NostrRelayMessage>(extraBufferCapacity = 128)
     val incomingMessages: SharedFlow<NostrRelayMessage> = mutableIncoming.asSharedFlow()
+    private val mutableAcknowledgements = MutableSharedFlow<NostrRelayAck>(extraBufferCapacity = 256)
+    val acknowledgements: SharedFlow<NostrRelayAck> = mutableAcknowledgements.asSharedFlow()
     private val mutableConnections = MutableStateFlow(
         DefaultNetworkConfig.nostrRelays.map { NostrRelayConnection(it, false) }
     )
@@ -114,6 +117,15 @@ class NostrRelayPool @Inject constructor() {
 
             override fun onMessage(webSocket: WebSocket, text: String) {
                 mutableIncoming.tryEmit(NostrRelayMessage(url, text))
+                val frame = runCatching { JSONArray(text) }.getOrNull() ?: return
+                if (frame.length() >= 4 && frame.optString(0) == "OK") {
+                    val eventId = frame.optString(1)
+                    if (eventId.matches(Regex("[0-9a-fA-F]{64}"))) {
+                        mutableAcknowledgements.tryEmit(
+                            NostrRelayAck(url, eventId, frame.optBoolean(2), frame.optString(3))
+                        )
+                    }
+                }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
