@@ -94,12 +94,17 @@ fun VolnaMainHost(
                 onBridgeChange = radioViewModel::setBridgeEnabled,
                 onOpenProfile = { destination = MainDestination.PROFILE }
             )
-            when (destination) {
-                MainDestination.RADIO -> Box(Modifier.weight(1f).clipToBounds()) { RadioScreen(radioViewModel, Modifier.fillMaxSize()) }
-                MainDestination.RADAR -> Box(Modifier.weight(1f).clipToBounds()) { RadarScreen(radarViewModel, radioViewModel, Modifier.fillMaxSize()) }
-                MainDestination.CHATS -> Box(Modifier.weight(1f).clipToBounds()) { ChatScreen(chatViewModel, Modifier.fillMaxSize()) }
-                MainDestination.PROFILE -> Box(Modifier.weight(1f).clipToBounds()) {
-                    ProfileScreen(
+            androidx.compose.animation.Crossfade(
+                targetState = destination,
+                modifier = Modifier.weight(1f).clipToBounds(),
+                animationSpec = androidx.compose.animation.core.tween(durationMillis = 180),
+                label = "main-navigation"
+            ) { target ->
+                when (target) {
+                    MainDestination.RADIO -> RadioScreen(radioViewModel, Modifier.fillMaxSize())
+                    MainDestination.RADAR -> RadarScreen(radarViewModel, radioViewModel, Modifier.fillMaxSize())
+                    MainDestination.CHATS -> ChatScreen(chatViewModel, Modifier.fillMaxSize())
+                    MainDestination.PROFILE -> ProfileScreen(
                         viewModel = profileViewModel,
                         onOpenBatterySettings = onOpenBatterySettings,
                         onProfileSaved = radioViewModel::refreshProfile,
