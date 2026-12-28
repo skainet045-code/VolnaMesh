@@ -1,0 +1,123 @@
+package com.volnamesh.app.ui.screens.settings
+
+import android.content.Context
+import android.os.PowerManager
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.volnamesh.app.core.identity.LocalProfileStore
+import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.data.settings.AppSettingsStore
+import com.volnamesh.app.data.translation.OfflineTranslatorManager
+import com.volnamesh.app.data.translation.LanguageModelState
+import com.volnamesh.app.service.MeshForegroundService
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class ProfileUiState(
+    val callSign: String = "",
+    val nodeId: String = "",
+    val error: String? = null,
+    val saved: Boolean = false,
+    val batteryOptimizationIgnored: Boolean = false,
+    val autoTranslateIncoming: Boolean = false,
+    val translateOutgoingToPeerLanguage: Boolean = false,
+    val batteryBeaconEnabled: Boolean = false,
+    val languageModels: Map<String, LanguageModelState> = emptyMap()
+)
+
+@HiltViewModel
+class ProfileViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val profileStore: LocalProfileStore,
+    identityStore: NodeIdentityStore,
+    private val settings: AppSettingsStore,
+    private val translator: OfflineTranslatorManager
+) : ViewModel() {
+    private val mutableState = MutableStateFlow(
+        ProfileUiState(
+            callSign = profileStore.callSign().orEmpty(),
+            nodeId = identityStore.getOrCreateNodeId(),
+            batteryOptimizationIgnored = context.getSystemService(PowerManager::class.java)
+                ?.isIgnoringBatteryOptimizations(context.packageName) == true
+        )
+    )
+    val uiState: StateFlow<ProfileUiState> = mutableState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            settings.autoTranslateIncoming.collect { enabled ->
+                mutableState.value = mutableState.value.copy(autoTranslateIncoming = enabled)
+            }
+        }
+        viewModelScope.launch {
+            settings.translateOutgoingToPeerLanguage.collect { enabled ->
+                mutableState.value = mutableState.value.copy(translateOutgoingToPeerLanguage = enabled)
+            }
+        }
+        viewModelScope.launch {
+            settings.batteryBeaconEnabled.collect { enabled ->
+                mutableState.value = mutableState.value.copy(batteryBeaconEnabled = enabled)
+            }
+        }
+        viewModelScope.launch {
+            translator.modelStates.collect { models ->
+                mutableState.value = mutableState.value.copy(languageModels = models)
+            }
+        }
+        viewModelScope.launch { runCatching { translator.refreshDownloadedModels() } }
+    }
+
+    fun refreshBatteryOptimizationStatus() {
+        val ignored = context.getSystemService(PowerManager::class.java)
+            ?.isIgnoringBatteryOptimizations(context.packageName) == true
+        mutableState.value = mutableState.value.copy(batteryOptimizationIgnored = ignored)
+    }
+
+    fun reportError(message: String) {
+        mutableState.value = mutableState.value.copy(error = message)
+    }
+
+    fun setAutoTranslateIncoming(enabled: Boolean) {
+        viewModelScope.launch { settings.setAutoTranslateIncoming(enabled) }
+    }
+
+    fun setTranslateOutgoingToPeerLanguage(enabled: Boolean) {
+        viewModelScope.launch { settings.setTranslateOutgoingToPeerLanguage(enabled) }
+    }
+
+    fun setBatteryBeaconEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settings.setBatteryBeaconEnabled(enabled)
+            if (enabled) {
+                context.startService(MeshForegroundService.createCheckBatteryIntent(context))
+            }
+        }
+    }
+
+    fun downloadLanguageModel(languageTag: String) {
+        viewModelScope.launch {
+            runCatching { translator.downloadLanguageModel(languageTag) }
+                .onFailure { error ->
+                    mutableState.value = mutableState.value.copy(
+                        error = "Не удалось загрузить модель $languageTag: ${error.message ?: "ошибка сети"}"
+                    )
+                }
+        }
+    }
+
+    fun updateCallSign(value: String) {
+        mutableState.value = mutableState.value.copy(callSign = value.take(32), saved = false)
+    }
+
+    fun saveCallSign() {
+        runCatching { profileStore.saveCallSign(mutableState.value.callSign) }
+            .onSuccess { mutableState.value = mutableState.value.copy(saved = true, error = null) }
+            .onFailure { mutableState.value = mutableState.value.copy(error = it.message ?: "Не удалось сохранить позывной") }
+    }
+
+}

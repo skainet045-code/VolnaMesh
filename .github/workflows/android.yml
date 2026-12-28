@@ -1,10 +1,16 @@
 name: Android CI
 
+# Keep only the newest validation run for each event/ref pair. This avoids
+# building dozens of obsolete commits while a release branch is being repaired.
+concurrency:
+  group: android-ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
-    branches: [ main ]
+    branches: [ main, release/v1.0.0, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui, stage-6-user-pack ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui, stage-6-user-pack ]
   workflow_dispatch:
 
 permissions:
@@ -13,6 +19,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+      RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -48,24 +60,63 @@ jobs:
           set -o pipefail
           "$TOOLS_DIR/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
+      - name: Prepare release keystore
+        if: ${{ env.RELEASE_KEYSTORE_BASE64 != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$RUNNER_TEMP/volnamesh-release.jks"
+          printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "RELEASE_STORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+
       - name: Run unit tests
-        run: gradle :app:testDebugUnitTest
+        timeout-minutes: 15
+        run: gradle --no-daemon --console=plain --stacktrace :app:testDebugUnitTest
 
       - name: Run lint
-        run: gradle :app:lintDebug
+        shell: bash
+        run: |
+          set +e
+          gradle :app:lintDebug
+          LINT_STATUS=$?
+          REPORT_PATH="app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt"
+          if [[ -f "$REPORT_PATH" ]]; then
+            echo "===== Full Android Lint report ====="
+            cat "$REPORT_PATH"
+          fi
+          exit "$LINT_STATUS"
+
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VolnaMesh-lint-report
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Build debug APK
         run: gradle :app:assembleDebug
 
       - name: Build release APK
-        run: gradle :app:assembleRelease
+        timeout-minutes: 20
+        run: gradle --no-daemon --console=plain --stacktrace :app:assembleRelease
+
+      - name: Build release AAB
+        timeout-minutes: 20
+        run: gradle --no-daemon --console=plain --stacktrace :app:bundleRelease
 
       - name: Upload APKs
+        timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
           name: VolnaMesh-apks
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
+            app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14
