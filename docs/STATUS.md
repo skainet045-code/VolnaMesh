@@ -2,14 +2,14 @@
 
 Last reviewed: 2026-12-28  
 Default branch: `main`  
-Current main commit: [`42c655f`](https://github.com/skainet045-code/VolnaMesh/commit/42c655fcbb089a18481a9ad63d8e81d28dc5c9fa)
+Main commit before this status refresh: [`42c655f`](https://github.com/skainet045-code/VolnaMesh/commit/42c655fcbb089a18481a9ad63d8e81d28dc5c9fa)
 
 ## Integration status
 
 - [PR #11](https://github.com/skainet045-code/VolnaMesh/pull/11) — merged; integration work is on `main`.
 - [PR #12](https://github.com/skainet045-code/VolnaMesh/pull/12) — merged; documentation synchronization.
 - [PR #14](https://github.com/skainet045-code/VolnaMesh/pull/14) — merged; Android CI now rejects partially configured release-signing secrets.
-- The latest PR #14 workflow completed successfully on its PR head: unit tests, lint, Debug APK, Release APK, Release AAB, and artifact upload. Signing preparation was skipped because production signing secrets are absent. These release artifacts are unsigned.
+- PR #14 and PR #15 workflows completed successfully on their respective PR heads: unit tests, lint, Debug APK, Release APK, Release AAB, and artifact upload. Signing preparation was skipped because production signing secrets are absent. These release artifacts are unsigned.
 - A successful hosted build is not hardware validation and does not establish release readiness.
 
 ## Implemented software areas
