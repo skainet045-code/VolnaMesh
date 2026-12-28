@@ -1,6 +1,7 @@
 package com.volnamesh.app.core.nostr
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
@@ -40,6 +41,6 @@ class NostrTimestampRandomizerTest {
 
         assertEquals(now - 17L, sealTimestamp)
         assertEquals(now - 91_337L, giftWrapTimestamp)
-        assert(sealTimestamp != giftWrapTimestamp)
+        assertNotEquals(sealTimestamp, giftWrapTimestamp)
     }
 }
