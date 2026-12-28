@@ -19,13 +19,22 @@ internal object NostrRumorCodec {
         return runCatching {
             val json = JSONObject(jsonText)
             require(!json.has("sig")) { "NIP-59 rumor must be unsigned" }
-            val id = json.getString("id").lowercase()
-            val pubkey = json.getString("pubkey").lowercase()
-            val createdAt = json.getLong("created_at")
-            val kind = json.getInt("kind")
-            val content = json.getString("content")
+            val id = json.get("id") as? String ?: error("Rumor ID must be a string")
+            val pubkey = json.get("pubkey") as? String ?: error("Rumor pubkey must be a string")
+            val createdAtValue = json.get("created_at")
+            val kindValue = json.get("kind")
+            require(createdAtValue is Int || createdAtValue is Long) {
+                "Rumor timestamp must be an integer"
+            }
+            require(kindValue is Int || kindValue is Long) {
+                "Rumor kind must be an integer"
+            }
+            val createdAt = (createdAtValue as Number).toLong()
+            val kindLong = (kindValue as Number).toLong()
             require(id.matches(Regex(HEX_32_PATTERN)) && pubkey.matches(Regex(HEX_32_PATTERN)))
-            require(createdAt >= 0L && kind in 0..65_535)
+            require(createdAt >= 0L && kindLong in 0..65_535)
+            val kind = kindLong.toInt()
+            val content = json.get("content") as? String ?: error("Rumor content must be a string")
 
             val tagsArray = json.getJSONArray("tags")
             val tags = buildList {
