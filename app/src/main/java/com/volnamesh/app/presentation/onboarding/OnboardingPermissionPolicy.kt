@@ -1,6 +1,7 @@
 package com.volnamesh.app.presentation.onboarding
 
 import android.Manifest
+import android.annotation.SuppressLint
 
 /**
  * Runtime permissions are grouped by the feature that actually needs them.
@@ -16,6 +17,7 @@ enum class PermissionFeature {
 
 object OnboardingPermissionPolicy {
 
+    @SuppressLint("InlinedApi")
     fun permissionsFor(feature: PermissionFeature, sdkInt: Int): List<String> =
         when (feature) {
             PermissionFeature.BLUETOOTH -> if (sdkInt >= 31) {
