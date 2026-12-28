@@ -52,7 +52,10 @@ class NostrNip17Sender @Inject constructor(
         val sealContent = identityStore.encryptMessage(rumor, recipient)
         val seal = NostrEventCodec.encodeSigned(
             pubkeyHex = senderPubkey,
-            createdAtSeconds = now,
+            createdAtSeconds = NostrTimestampRandomizer.randomize(
+                now,
+                random.nextInt(NostrTimestampRandomizer.MAX_RANDOMIZATION_SECONDS + 1)
+            ),
             kind = SEAL_KIND,
             tags = emptyList(),
             content = sealContent,
@@ -65,7 +68,10 @@ class NostrNip17Sender @Inject constructor(
         val recipientBytes = recipient.hexToBytes()
         val giftConversationKey = nip44.conversationKey(ephemeralSecret, recipientBytes)
         val giftContent = nip44.encrypt(seal, giftConversationKey)
-        val randomizedTimestamp = (now - random.nextInt(MAX_TIMESTAMP_RANDOMIZATION_SECONDS + 1)).coerceAtLeast(0L)
+        val randomizedTimestamp = NostrTimestampRandomizer.randomize(
+            now,
+            random.nextInt(NostrTimestampRandomizer.MAX_RANDOMIZATION_SECONDS + 1)
+        )
         val giftWrap = NostrEventCodec.encodeSigned(
             pubkeyHex = ephemeralPubkey,
             createdAtSeconds = randomizedTimestamp,
@@ -175,7 +181,6 @@ class NostrNip17Sender @Inject constructor(
         const val SEAL_KIND = 13
         const val GIFT_WRAP_KIND = 1059
         const val MAX_MESSAGE_BYTES = 65_535
-        const val MAX_TIMESTAMP_RANDOMIZATION_SECONDS = 172_800
         const val RELAY_ACK_TIMEOUT_MILLIS = 6_000L
         const val INITIAL_OUTBOX_GRACE_MILLIS = 60_000L
         const val NO_RELAY_RETRY_MILLIS = 5_000L
