@@ -1,49 +1,46 @@
 # VolnaMesh 1.0.0 — engineering status
 
 Last reviewed: 2026-12-28  
-Integration branch: `release/v1.0.0`  
-Current PR head: see the exact head SHA shown on [PR #11](https://github.com/skainet045-code/VolnaMesh/pull/11); CI must be checked against that SHA.  
-Pull request: [#11](https://github.com/skainet045-code/VolnaMesh/pull/11) — Draft, open, not merged  
-Base branch: `main` — must remain unchanged until explicit approval
+Default branch: `main`  
+Current main commit: [`42c655f`](https://github.com/skainet045-code/VolnaMesh/commit/42c655fcbb089a18481a9ad63d8e81d28dc5c9fa)
+
+## Integration status
+
+- [PR #11](https://github.com/skainet045-code/VolnaMesh/pull/11) — merged; integration work is on `main`.
+- [PR #12](https://github.com/skainet045-code/VolnaMesh/pull/12) — merged; documentation synchronization.
+- [PR #14](https://github.com/skainet045-code/VolnaMesh/pull/14) — merged; Android CI now rejects partially configured release-signing secrets.
+- The latest PR #14 workflow completed successfully on its PR head: unit tests, lint, Debug APK, Release APK, Release AAB, and artifact upload. Signing preparation was skipped because production signing secrets are absent. These release artifacts are unsigned.
+- A successful hosted build is not hardware validation and does not establish release readiness.
 
 ## Implemented software areas
 
-- Offline Mesh packet codecs, fragmentation/replay handling, BLE/GATT and Wi-Fi Direct only, Room persistence and AES-GCM payload protection. MQTT is retained as a separate transport implementation but is not registered with Mesh, accepted by MeshRouter, or routed as Mesh traffic.
-- Radio/PTT audio path, ADPCM and conditional Opus path, foreground service, Radar/SOS and four main Compose destinations.
-- Separate Nostr internet-messenger transport and Room database; internet DM traffic is not routed through BLE/Wi-Fi Direct/MQTT Mesh.
-- Nostr relay pool with parallel WebSocket connections, subscriptions, reconnect/backoff, configurable secure WSS relay URLs and relay status in the Internet Messenger UI.
-- secp256k1/BIP-340 identity and signatures, NIP-44 v2 encryption, NIP-17/NIP-59 gift-wrapped DMs, legacy NIP-04 receive compatibility, and NIP-19 npub/nsec encoding.
-- Local message history encrypted at rest with Android Keystore-backed AES-GCM.
-- Durable Nostr outbox: complete signed encrypted gift-wrap envelope is persisted before send and retried using the same event ID after app restart/reconnect. Positive NIP-01 OK means relay acceptance only.
-- Robolectric/unit tests cover protocol codecs, crypto, transport policy, persistence, outbox retry behavior and relay URL validation.
+- Offline Mesh packet codecs, fragmentation/replay handling, BLE/GATT and Wi-Fi Direct, Room persistence and AES-GCM payload protection.
+- Radio/PTT audio path, ADPCM, foreground service, Radar/SOS and Compose destinations.
+- Separate Nostr internet-messenger transport and Room database; Nostr DM traffic is not routed through BLE, Wi-Fi Direct or MeshRouter.
+- Nostr relay pool with WebSocket connections, subscriptions, reconnect/backoff and configurable secure WSS relay URLs.
+- secp256k1/BIP-340 identity and signatures, NIP-44 v2 encryption, NIP-17/NIP-59 gift-wrapped DMs, legacy NIP-04 receive compatibility and NIP-19 encoding.
+- Durable Nostr outbox persists the signed encrypted envelope before send and retries the same event ID after restart/reconnect. Positive NIP-01 OK means relay acceptance, not recipient delivery.
+- MQTT code is retained legacy implementation and is not an active Mesh transport or user-facing bridge.
 
 ## Known implementation gaps
 
-- Chat UI remains MVP: NIP-02 contacts are synced and shown in a contact list; selecting a contact filters local history to that peer. Manual recipient public-key entry remains available. Relay history backfill, full profile metadata/avatars and multi-device history sync are not complete.
-- Durable Nostr outbox retries are scheduled through WorkManager from `VolnaMeshApp`: one immediate one-time request and one periodic request (15-minute interval), both requiring a connected network and using exponential backoff. `NostrOutboxWorker` retries the persisted signed event JSON with the same event ID; it marks an item ACCEPTED only after a positive relay OK. This is relay acceptance, not recipient delivery. WorkManager timing is best-effort and may be deferred by Android background/battery constraints; force-stop halts scheduled work until the user launches the app again. `NostrOutboxProcessor` remains a dormant legacy class and is not part of the application runtime.
-- Relay ACK state is currently event-level acceptance; full per-relay delivery telemetry and richer permanent/transient rejection classification remain future work.
-- Relay history backfill, multi-device history sync, Blossom/NIP-96 media upload, WebRTC calls and complete identity onboarding/backup UI are not complete.
-- Mesh and Nostr functionality have not yet been physically validated on multiple Android devices.
-
-## CI and release status
-
-- CI status is evaluated against the exact current HEAD of PR #11. Check the live [PR checks](https://github.com/skainet045-code/VolnaMesh/pull/11) and [GitHub Actions runs](https://github.com/skainet045-code/VolnaMesh/actions); a green run on an older SHA is not evidence for the current branch.
-- The workflow covers hosted unit tests, lint, Debug APK, Release APK/AAB build and artifact upload. Hosted success does not validate physical BLE/Wi-Fi/PTT hardware, audio routing, radio range or live relay interoperability.
-- Each code or documentation commit that changes the branch head requires its own CI result on that exact head.
-- Release signing secrets/keystore were not configured in CI; the generated release APK/AAB are unsigned and are not ready for RuStore publication.
-- No production release is declared.
+- Nostr chat UI remains MVP. Relay history backfill, full profile metadata/avatars and multi-device history sync are incomplete.
+- Relay ACK state is event-level acceptance; detailed per-relay telemetry and richer permanent/transient rejection classification remain future work.
+- Blossom/NIP-96 media upload, WebRTC calls and complete identity onboarding/backup UI are incomplete.
+- Mesh and Nostr have not yet been physically validated across multiple Android devices.
 
 ## Required validation before release
 
-1. Live Nostr tests against more than one relay, including reconnect and relay rejection.
-2. Physical two-device Android test matrix for BLE/GATT, Wi-Fi Direct, PTT, audio, background restrictions and battery behavior.
-3. Configure protected release signing secrets outside the repository; build and verify signed APK/AAB and the signing certificate.
-4. Verify RuStore listing, permissions, privacy disclosures, screenshots and all claims against the actual release build.
-5. Code review and explicit approval before merging PR #11.
+1. **Android hardware:** test BLE/GATT discovery, reconnect and delivery; Wi-Fi Direct group formation/recovery; Coded PHY fallback; PTT/headsets/audio routing; screen-off/background/Doze/battery/process recreation; permissions and Android 8–15 across at least two OEM families. Record device models, OS builds, logs and reproducible results.
+2. **Nostr interoperability:** test live relays for WebSocket reconnect, timeout, rejection and duplicates; verify NIP-01 acceptance semantics; test NIP-17/NIP-59 with an independent client; verify outbox persistence/retry after restart and network loss.
+3. **Production signing:** create and securely back up the production keystore outside the repository. Configure all four protected GitHub Actions secrets: `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. Build signed APK/AAB and verify the signing certificate/fingerprint.
+4. **Distribution:** review RuStore listing, permissions, privacy disclosures, screenshots and claims against the actual signed release build.
+5. Attach signed artifacts and validation evidence to the release. Do not declare 1.0.0 publishable until all gates above are evidenced.
 
 ## Safety boundaries
 
 - Never commit keystore files, nsec/private keys, signing passwords or API secrets.
-- Do not treat a WebSocket send as relay acceptance, or relay acceptance as recipient delivery.
-- Do not route Nostr internet DMs through the offline Mesh transports.
-- Do not merge PR #11 or modify `main` without explicit authorization.
+- Never treat WebSocket send as relay acceptance or relay acceptance as recipient delivery.
+- Never route Nostr internet DMs through offline Mesh transports.
+- Hosted CI cannot validate radio range, microphone/speaker hardware, headset routing, OEM background behavior or live relay interoperability.
+- Do not claim production signing, hardware validation, Nostr interop validation or RuStore approval until actually completed.
