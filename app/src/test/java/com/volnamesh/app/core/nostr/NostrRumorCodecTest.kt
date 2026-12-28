@@ -6,8 +6,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.security.MessageDigest
 
+@RunWith(RobolectricTestRunner::class)
 class NostrRumorCodecTest {
     private val pubkey = "11".repeat(32)
     private val tags = listOf(listOf("p", "22".repeat(32)), listOf("subject", "hello"))
