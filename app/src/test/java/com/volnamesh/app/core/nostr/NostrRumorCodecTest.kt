@@ -51,6 +51,10 @@ class NostrRumorCodecTest {
         assertNull(NostrRumorCodec.parse(JSONObject(rumorJson()).put("created_at", -1).toString()))
         assertNull(NostrRumorCodec.parse(JSONObject(rumorJson()).put("kind", 65_536).toString()))
         assertNull(NostrRumorCodec.parse(JSONObject(rumorJson()).put("tags", "not-an-array").toString()))
+        assertNull(NostrRumorCodec.parse(JSONObject(rumorJson()).put("id", canonicalId().uppercase()).toString()))
+        assertNull(NostrRumorCodec.parse(JSONObject(rumorJson()).put("created_at", 1_700_000_000.5).toString()))
+        assertNull(NostrRumorCodec.parse(JSONObject(rumorJson()).put("kind", 14.5).toString()))
+        assertNull(NostrRumorCodec.parse(JSONObject(rumorJson()).put("content", 123).toString()))
     }
 
     @Test
