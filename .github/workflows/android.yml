@@ -60,6 +60,31 @@ jobs:
           set -o pipefail
           "$TOOLS_DIR/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
+      - name: Validate release signing configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          has_keystore=false
+          has_store_password=false
+          has_key_alias=false
+          has_key_password=false
+          [[ -z "$RELEASE_KEYSTORE_BASE64" ]] || has_keystore=true
+          [[ -z "$RELEASE_STORE_PASSWORD" ]] || has_store_password=true
+          [[ -z "$RELEASE_KEY_ALIAS" ]] || has_key_alias=true
+          [[ -z "$RELEASE_KEY_PASSWORD" ]] || has_key_password=true
+
+          if [[ "$has_keystore" == "true" ]]; then
+            if [[ "$has_store_password" != "true" || "$has_key_alias" != "true" || "$has_key_password" != "true" ]]; then
+              echo "::error::Release signing is partially configured. Set all four RELEASE_* GitHub Actions secrets or leave all four unset."
+              exit 1
+            fi
+          elif [[ "$has_store_password" == "true" || "$has_key_alias" == "true" || "$has_key_password" == "true" ]]; then
+            echo "::error::Release signing is partially configured. Set all four RELEASE_* GitHub Actions secrets or leave all four unset."
+            exit 1
+          else
+            echo "::notice::Release signing secrets are not configured; release artifacts will be unsigned."
+          fi
+
       - name: Prepare release keystore
         if: ${{ env.RELEASE_KEYSTORE_BASE64 != '' }}
         shell: bash
