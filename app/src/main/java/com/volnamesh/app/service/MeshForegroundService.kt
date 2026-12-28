@@ -202,7 +202,7 @@ class MeshForegroundService : Service() {
 
         val foregroundTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                (if (microphoneForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && microphoneForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
                 (if (locationForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
         } else {
             0
@@ -255,7 +255,7 @@ class MeshForegroundService : Service() {
         if (!serviceRunning) return
         val types = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
-                (if (microphoneForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && microphoneForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0) or
                 (if (locationForegroundEnabled) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0)
         } else 0
         ServiceCompat.startForeground(
