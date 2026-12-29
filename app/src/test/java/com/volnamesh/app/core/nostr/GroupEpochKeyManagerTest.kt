@@ -3,7 +3,10 @@ package com.volnamesh.app.core.nostr
 import androidx.room.Room
 import com.volnamesh.app.data.messenger.MessengerDatabase
 import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.coroutineScope
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -41,6 +44,20 @@ class GroupEpochKeyManagerTest {
         assertEquals(100L, stored.createdAtMillis)
     }
 
+    @Test fun concurrentCreationForSameEpochReturnsThePersistedWinnerToEveryCaller() = runBlocking {
+        val keys = coroutineScope {
+            (1..8).map {
+                async(Dispatchers.IO) {
+                    manager.createOrLoad(groupId, 7L, rosterHash, 700L + it)
+                }
+            }.map { it.await() }
+        }
+
+        assertEquals(1, keys.distinctBy { it.toList() }.size)
+        assertArrayEquals(keys.first(), manager.load(groupId, 7L, rosterHash))
+        assertEquals(1, database.messengerEventDao().getGroupEpochKeys(groupId).count { it.epoch == 7L })
+    }
+
     @Test fun loadReturnsNullForMissingAndListsAvailableEpochsNewestFirst() = runBlocking {
         assertNull(manager.load(groupId, 1L, rosterHash))
         manager.createOrLoad(groupId, 1L, rosterHash, 100L)
@@ -69,7 +86,7 @@ class GroupEpochKeyManagerTest {
     }
 
     private class TestCipher : LocalHistoryCipher {
-        private val ciphertexts = mutableMapOf<String, String>()
+        private val ciphertexts = java.util.concurrent.ConcurrentHashMap<String, String>()
         override fun encryptLocalHistory(plaintext: String): String {
             val encrypted = PREFIX + Base64.getEncoder().encodeToString(plaintext.toByteArray())
             ciphertexts[encrypted] = plaintext
