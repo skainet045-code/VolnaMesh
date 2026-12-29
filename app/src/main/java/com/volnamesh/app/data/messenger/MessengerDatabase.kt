@@ -18,15 +18,124 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MessengerContactBlockEntity::class,
         MessengerContactSyncStateEntity::class,
         MessengerGroupEntity::class,
-        MessengerGroupMemberEntity::class
+        MessengerGroupMemberEntity::class,
+        MessengerGroupInviteEntity::class,
+        MessengerGroupMessageEntity::class,
+        MessengerGroupEpochKeyEntity::class
     ],
-    version = 5,
+    version = 11,
     exportSchema = false
 )
 abstract class MessengerDatabase : RoomDatabase() {
     abstract fun messengerEventDao(): MessengerEventDao
 
     companion object {
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS msg_group_epoch_keys (
+                        groupId TEXT NOT NULL,
+                        epoch INTEGER NOT NULL,
+                        rosterHash TEXT NOT NULL,
+                        encryptedKey TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        PRIMARY KEY(groupId, epoch)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_msg_group_epoch_keys_groupId_createdAtMillis ON msg_group_epoch_keys(groupId, createdAtMillis)"
+                )
+            }
+        }
+
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE msg_groups ADD COLUMN localMembershipActive INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS msg_group_messages (
+                        messageId TEXT NOT NULL,
+                        groupId TEXT NOT NULL,
+                        senderPubkey TEXT NOT NULL,
+                        createdAtSeconds INTEGER NOT NULL,
+                        outgoing INTEGER NOT NULL,
+                        encryptedText TEXT NOT NULL,
+                        PRIMARY KEY(messageId)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_msg_group_messages_groupId_createdAtSeconds ON msg_group_messages(groupId, createdAtSeconds)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_msg_group_messages_senderPubkey ON msg_group_messages(senderPubkey)")
+            }
+        }
+
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "ALTER TABLE msg_groups ADD COLUMN membershipRevision INTEGER NOT NULL DEFAULT 1"
+                )
+            }
+        }
+
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE msg_group_invites RENAME TO msg_group_invites_legacy")
+                database.execSQL(
+                    """
+                    CREATE TABLE msg_group_invites (
+                        inviteId TEXT NOT NULL,
+                        groupId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        creatorPubkey TEXT NOT NULL,
+                        inviteePubkey TEXT NOT NULL,
+                        createdAtSeconds INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        PRIMARY KEY(inviteId)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    INSERT INTO msg_group_invites
+                    (inviteId, groupId, title, creatorPubkey, inviteePubkey, createdAtSeconds, status)
+                    SELECT 'legacy:' || groupId, groupId, title, creatorPubkey, inviteePubkey, createdAtSeconds, status
+                    FROM msg_group_invites_legacy
+                    """.trimIndent()
+                )
+                database.execSQL("DROP TABLE msg_group_invites_legacy")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_msg_group_invites_groupId ON msg_group_invites(groupId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_msg_group_invites_creatorPubkey_createdAtSeconds ON msg_group_invites(creatorPubkey, createdAtSeconds)")
+            }
+        }
+
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS msg_group_invites (
+                        groupId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        creatorPubkey TEXT NOT NULL,
+                        inviteePubkey TEXT NOT NULL,
+                        createdAtSeconds INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        PRIMARY KEY(groupId)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_msg_group_invites_creatorPubkey_createdAtSeconds ON msg_group_invites(creatorPubkey, createdAtSeconds)"
+                )
+            }
+        }
+
         val MIGRATION_4_5: Migration = object : Migration(4, 5) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL(

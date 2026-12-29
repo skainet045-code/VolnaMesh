@@ -32,7 +32,13 @@ object DatabaseModule {
                 MessengerDatabase.MIGRATION_1_2,
                 MessengerDatabase.MIGRATION_2_3,
                 MessengerDatabase.MIGRATION_3_4,
-                MessengerDatabase.MIGRATION_4_5
+                MessengerDatabase.MIGRATION_4_5,
+                MessengerDatabase.MIGRATION_5_6,
+                MessengerDatabase.MIGRATION_6_7,
+                MessengerDatabase.MIGRATION_7_8,
+                MessengerDatabase.MIGRATION_8_9,
+                MessengerDatabase.MIGRATION_9_10,
+                MessengerDatabase.MIGRATION_10_11
             )
             .build()
 
