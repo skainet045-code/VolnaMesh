@@ -92,6 +92,46 @@ fun NostrChatsScreen(
         ) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Контакты Nostr", style = MaterialTheme.typography.labelMedium, color = VolnaColors.CyberCyan)
+                OutlinedTextField(
+                    value = state.profileLookupInput,
+                    onValueChange = viewModel::updateProfileLookupInput,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Найти по npub или публичному ключу") },
+                    singleLine = true
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = viewModel::lookupPublicProfile,
+                        enabled = state.profileLookupInput.isNotBlank() && !state.profileLookupLoading
+                    ) {
+                        if (state.profileLookupLoading) {
+                            CircularProgressIndicator()
+                        } else {
+                            Text("Найти профиль")
+                        }
+                    }
+                }
+                state.profileLookupError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                state.profileLookup?.let { profile ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = VolnaColors.SurfaceElevated
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(profile.nickname, style = MaterialTheme.typography.titleMedium)
+                            if (profile.about.isNotBlank()) {
+                                Text(profile.about, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(profile.npub, style = MaterialTheme.typography.labelSmall, color = VolnaColors.TextSecondary)
+                            Button(onClick = viewModel::addLookedUpProfile) {
+                                Text("Сохранить контакт и открыть чат")
+                            }
+                        }
+                    }
+                }
                 if (state.contacts.isEmpty()) {
                     Text("Адресная книга пока пуста. Контакты синхронизируются из твоего списка NIP-02.", style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary)
                 } else {
