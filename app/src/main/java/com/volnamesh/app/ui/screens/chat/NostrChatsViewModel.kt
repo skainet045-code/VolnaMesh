@@ -46,6 +46,8 @@ data class NostrChatsUiState(
     val error: String? = null,
     val deliveryInfo: String? = null,
     val relayConnections: List<NostrRelayConnection> = emptyList(),
+    val pendingOutboxCount: Int = 0,
+    val relayAcceptedOutboxCount: Int = 0,
     val relayInput: String = "",
     val relayError: String? = null
 )
@@ -79,6 +81,14 @@ class NostrChatsViewModel @Inject constructor(
         viewModelScope.launch {
             eventDao.observeContacts().collect { contacts ->
                 mutableState.value = mutableState.value.copy(contacts = contacts)
+            }
+        }
+        viewModelScope.launch {
+            eventDao.observeOutboxStatusCounts().collect { counts ->
+                mutableState.value = mutableState.value.copy(
+                    pendingOutboxCount = counts.firstOrNull { it.status == "PENDING" }?.count ?: 0,
+                    relayAcceptedOutboxCount = counts.firstOrNull { it.status == "ACCEPTED" }?.count ?: 0
+                )
             }
         }
         viewModelScope.launch {
