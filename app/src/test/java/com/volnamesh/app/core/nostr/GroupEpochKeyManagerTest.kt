@@ -3,6 +3,8 @@ package com.volnamesh.app.core.nostr
 import androidx.room.Room
 import com.volnamesh.app.data.messenger.MessengerDatabase
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -45,16 +47,18 @@ class GroupEpochKeyManagerTest {
     }
 
     @Test fun concurrentCreationForSameEpochReturnsThePersistedWinnerToEveryCaller() = runBlocking {
+        val barrierCipher = BarrierCipher(parties = 8)
+        val concurrentManager = GroupEpochKeyManager(barrierCipher, database.messengerEventDao())
         val keys = coroutineScope {
             (1..8).map {
                 async(Dispatchers.IO) {
-                    manager.createOrLoad(groupId, 7L, rosterHash, 700L + it)
+                    concurrentManager.createOrLoad(groupId, 7L, rosterHash, 700L + it)
                 }
             }.map { it.await() }
         }
 
         assertEquals(1, keys.distinctBy { it.toList() }.size)
-        assertArrayEquals(keys.first(), manager.load(groupId, 7L, rosterHash))
+        assertArrayEquals(keys.first(), concurrentManager.load(groupId, 7L, rosterHash))
         assertEquals(1, database.messengerEventDao().getGroupEpochKeys(groupId).count { it.epoch == 7L })
     }
 
@@ -83,6 +87,26 @@ class GroupEpochKeyManagerTest {
         assertThrows(IllegalArgumentException::class.java) { runBlocking { manager.createOrLoad("bad", 1L, rosterHash) } }
         assertThrows(IllegalArgumentException::class.java) { runBlocking { manager.createOrLoad(groupId, 0L, rosterHash) } }
         assertThrows(IllegalArgumentException::class.java) { runBlocking { manager.createOrLoad(groupId, 1L, rosterHash, 0L) } }
+    }
+
+    private class BarrierCipher(parties: Int) : LocalHistoryCipher {
+        private val barrier = CountDownLatch(parties)
+        private val ciphertexts = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        override fun encryptLocalHistory(plaintext: String): String {
+            val encrypted = PREFIX + Base64.getEncoder().encodeToString(plaintext.toByteArray())
+            ciphertexts[encrypted] = plaintext
+            barrier.countDown()
+            check(barrier.await(10, TimeUnit.SECONDS)) {
+                "Concurrent key creators did not all reach the insert race"
+            }
+            return encrypted
+        }
+
+        override fun decryptLocalHistory(payload: String): String =
+            ciphertexts[payload] ?: error("Unknown or tampered local ciphertext")
+
+        companion object { const val PREFIX = "barrier-test-cipher:" }
     }
 
     private class TestCipher : LocalHistoryCipher {
