@@ -193,6 +193,8 @@ class BleMeshTransport(
         @Volatile var localHandshakeProof: ByteArray? = null
         @Volatile var handshakeStage: ClientHandshakeStage = ClientHandshakeStage.NOT_STARTED
         @Volatile var authenticated: Boolean = false
+        @Volatile var servicesDiscoveryStarted: Boolean = false
+        @Volatile var serviceDiscoveryFallbackJob: Job? = null
         @Volatile var handshakeTimeoutJob: Job? = null
         @Volatile var identityWriteFragments: List<ByteArray> = emptyList()
         @Volatile var identityWriteFragmentIndex: Int = 0
@@ -265,6 +267,8 @@ class BleMeshTransport(
         connectedGattPeers.values.toList().forEach { peer ->
             peer.handshakeTimeoutJob?.cancel()
             peer.handshakeTimeoutJob = null
+            peer.serviceDiscoveryFallbackJob?.cancel()
+            peer.serviceDiscoveryFallbackJob = null
             runCatching { peer.gatt.disconnect() }
             runCatching { peer.gatt.close() }
         }
@@ -484,6 +488,19 @@ class BleMeshTransport(
         val characteristic = peer.identityCharacteristic ?: return invalidatePeer(address, peer)
         if (!runCatching { peer.gatt.readCharacteristic(characteristic) }.getOrDefault(false)) {
             invalidatePeer(address, peer)
+        }
+    }
+
+    private fun startServiceDiscovery(peer: GattPeer) {
+        peer.serviceDiscoveryFallbackJob?.cancel()
+        peer.serviceDiscoveryFallbackJob = null
+        if (peer.servicesDiscoveryStarted) return
+        peer.servicesDiscoveryStarted = true
+        val started = runCatching { peer.gatt.discoverServices() }.getOrDefault(false)
+        if (!started) {
+            peer.servicesDiscoveryStarted = false
+            mutableDiagnosticMessage.value =
+                "BLE: Android не принял запрос обнаружения GATT-сервисов; повторите поиск устройств"
         }
     }
 
@@ -891,13 +908,28 @@ class BleMeshTransport(
         }
 
         override fun onScanFailed(errorCode: Int) {
+            mutableDiagnosticMessage.value = when (errorCode) {
+                ScanCallback.SCAN_FAILED_ALREADY_STARTED ->
+                    "BLE: сканирование уже запущено (код $errorCode)"
+                ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED ->
+                    "BLE: Android не зарегистрировал сканер; проверьте Bluetooth и разрешения (код $errorCode)"
+                ScanCallback.SCAN_FAILED_INTERNAL_ERROR ->
+                    "BLE: внутренняя ошибка сканера Android (код $errorCode)"
+                ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED ->
+                    "BLE: контроллер не поддерживает запрошенный режим сканирования (код $errorCode)"
+                else -> "BLE: сканирование остановлено с ошибкой Android (код $errorCode)"
+            }
             if (scanUsesExtendedPhy) {
                 // Some controllers advertise extended support but reject a particular scan configuration.
                 scanUsesExtendedPhy = false
                 runCatching {
                     scanner?.stopScan(this)
                     startLegacyScanning()
-                }.onFailure { scheduleScanRecovery() }
+                }.onFailure {
+                    mutableDiagnosticMessage.value =
+                        "BLE: не удалось перейти на обычное сканирование: ${it.message ?: it.javaClass.simpleName}"
+                    scheduleScanRecovery()
+                }
             } else {
                 scheduleScanRecovery()
             }
@@ -1070,6 +1102,8 @@ class BleMeshTransport(
                 return
             }
             if (status != BluetoothGatt.GATT_SUCCESS) {
+                mutableDiagnosticMessage.value =
+                    "BLE: GATT-соединение завершилось с ошибкой Android (код $status)"
                 val peer = connectedGattPeers[address]
                 if (peer?.gatt === gatt && peer.attemptId == attemptId) {
                     connectedGattPeers.remove(address, peer)
@@ -1091,8 +1125,25 @@ class BleMeshTransport(
                     return
                 }
                 releaseConnectionReservation(address, attemptId, finishAttempt = false)
-                runCatching { gatt.requestMtu(REQUESTED_MTU) }
-                runCatching { gatt.discoverServices() }
+                val mtuRequestStarted = runCatching { gatt.requestMtu(REQUESTED_MTU) }
+                    .getOrDefault(false)
+                if (!mtuRequestStarted) {
+                    // GATT allows only one outstanding client operation. Start service
+                    // discovery now only when MTU negotiation could not be queued.
+                    startServiceDiscovery(peer)
+                } else {
+                    // Some Android stacks accept requestMtu() but never deliver
+                    // onMtuChanged(). Do not leave this peer stuck before service discovery.
+                    peer.serviceDiscoveryFallbackJob?.cancel()
+                    peer.serviceDiscoveryFallbackJob = peerExpiryScope.launch {
+                        delay(MTU_DISCOVERY_FALLBACK_TIMEOUT_MS)
+                        if (running && connectedGattPeers[address] === peer) {
+                            mutableDiagnosticMessage.value =
+                                "BLE: Android не ответил на запрос MTU; продолжаем обнаружение сервисов с MTU по умолчанию"
+                            startServiceDiscovery(peer)
+                        }
+                    }
+                }
                 if (capabilities?.codedPhySupported == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     runCatching {
                         gatt.setPreferredPhy(
@@ -1127,6 +1178,11 @@ class BleMeshTransport(
             val characteristic = service?.getCharacteristic(PACKET_CHARACTERISTIC_UUID)
             val identityCharacteristic = service?.getCharacteristic(IDENTITY_CHARACTERISTIC_UUID)
             if (characteristic == null) {
+                mutableDiagnosticMessage.value = if (status == BluetoothGatt.GATT_SUCCESS) {
+                    "BLE: удалённое устройство не предоставляет VolnaMesh GATT service/packet characteristic"
+                } else {
+                    "BLE: Android не смог обнаружить GATT-сервисы (код $status)"
+                }
                 connectedGattPeers.remove(address, peer)
                 releaseConnectionReservation(address, attemptId, finishAttempt = true)
                 peer.pendingWrite?.complete(false)
@@ -1162,11 +1218,16 @@ class BleMeshTransport(
         override fun onMtuChanged(gatt: BluetoothGatt, mtu: Int, status: Int) {
             if (!connectionAttempts.isCurrent(address, attemptId)) return
             val peer = connectedGattPeers[address] ?: return
-            if (peer.gatt === gatt && peer.attemptId == attemptId &&
-                status == BluetoothGatt.GATT_SUCCESS
-            ) {
+            if (peer.gatt !== gatt || peer.attemptId != attemptId) return
+            if (status == BluetoothGatt.GATT_SUCCESS) {
                 peer.mtu = mtu
+            } else {
+                mutableDiagnosticMessage.value =
+                    "BLE: согласование MTU не удалось (код Android $status); продолжаем с MTU по умолчанию"
             }
+            // Do not race discoverServices() against requestMtu(): Android GATT clients
+            // generally serialize these operations and may reject the second one.
+            startServiceDiscovery(peer)
         }
 
         override fun onPhyUpdate(
@@ -1286,6 +1347,7 @@ class BleMeshTransport(
             }
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 serverPeers.add(device.address)
+                mutableDiagnosticMessage.value = null
                 runCatching { createServerIdentityHello() }
                     .onSuccess { serverIdentityHellos[device.address] = it }
                     .onFailure {
@@ -1293,6 +1355,10 @@ class BleMeshTransport(
                         runCatching { gattServer?.cancelConnection(device) }
                     }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    mutableDiagnosticMessage.value =
+                        "BLE: GATT-серверное соединение закрыто с ошибкой Android (код $status)"
+                }
                 serverPeers.remove(device.address)
                 serverIdentityHellos.remove(device.address)
                 serverHandshakeSessions.remove(device.address)
@@ -1323,8 +1389,15 @@ class BleMeshTransport(
             // Android's GATT server API expects the complete characteristic value here;
             // the offset is supplied separately so the stack can perform Read Blob responses.
             val status = if (validOffset) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                mutableDiagnosticMessage.value =
+                    "BLE: сервер не смог предоставить данные идентичности для рукопожатия"
+            }
             runCatching {
                 gattServer?.sendResponse(device, requestId, status, offset, fullValue)
+            }.onFailure {
+                mutableDiagnosticMessage.value =
+                    "BLE: Android не отправил GATT read response: ${it.message ?: it.javaClass.simpleName}"
             }
         }
 
@@ -1362,6 +1435,12 @@ class BleMeshTransport(
                 }
             }
 
+            if (responseStatus != BluetoothGatt.GATT_SUCCESS &&
+                characteristic.uuid == IDENTITY_CHARACTERISTIC_UUID
+            ) {
+                mutableDiagnosticMessage.value =
+                    "BLE: сервер отклонил сообщение рукопожатия; проверьте совместимость версий и криптографическую проверку пира"
+            }
             if (responseNeeded) {
                 runCatching {
                     gattServer?.sendResponse(
@@ -1376,8 +1455,13 @@ class BleMeshTransport(
         }
     }
 
-    private fun invalidatePeer(address: String, peer: GattPeer) {
+    private fun invalidatePeer(
+        address: String,
+        peer: GattPeer,
+        reason: String = "BLE: проверка идентичности Mesh-пира не завершилась"
+    ) {
         if (!connectedGattPeers.remove(address, peer)) return
+        mutableDiagnosticMessage.value = reason
         releaseConnectionReservation(address, peer.attemptId, finishAttempt = true)
         peer.handshakeTimeoutJob?.cancel()
         peer.handshakeTimeoutJob = null
@@ -1440,6 +1524,7 @@ class BleMeshTransport(
         private const val MAX_SOS_BEACON_PAYLOAD_BYTES = 64
         private const val SOS_FLAG = 0x01
         private const val GATT_WRITE_TIMEOUT_MS = 3_000L
+        private const val MTU_DISCOVERY_FALLBACK_TIMEOUT_MS = 2_000L
         private const val INCOMING_PACKET_CAPACITY = 64
     }
 }

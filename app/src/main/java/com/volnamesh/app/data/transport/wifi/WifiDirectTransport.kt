@@ -287,6 +287,7 @@ class WifiDirectTransport(
             manager.discoverPeers(activeChannel, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
                     if (started.get()) {
+                        mutableDiagnosticMessage.value = null
                         mutableState.value = if (hasConnectedPeerSocket()) {
                             TransportStatus.CONNECTED
                         } else {
@@ -296,7 +297,18 @@ class WifiDirectTransport(
                 }
 
                 override fun onFailure(reason: Int) {
-                    if (started.get()) mutableState.value = TransportStatus.DEGRADED
+                    if (!started.get()) return
+                    mutableDiagnosticMessage.value = when (reason) {
+                        WifiP2pManager.ERROR ->
+                            "Wi-Fi Direct: системная ошибка при запуске поиска устройств"
+                        WifiP2pManager.P2P_UNSUPPORTED ->
+                            "Wi-Fi Direct: устройство не поддерживает Wi-Fi P2P"
+                        WifiP2pManager.BUSY ->
+                            "Wi-Fi Direct: служба занята; повторите поиск позже"
+                        else ->
+                            "Wi-Fi Direct: Android отклонил запуск поиска (код $reason)"
+                    }
+                    mutableState.value = TransportStatus.DEGRADED
                 }
             })
         }
