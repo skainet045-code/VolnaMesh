@@ -36,6 +36,7 @@ data class NostrChatsUiState(
     val recipientPublicKey: String = "",
     val draft: String = "",
     val messages: List<NostrChatMessageUi> = emptyList(),
+    val conversations: List<NostrConversationPreview> = emptyList(),
     val contacts: List<MessengerContactEntity> = emptyList(),
     val profileLookupInput: String = "",
     val profileLookup: NostrPublicProfile? = null,
@@ -104,7 +105,10 @@ class NostrChatsViewModel @Inject constructor(
                         )
                     }.getOrNull()
                 }
-                mutableState.value = mutableState.value.copy(messages = messages)
+                mutableState.value = mutableState.value.copy(
+                    messages = messages,
+                    conversations = NostrConversationPreviewMapper.map(messages)
+                )
             }
         }
         viewModelScope.launch {
@@ -207,6 +211,14 @@ class NostrChatsViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun clearSelectedConversation() {
+        mutableState.value = mutableState.value.copy(
+            recipientPublicKey = "",
+            error = null,
+            deliveryInfo = null
+        )
     }
 
     fun selectContact(pubkey: String) {
