@@ -11,6 +11,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,6 +40,84 @@ class NostrIdentityStore @Inject constructor(
     @Synchronized
     fun exportPrivateKeyNsecForBackup(): String =
         NostrBech32.encodeNsec(loadOrCreateSecret())
+
+    /**
+     * Creates a portable, passphrase-encrypted backup. The Android Keystore key is
+     * deliberately not exported; only the 32-byte Nostr secret is encrypted for transfer.
+     * The caller must obtain explicit user confirmation before exposing the result.
+     */
+    @Synchronized
+    fun createEncryptedBackup(passphrase: CharArray): String {
+        require(passphrase.size >= MIN_BACKUP_PASSPHRASE_LENGTH) {
+            "Backup passphrase must contain at least 12 characters"
+        }
+        val secret = loadOrCreateSecret()
+        val salt = ByteArray(BACKUP_SALT_BYTES).also(random::nextBytes)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(
+            Cipher.ENCRYPT_MODE,
+            deriveBackupKey(passphrase, salt),
+            GCMParameterSpec(TAG_BITS, ByteArray(IV_BYTES).also(random::nextBytes))
+        )
+        val encrypted = cipher.iv + cipher.doFinal(secret)
+        val payload = BACKUP_MAGIC + byteArrayOf(BACKUP_VERSION.toByte()) + salt + encrypted
+        return BACKUP_PREFIX + Base64.encodeToString(payload, Base64.NO_WRAP)
+    }
+
+    /**
+     * Restores a previously exported backup atomically after AES-GCM authentication
+     * and secp256k1 secret validation. Existing identity is unchanged on any failure.
+     */
+    @Synchronized
+    fun restoreEncryptedBackup(backup: String, passphrase: CharArray) {
+        require(passphrase.size >= MIN_BACKUP_PASSPHRASE_LENGTH) {
+            "Backup passphrase must contain at least 12 characters"
+        }
+        require(backup.startsWith(BACKUP_PREFIX)) { "Unsupported backup format" }
+        val packed = Base64.decode(backup.removePrefix(BACKUP_PREFIX), Base64.NO_WRAP)
+        val headerSize = BACKUP_MAGIC.size + 1 + BACKUP_SALT_BYTES
+        require(packed.size == headerSize + IV_BYTES + 32 + TAG_BYTES / 8) {
+            "Backup data is incomplete or invalid"
+        }
+        require(packed.copyOfRange(0, BACKUP_MAGIC.size).contentEquals(BACKUP_MAGIC)) {
+            "Invalid backup header"
+        }
+        require(packed[BACKUP_MAGIC.size].toInt() == BACKUP_VERSION) {
+            "Unsupported backup version"
+        }
+        val saltStart = BACKUP_MAGIC.size + 1
+        val salt = packed.copyOfRange(saltStart, saltStart + BACKUP_SALT_BYTES)
+        val encrypted = packed.copyOfRange(saltStart + BACKUP_SALT_BYTES, packed.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            deriveBackupKey(passphrase, salt),
+            GCMParameterSpec(TAG_BITS, encrypted.copyOfRange(0, IV_BYTES))
+        )
+        val secret = cipher.doFinal(encrypted.copyOfRange(IV_BYTES, encrypted.size))
+        require(secret.size == 32) { "Invalid Nostr secret in backup" }
+        NostrSchnorr.publicKey(secret)
+
+        val localCipher = Cipher.getInstance(TRANSFORMATION)
+        localCipher.init(Cipher.ENCRYPT_MODE, getOrCreateEncryptionKey())
+        val locallyEncrypted = localCipher.iv + localCipher.doFinal(secret)
+        check(
+            preferences.edit()
+                .putString(SECRET_KEY, Base64.encodeToString(locallyEncrypted, Base64.NO_WRAP))
+                .commit()
+        ) { "Unable to save restored Nostr identity" }
+    }
+
+    private fun deriveBackupKey(passphrase: CharArray, salt: ByteArray): SecretKey {
+        val spec = PBEKeySpec(passphrase, salt, BACKUP_PBKDF2_ITERATIONS, 256)
+        return try {
+            val encoded = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec).encoded
+            javax.crypto.spec.SecretKeySpec(encoded, "AES")
+        } finally {
+            spec.clearPassword()
+        }
+    }
 
     @Synchronized
     fun signEventId(eventId32: ByteArray): ByteArray =
@@ -180,5 +260,11 @@ class NostrIdentityStore @Inject constructor(
         const val IV_BYTES = 12
         const val TAG_BITS = 128
         const val TAG_BYTES = TAG_BITS
+        const val BACKUP_PREFIX = "VOLNAMESH-KEY-BACKUP-V1:"
+        const val BACKUP_VERSION = 1
+        const val BACKUP_SALT_BYTES = 16
+        const val BACKUP_PBKDF2_ITERATIONS = 310_000
+        const val MIN_BACKUP_PASSPHRASE_LENGTH = 12
+        val BACKUP_MAGIC = byteArrayOf(0x56, 0x4D, 0x42, 0x4B)
     }
 }
