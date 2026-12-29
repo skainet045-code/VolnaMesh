@@ -505,4 +505,44 @@ class MessengerEventDaoTest {
         assertTrue(dao.getGroupMembers(groupId).none { it.pubkey == local })
     }
 
+
+    @Test
+    fun groupEpochKeysAreUniquePerGroupAndEpochAndFirstCiphertextWins() = runBlocking {
+        val groupId = "a".repeat(64)
+        val otherGroupId = "b".repeat(64)
+        val first = MessengerGroupEpochKeyEntity(
+            groupId, 1L, "c".repeat(64), "encrypted-key-one", 10L
+        )
+        val conflicting = first.copy(
+            rosterHash = "d".repeat(64),
+            encryptedKey = "encrypted-key-two",
+            createdAtMillis = 20L
+        )
+
+        assertTrue(dao.insertGroupEpochKey(first) > 0L)
+        assertEquals(-1L, dao.insertGroupEpochKey(conflicting))
+        assertTrue(
+            dao.insertGroupEpochKey(first.copy(groupId = otherGroupId)) > 0L
+        )
+
+        assertEquals(first, dao.findGroupEpochKey(groupId, 1L))
+        assertEquals("encrypted-key-one", dao.findGroupEpochKey(groupId, 1L)?.encryptedKey)
+        assertEquals(null, dao.findGroupEpochKey(groupId, 2L))
+        assertEquals(1, dao.getGroupEpochKeys(otherGroupId).size)
+    }
+
+    @Test
+    fun groupEpochKeysAreListedNewestFirstAndRemainScopedToTheirGroup() = runBlocking {
+        val groupId = "e".repeat(64)
+        val otherGroupId = "f".repeat(64)
+        val hash = "1".repeat(64)
+        dao.insertGroupEpochKey(MessengerGroupEpochKeyEntity(groupId, 1L, hash, "cipher-1", 10L))
+        dao.insertGroupEpochKey(MessengerGroupEpochKeyEntity(groupId, 3L, hash, "cipher-3", 30L))
+        dao.insertGroupEpochKey(MessengerGroupEpochKeyEntity(groupId, 2L, hash, "cipher-2", 20L))
+        dao.insertGroupEpochKey(MessengerGroupEpochKeyEntity(otherGroupId, 9L, hash, "other", 40L))
+
+        assertEquals(listOf(3L, 2L, 1L), dao.getGroupEpochKeys(groupId).map { it.epoch })
+        assertEquals(listOf(9L), dao.getGroupEpochKeys(otherGroupId).map { it.epoch })
+    }
+
 }
