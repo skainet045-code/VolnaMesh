@@ -131,6 +131,7 @@ class BleMeshTransport(
     private val connectingAddresses = ConcurrentHashMap.newKeySet<String>()
     private val connectionReservationLock = Any()
     private val connectionAttempts = BleConnectionAttemptRegistry()
+    private val reconnectBackoff = BleReconnectBackoff()
     private val serverPeers = ConcurrentHashMap.newKeySet<String>()
     private val discoveredAddresses = ConcurrentHashMap.newKeySet<String>()
     private val sosBeaconLastSeen = ConcurrentHashMap<String, Long>()
@@ -196,6 +197,7 @@ class BleMeshTransport(
         @Volatile var servicesDiscoveryStarted: Boolean = false
         @Volatile var serviceDiscoveryFallbackJob: Job? = null
         @Volatile var handshakeTimeoutJob: Job? = null
+        @Volatile var connectionTimeoutJob: Job? = null
         @Volatile var identityWriteFragments: List<ByteArray> = emptyList()
         @Volatile var identityWriteFragmentIndex: Int = 0
         @Volatile var pendingWrite: CompletableDeferred<Boolean>? = null
@@ -267,6 +269,8 @@ class BleMeshTransport(
         connectedGattPeers.values.toList().forEach { peer ->
             peer.handshakeTimeoutJob?.cancel()
             peer.handshakeTimeoutJob = null
+            peer.connectionTimeoutJob?.cancel()
+            peer.connectionTimeoutJob = null
             peer.serviceDiscoveryFallbackJob?.cancel()
             peer.serviceDiscoveryFallbackJob = null
             runCatching { peer.gatt.disconnect() }
@@ -276,6 +280,7 @@ class BleMeshTransport(
         synchronized(connectionReservationLock) {
             connectingAddresses.clear()
             connectionAttempts.clear()
+            reconnectBackoff.clear()
         }
         serverPeers.clear()
         serverIdentityHellos.clear()
@@ -1017,6 +1022,7 @@ class BleMeshTransport(
     }
 
     private fun connectToDevice(device: BluetoothDevice) {
+        if (!reconnectBackoff.canAttempt(device.address, SystemClock.elapsedRealtime())) return
         val attemptId = synchronized(connectionReservationLock) {
             if (!running ||
                 connectedGattPeers.containsKey(device.address) ||
@@ -1036,6 +1042,7 @@ class BleMeshTransport(
                 BluetoothDevice.TRANSPORT_LE
             )
             if (gatt == null) {
+                reconnectBackoff.recordFailure(device.address, SystemClock.elapsedRealtime())
                 releaseConnectionReservation(device.address, attemptId, finishAttempt = true)
                 return
             }
@@ -1064,8 +1071,22 @@ class BleMeshTransport(
                 updatePeerCount()
                 return
             }
+            registeredPeer.connectionTimeoutJob?.cancel()
+            registeredPeer.connectionTimeoutJob = peerExpiryScope.launch {
+                delay(GATT_AUTHENTICATION_TIMEOUT_MS)
+                if (running && connectedGattPeers[device.address] === registeredPeer &&
+                    !registeredPeer.authenticated
+                ) {
+                    invalidatePeer(
+                        device.address,
+                        registeredPeer,
+                        "BLE: не удалось завершить GATT-соединение и проверку идентичности за отведённое время"
+                    )
+                }
+            }
             updatePeerCount()
         } catch (_: Exception) {
+            reconnectBackoff.recordFailure(device.address, SystemClock.elapsedRealtime())
             releaseConnectionReservation(device.address, attemptId, finishAttempt = true)
         }
     }
@@ -1094,6 +1115,8 @@ class BleMeshTransport(
                 val peer = connectedGattPeers[address]
                 if (peer?.gatt === gatt) {
                     connectedGattPeers.remove(address, peer)
+                    peer.connectionTimeoutJob?.cancel()
+                    peer.connectionTimeoutJob = null
                     peer.pendingWrite?.complete(false)
                 }
                 releaseConnectionReservation(address, attemptId, finishAttempt = true)
@@ -1102,11 +1125,14 @@ class BleMeshTransport(
                 return
             }
             if (status != BluetoothGatt.GATT_SUCCESS) {
+                reconnectBackoff.recordFailure(address, SystemClock.elapsedRealtime())
                 mutableDiagnosticMessage.value =
                     "BLE: GATT-соединение завершилось с ошибкой Android (код $status)"
                 val peer = connectedGattPeers[address]
                 if (peer?.gatt === gatt && peer.attemptId == attemptId) {
                     connectedGattPeers.remove(address, peer)
+                    peer.connectionTimeoutJob?.cancel()
+                    peer.connectionTimeoutJob = null
                     peer.pendingWrite?.complete(false)
                 }
                 releaseConnectionReservation(address, attemptId, finishAttempt = true)
@@ -1155,9 +1181,12 @@ class BleMeshTransport(
                 }
                 updatePeerCount()
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                reconnectBackoff.recordFailure(address, SystemClock.elapsedRealtime())
                 val peer = connectedGattPeers[address]
                 if (peer?.gatt === gatt && peer.attemptId == attemptId) {
                     connectedGattPeers.remove(address, peer)
+                    peer.connectionTimeoutJob?.cancel()
+                    peer.connectionTimeoutJob = null
                     peer.pendingWrite?.complete(false)
                 }
                 releaseConnectionReservation(address, attemptId, finishAttempt = true)
@@ -1177,15 +1206,23 @@ class BleMeshTransport(
             }
             val characteristic = service?.getCharacteristic(PACKET_CHARACTERISTIC_UUID)
             val identityCharacteristic = service?.getCharacteristic(IDENTITY_CHARACTERISTIC_UUID)
-            if (characteristic == null) {
+            if (characteristic == null || identityCharacteristic == null) {
                 mutableDiagnosticMessage.value = if (status == BluetoothGatt.GATT_SUCCESS) {
-                    "BLE: удалённое устройство не предоставляет VolnaMesh GATT service/packet characteristic"
+                    "BLE: удалённое устройство не предоставляет обязательные VolnaMesh GATT packet/identity characteristics"
                 } else {
                     "BLE: Android не смог обнаружить GATT-сервисы (код $status)"
                 }
                 connectedGattPeers.remove(address, peer)
+                reconnectBackoff.recordFailure(address, SystemClock.elapsedRealtime())
                 releaseConnectionReservation(address, attemptId, finishAttempt = true)
+                peer.handshakeTimeoutJob?.cancel()
+                peer.handshakeTimeoutJob = null
+                peer.connectionTimeoutJob?.cancel()
+                peer.connectionTimeoutJob = null
+                peer.serviceDiscoveryFallbackJob?.cancel()
+                peer.serviceDiscoveryFallbackJob = null
                 peer.pendingWrite?.complete(false)
+                peer.pendingWrite = null
                 runCatching { gatt.disconnect() }
                 runCatching { gatt.close() }
                 updatePeerCount()
@@ -1274,6 +1311,9 @@ class BleMeshTransport(
                             invalidatePeer(address, peer)
                         } else {
                             peer.authenticated = true
+                            peer.connectionTimeoutJob?.cancel()
+                            peer.connectionTimeoutJob = null
+                            reconnectBackoff.recordSuccess(address)
                             peer.handshakeStage = ClientHandshakeStage.COMPLETE
                             peer.handshakeTimeoutJob?.cancel()
                             peer.handshakeTimeoutJob = null
@@ -1461,10 +1501,13 @@ class BleMeshTransport(
         reason: String = "BLE: проверка идентичности Mesh-пира не завершилась"
     ) {
         if (!connectedGattPeers.remove(address, peer)) return
+        reconnectBackoff.recordFailure(address, SystemClock.elapsedRealtime())
         mutableDiagnosticMessage.value = reason
         releaseConnectionReservation(address, peer.attemptId, finishAttempt = true)
         peer.handshakeTimeoutJob?.cancel()
         peer.handshakeTimeoutJob = null
+        peer.connectionTimeoutJob?.cancel()
+        peer.connectionTimeoutJob = null
         peer.pendingWrite?.complete(false)
         peer.pendingWrite = null
         runCatching { peer.gatt.disconnect() }
@@ -1492,6 +1535,7 @@ class BleMeshTransport(
     private fun closeGattPeers() {
         connectedGattPeers.values.forEach { peer ->
             peer.handshakeTimeoutJob?.cancel()
+            peer.connectionTimeoutJob?.cancel()
             peer.pendingWrite?.complete(false)
             runCatching { peer.gatt.close() }
         }
@@ -1513,6 +1557,7 @@ class BleMeshTransport(
 
         private const val NODE_ID_BYTES = 8
         private const val PEER_STALE_AFTER_MS = 30_000L
+        private const val GATT_AUTHENTICATION_TIMEOUT_MS = 25_000L
         private const val SCAN_RETRY_INITIAL_DELAY_MS = 1_000L
         private const val SCAN_RETRY_MAX_DELAY_MS = 15_000L
         private const val PEER_EXPIRY_INTERVAL_MS = 5_000L
