@@ -1,36 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-
-    <!-- Layered strokes create a restrained cyan glow without raster assets. -->
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M22,54 C32,36 43,36 54,54 C65,72 76,72 86,54 C76,36 65,36 54,54 C43,72 32,72 22,54"
-        android:strokeColor="#3329DFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="15" />
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M22,54 C32,36 43,36 54,54 C65,72 76,72 86,54 C76,36 65,36 54,54 C43,72 32,72 22,54"
-        android:strokeColor="#9929DFFF"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="9" />
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M22,54 C32,36 43,36 54,54 C65,72 76,72 86,54 C76,36 65,36 54,54 C43,72 32,72 22,54"
-        android:strokeColor="#D8E8F0"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="5.5" />
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M25,52 C34,39 43,40 54,55 C65,70 74,69 83,52"
-        android:strokeColor="#FF29DFFF"
-        android:strokeLineCap="round"
-        android:strokeWidth="1.5" />
-</vector>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/ic_launcher_art"
+    android:gravity="fill" />

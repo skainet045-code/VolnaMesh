@@ -1,5 +1,6 @@
 package com.volnamesh.app.data.messenger
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -17,5 +18,7 @@ data class MessengerGroupEntity(
     val title: String,
     val creatorPubkey: String,
     val createdAtMillis: Long,
-    val updatedAtMillis: Long
+    val updatedAtMillis: Long,
+    @ColumnInfo(defaultValue = "1") val membershipRevision: Long = 1L,
+    @ColumnInfo(defaultValue = "1") val localMembershipActive: Boolean = true
 )

@@ -174,6 +174,109 @@ fun NostrChatsScreen(
                 }
             }
         }
+        if (state.pendingGroupInvites.isNotEmpty()) {
+            Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), color = VolnaColors.SurfaceCard) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Входящие приглашения", style = MaterialTheme.typography.labelMedium, color = VolnaColors.CyberCyan)
+                    state.pendingGroupInvites.forEach { invite ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(invite.title, style = MaterialTheme.typography.titleSmall)
+                            Text("Создатель: ${invite.creatorPubkey.take(16)}…", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { viewModel.acceptGroupInvite(invite.inviteId) }) { Text("Принять") }
+                                TextButton(onClick = { viewModel.rejectGroupInvite(invite.inviteId) }) { Text("Отклонить") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = VolnaColors.SurfaceCard
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Группы", style = MaterialTheme.typography.labelMedium, color = VolnaColors.CyberCyan)
+                OutlinedTextField(
+                    value = state.groupTitleInput,
+                    onValueChange = viewModel::updateGroupTitle,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Название новой группы") },
+                    singleLine = true
+                )
+                Button(onClick = viewModel::createGroup, enabled = state.groupTitleInput.isNotBlank()) { Text("Создать группу") }
+                if (state.groups.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.groups.forEach { group ->
+                            val selected = state.selectedGroupId == group.groupId
+                            Surface(
+                                modifier = Modifier.clickable { viewModel.selectGroup(group.groupId) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) VolnaColors.CyberCyan.copy(alpha = 0.18f) else VolnaColors.SurfaceElevated
+                            ) {
+                                Text(group.title, modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp), color = if (selected) VolnaColors.CyberCyan else VolnaColors.TextPrimary)
+                            }
+                        }
+                    }
+                } else {
+                    Text("Пока нет групп. Создай первую группу.", style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary)
+                }
+                val selectedGroup = state.groups.firstOrNull { it.groupId == state.selectedGroupId }
+                if (selectedGroup != null) {
+                    Text("Участники · " + selectedGroup.title + " · " + state.groupMembers.size + " · версия состава " + selectedGroup.membershipRevision, style = MaterialTheme.typography.labelMedium)
+                    if (!selectedGroup.localMembershipActive) {
+                        Text("Твоё членство отозвано создателем. Новые сообщения этой группы заблокированы.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    state.groupMembers.forEach { member ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(member.pubkey.take(16) + "… · " + member.role, style = MaterialTheme.typography.bodySmall)
+                            if (selectedGroup.localMembershipActive && selectedGroup.creatorPubkey == state.publicKey && member.pubkey != selectedGroup.creatorPubkey) {
+                                TextButton(onClick = { viewModel.removeGroupMember(member.pubkey) }) { Text("Удалить") }
+                            }
+                        }
+                    }
+                    Text("Сообщения группы", style = MaterialTheme.typography.labelMedium, color = VolnaColors.CyberCyan)
+                    if (state.groupMessages.isEmpty()) {
+                        Text("Пока нет групповых сообщений.", style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary)
+                    } else {
+                        state.groupMessages.takeLast(8).forEach { message ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                Text(
+                                    (if (message.outgoing) "Ты" else message.senderPubkey.take(12) + "…") + " · " +
+                                        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.createdAtSeconds * 1000L)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VolnaColors.CyberCyan
+                                )
+                                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = state.groupDraft,
+                        onValueChange = viewModel::updateGroupDraft,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Сообщение в группу") },
+                        maxLines = 3
+                    )
+                    Button(
+                        onClick = viewModel::sendGroupMessage,
+                        enabled = selectedGroup.localMembershipActive && !state.sending && state.groupDraft.isNotBlank() && state.groupMembers.any { it.pubkey == state.publicKey }
+                    ) { Text("Отправить в группу") }
+                    OutlinedTextField(
+                        value = state.groupMemberInput,
+                        onValueChange = viewModel::updateGroupMemberInput,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Публичный ключ участника (hex)") },
+                        singleLine = true
+                    )
+                    Button(onClick = viewModel::sendGroupInvite, enabled = selectedGroup.localMembershipActive && selectedGroup.creatorPubkey == state.publicKey && state.groupMemberInput.length == 64) { Text("Отправить приглашение") }
+                }
+                state.groupInviteStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = VolnaColors.TextSecondary) }
+                state.groupError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                Text("Групповой текст передаётся отдельными зашифрованными NIP-17 сообщениями каждому участнику. Это не общий групповой ключ: смена ключей, подтверждения доставки/прочтения и синхронизация истории ещё не реализованы.", style = MaterialTheme.typography.labelSmall, color = VolnaColors.TextSecondary)
+            }
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp),
