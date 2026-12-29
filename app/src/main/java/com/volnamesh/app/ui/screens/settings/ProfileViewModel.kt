@@ -27,6 +27,8 @@ data class ProfileUiState(
     val publicAbout: String = "",
     val profilePublishStatus: String? = null,
     val publicNpub: String = "",
+    val encryptedBackup: String = "",
+    val backupStatus: String? = null,
     val error: String? = null,
     val saved: Boolean = false,
     val batteryOptimizationIgnored: Boolean = false,
@@ -159,6 +161,45 @@ class ProfileViewModel @Inject constructor(
                     error = it.message ?: "Не удалось сохранить ник"
                 )
             }
+    }
+
+    fun createEncryptedIdentityBackup(passphrase: String) {
+        val secret = passphrase.toCharArray()
+        runCatching { nostrIdentityStore.createEncryptedBackup(secret) }
+            .onSuccess { backup ->
+                mutableState.value = mutableState.value.copy(
+                    encryptedBackup = backup,
+                    backupStatus = "Зашифрованная резервная копия создана. Сохраните её вне телефона.",
+                    error = null
+                )
+            }
+            .onFailure {
+                mutableState.value = mutableState.value.copy(
+                    backupStatus = null,
+                    error = it.message ?: "Не удалось создать резервную копию"
+                )
+            }
+            .also { secret.fill('\u0000') }
+    }
+
+    fun restoreEncryptedIdentityBackup(backup: String, passphrase: String) {
+        val secret = passphrase.toCharArray()
+        runCatching { nostrIdentityStore.restoreEncryptedBackup(backup.trim(), secret) }
+            .onSuccess {
+                mutableState.value = mutableState.value.copy(
+                    publicNpub = nostrIdentityStore.publicKeyNpub(),
+                    encryptedBackup = "",
+                    backupStatus = "Аккаунт восстановлен. Проверьте совпадение публичного npub.",
+                    error = null
+                )
+            }
+            .onFailure {
+                mutableState.value = mutableState.value.copy(
+                    backupStatus = null,
+                    error = it.message ?: "Не удалось восстановить аккаунт"
+                )
+            }
+            .also { secret.fill('\u0000') }
     }
 
     fun publishPublicProfile() {
