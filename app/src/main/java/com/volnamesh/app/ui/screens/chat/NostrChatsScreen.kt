@@ -204,37 +204,110 @@ fun NostrChatsScreen(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (visibleMessages.isEmpty()) {
+            if (state.recipientPublicKey.length == 64) {
                 item {
-                    Text(
-                        if (state.recipientPublicKey.length == 64) "В этой переписке пока нет сообщений." else "Сообщений пока нет. Входящие сообщения появятся здесь, пока приложение запущено.",
-                        color = VolnaColors.TextSecondary,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                    TextButton(onClick = viewModel::clearSelectedConversation) {
+                        Text("← Все чаты")
+                    }
                 }
-            }
-            items(visibleMessages, key = { it.id }) { message ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start
-                ) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(0.88f),
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (message.outgoing) VolnaColors.CyberCyan.copy(alpha = 0.12f) else VolnaColors.SurfaceCard
+                if (visibleMessages.isEmpty()) {
+                    item {
+                        Text(
+                            "В этой переписке пока нет сообщений.",
+                            color = VolnaColors.TextSecondary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+                items(visibleMessages, key = { it.id }) { message ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start
                     ) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(
-                                if (message.outgoing) "ТЫ" else message.peerPubkey.take(12) + "…",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = VolnaColors.CyberCyan
-                            )
-                            Text(message.text, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.createdAtSeconds * 1000L)),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = VolnaColors.TextSecondary
-                            )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(0.88f),
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (message.outgoing) VolnaColors.CyberCyan.copy(alpha = 0.12f) else VolnaColors.SurfaceCard
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(
+                                    if (message.outgoing) "ТЫ" else message.peerPubkey.take(12) + "…",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VolnaColors.CyberCyan
+                                )
+                                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.createdAtSeconds * 1000L)),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VolnaColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (state.conversations.isEmpty()) {
+                    item {
+                        Text(
+                            "Пока нет переписок. Выбери контакт или введи публичный ключ, чтобы начать новый чат.",
+                            color = VolnaColors.TextSecondary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+                items(state.conversations, key = { it.peerPubkey }) { conversation ->
+                    val contact = state.contacts.firstOrNull {
+                        it.pubkey.equals(conversation.peerPubkey, ignoreCase = true)
+                    }
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            viewModel.selectContact(conversation.peerPubkey)
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = VolnaColors.SurfaceCard
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    contact?.petname?.takeIf { it.isNotBlank() }
+                                        ?: conversation.peerPubkey.take(16) + "…",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = VolnaColors.TextPrimary
+                                )
+                                Text(
+                                    (if (conversation.latestMessage.outgoing) "Вы: " else "") +
+                                        conversation.latestMessage.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = VolnaColors.TextSecondary,
+                                    maxLines = 2
+                                )
+                                Text(
+                                    conversation.peerPubkey,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VolnaColors.TextSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                            Column {
+                                Text(
+                                    SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(
+                                        Date(conversation.latestMessage.createdAtSeconds * 1000L)
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VolnaColors.TextSecondary
+                                )
+                                Text(
+                                    "${conversation.messageCount} сообщ.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VolnaColors.CyberCyan
+                                )
+                            }
                         }
                     }
                 }
