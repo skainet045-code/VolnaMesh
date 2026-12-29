@@ -330,12 +330,13 @@ class PttAudioRecorder(
                             // If this status write fails, the durable outbox safely retries the packet.
                             runCatching { voiceNotePacketStore.markTransportAccepted(packet.packetId) }
                         }
-                        if (mode != CaptureMode.VOICE_NOTE) {
-                            check(delivered) {
-                                val reason = transportManager.sendDiagnostic.value
-                                    ?: "Проверьте подключение Mesh-пира и повторите передачу."
-                                "Не удалось передать аудиокадр " + (frameSequence + 1) + ": " + reason
-                            }
+                        if (mode == CaptureMode.PUSH_TO_TALK && !delivered) {
+                            // Live PTT must not terminate the whole capture session because
+                            // one radio write failed. Keep the original sequence number gap,
+                            // count the lost frame for adaptive bitrate/quality feedback, and
+                            // immediately try the next fresh frame. This avoids replaying stale
+                            // speech after a reconnect and lets the receiver apply FEC/PLC.
+                            mutableDroppedFrameCount.update { count -> count + 1L }
                         }
                         if (useHdOpus) {
                             val sendLatency = SystemClock.elapsedRealtime() - sendStartedAt
