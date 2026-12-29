@@ -11,6 +11,9 @@ import com.volnamesh.app.core.nostr.NostrGroupInviteResponse
 import com.volnamesh.app.core.nostr.NostrGroupInviteResponseCodec
 import com.volnamesh.app.core.nostr.GroupEpochKeyManager
 import com.volnamesh.app.core.nostr.NostrGroupEpochKeyBundleCodec
+import com.volnamesh.app.core.nostr.NostrGroupEpochKeyBundle
+import com.volnamesh.app.core.nostr.NostrGroupEpochKeyEnvelope
+import com.volnamesh.app.core.nostr.NostrGroupRosterDigest
 import com.volnamesh.app.core.nostr.NostrGroupRosterCodec
 import com.volnamesh.app.core.nostr.NostrGroupRosterSnapshot
 import com.volnamesh.app.core.nostr.NostrGroupRosterMember
@@ -268,12 +271,17 @@ class NostrChatsViewModel @Inject constructor(
     }
 
 
+    /**
+     * Rotate the shared epoch key whenever membership changes and deliver a
+     * recipient-bound bundle (roster + key) over each member's NIP-17 channel.
+     */
     private fun publishGroupRosterSnapshot(groupId: String) {
         viewModelScope.launch {
             val group = eventDao.findGroup(groupId) ?: return@launch
             val self = identityStore.publicKeyHex()
-            if (group.creatorPubkey != self) return@launch
+            if (group.creatorPubkey != self || !group.localMembershipActive) return@launch
             val members = eventDao.getGroupMembers(groupId)
+            if (members.none { it.pubkey == self && it.role == ROLE_OWNER }) return@launch
             val snapshot = NostrGroupRosterSnapshot(
                 groupId = group.groupId,
                 title = group.title,
@@ -281,24 +289,45 @@ class NostrChatsViewModel @Inject constructor(
                 revision = group.membershipRevision,
                 members = members.map { NostrGroupRosterMember(it.pubkey, it.role) }
             )
-            val payload = NostrGroupRosterCodec.encode(snapshot)
-            members.asSequence()
-                .map { it.pubkey }
-                .filter { it != self }
-                .toList()
-                .chunked(8)
-                .forEach { recipients ->
-                    coroutineScope {
-                        recipients.map { recipient ->
-                            async {
-                                runCatching { sender.sendMessage(recipient, payload) }
+            val rosterHash = NostrGroupRosterDigest.compute(snapshot)
+            val rawKey = groupEpochKeyManager.createOrLoad(group.groupId, group.membershipRevision, rosterHash)
+            val keyBase64 = java.util.Base64.getEncoder().encodeToString(rawKey)
+            rawKey.fill(0)
+            val recipients = members.asSequence().map { it.pubkey }.filter { it != self }.toList()
+            val results = recipients.chunked(8).flatMap { batch ->
+                coroutineScope {
+                    batch.map { recipient ->
+                        async {
+                            runCatching {
+                                val bundle = NostrGroupEpochKeyBundle(
+                                    roster = snapshot,
+                                    epochKey = NostrGroupEpochKeyEnvelope(
+                                        groupId = group.groupId,
+                                        creatorPubkey = self,
+                                        recipientPubkey = recipient,
+                                        epoch = group.membershipRevision,
+                                        rosterHash = rosterHash,
+                                        keyBase64 = keyBase64,
+                                        createdAtSeconds = System.currentTimeMillis() / 1000L
+                                    )
+                                )
+                                sender.sendMessage(recipient, NostrGroupEpochKeyBundleCodec.encode(bundle))
                             }
-                        }.awaitAll()
-                    }
+                        }
+                    }.awaitAll()
                 }
+            }
+            val accepted = results.count { it.getOrNull()?.relaysAccepted?.let { count -> count > 0 } == true }
+            mutableState.value = mutableState.value.copy(
+                groupInviteStatus = when {
+                    recipients.isEmpty() -> "Состав группы сохранён. Других участников пока нет."
+                    accepted == recipients.size -> "Новый ключ эпохи отправлен всем участникам; relay подтвердили принятие. Доставка на устройства не подтверждена."
+                    accepted > 0 -> "Новый ключ эпохи принят relay для $accepted из ${recipients.size} участников. Остальные адресаты не подтверждены."
+                    else -> "Новый ключ эпохи сохранён локально, но relay не подтвердили отправку участникам."
+                }
+            )
         }
     }
-
     fun updateProfileLookupInput(value: String) {
         mutableState.value = mutableState.value.copy(
             profileLookupInput = value.trim().take(128),
