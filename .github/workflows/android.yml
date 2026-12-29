@@ -8,9 +8,9 @@ concurrency:
 
 on:
   push:
-    branches: [ main, fix/video-review-audio-and-radar-ui, feat/local-group-chat-foundation, fix/mesh-radio-diagnostics-v2, fix/ptt-stream-state-cleanup, fix/ptt-dedup-channel-scope, fix/ptt-decoder-lifecycle, fix/ptt-preserve-stream-on-idle, fix/ptt-continue-after-frame-loss, fix/wifi-direct-discovery-recovery, feat/group-chat-management-ui, release/v1.0.0, feat/nickname-only-onboarding, feat/nostr-public-profile, feat/nostr-public-profile-lookup, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui, stage-6-user-pack ]
+    branches: [ main, release/v1.0.0 ]
   pull_request:
-    branches: [ main, feat/nostr-contact-qr-scan, feat/profile-contact-qr, feat/nickname-only-onboarding, feat/nostr-public-profile, feat/nostr-public-profile-lookup, stage-1-extended-onboarding, stage-2-mesh-protocol, stage-3-4-hybrid-transport-ptt, stage-5a-ptt-radar-ui, stage-6-user-pack ]
+    branches: [ main, release/v1.0.0 ]
   workflow_dispatch:
 
 permissions:
