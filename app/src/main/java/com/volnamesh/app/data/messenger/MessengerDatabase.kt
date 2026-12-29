@@ -16,15 +16,52 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MessengerOutboxEntity::class,
         MessengerContactEntity::class,
         MessengerContactBlockEntity::class,
-        MessengerContactSyncStateEntity::class
+        MessengerContactSyncStateEntity::class,
+        MessengerGroupEntity::class,
+        MessengerGroupMemberEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class MessengerDatabase : RoomDatabase() {
     abstract fun messengerEventDao(): MessengerEventDao
 
     companion object {
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS msg_groups (
+                        groupId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        creatorPubkey TEXT NOT NULL,
+                        createdAtMillis INTEGER NOT NULL,
+                        updatedAtMillis INTEGER NOT NULL,
+                        PRIMARY KEY(groupId)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_msg_groups_updatedAtMillis ON msg_groups(updatedAtMillis)"
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS msg_group_members (
+                        groupId TEXT NOT NULL,
+                        pubkey TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        addedAtMillis INTEGER NOT NULL,
+                        PRIMARY KEY(groupId, pubkey),
+                        FOREIGN KEY(groupId) REFERENCES msg_groups(groupId) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_msg_group_members_pubkey ON msg_group_members(pubkey)"
+                )
+            }
+        }
+
         val MIGRATION_3_4: Migration = object : Migration(3, 4) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL(

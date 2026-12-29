@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -110,5 +111,58 @@ interface MessengerEventDao {
             )
         )
         return true
+    }
+
+    @Query("SELECT * FROM msg_groups ORDER BY updatedAtMillis DESC")
+    fun observeGroups(): Flow<List<MessengerGroupEntity>>
+
+    @Query("SELECT * FROM msg_groups WHERE groupId = :groupId LIMIT 1")
+    suspend fun findGroup(groupId: String): MessengerGroupEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertGroup(group: MessengerGroupEntity)
+
+    @Update
+    suspend fun updateGroup(group: MessengerGroupEntity)
+
+    @Query("DELETE FROM msg_groups WHERE groupId = :groupId")
+    suspend fun deleteGroup(groupId: String): Int
+
+    @Query("SELECT * FROM msg_group_members WHERE groupId = :groupId ORDER BY addedAtMillis ASC")
+    fun observeGroupMembers(groupId: String): Flow<List<MessengerGroupMemberEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroupMembers(members: List<MessengerGroupMemberEntity>)
+
+    @Query("DELETE FROM msg_group_members WHERE groupId = :groupId")
+    suspend fun clearGroupMembers(groupId: String)
+
+    /** Creates the group and its initial roster atomically in the local database. */
+    @Transaction
+    suspend fun createGroupWithMembers(
+        group: MessengerGroupEntity,
+        members: List<MessengerGroupMemberEntity>
+    ) {
+        require(members.all { it.groupId == group.groupId }) {
+            "Every member must belong to the group being created"
+        }
+        require(members.map { it.pubkey }.distinct().size == members.size) {
+            "Group roster must not contain duplicate public keys"
+        }
+        insertGroup(group)
+        if (members.isNotEmpty()) insertGroupMembers(members)
+    }
+
+    /** Replaces a roster atomically after the caller has validated membership changes. */
+    @Transaction
+    suspend fun replaceGroupRoster(groupId: String, members: List<MessengerGroupMemberEntity>) {
+        require(members.all { it.groupId == groupId }) {
+            "Every member must belong to the target group"
+        }
+        require(members.map { it.pubkey }.distinct().size == members.size) {
+            "Group roster must not contain duplicate public keys"
+        }
+        clearGroupMembers(groupId)
+        if (members.isNotEmpty()) insertGroupMembers(members)
     }
 }
