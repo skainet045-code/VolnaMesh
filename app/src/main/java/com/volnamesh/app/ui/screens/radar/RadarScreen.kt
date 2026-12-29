@@ -277,12 +277,29 @@ fun RadarScreen(
                             }
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { radarViewModel.setGroupMapMode(false) }) {
-                            Text(if (!radar.groupMapMode) "● ТАКТИЧЕСКИЙ РАДАР" else "ТАКТИЧЕСКИЙ РАДАР")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { radarViewModel.setGroupMapMode(false) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                if (!radar.groupMapMode) "● РАДАР" else "РАДАР",
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
-                        OutlinedButton(onClick = { radarViewModel.setGroupMapMode(true) }) {
-                            Text(if (radar.groupMapMode) "● КАРТА ГРУППЫ" else "КАРТА ГРУППЫ")
+                        OutlinedButton(
+                            onClick = { radarViewModel.setGroupMapMode(true) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(
+                                if (radar.groupMapMode) "● КАРТА ГРУППЫ" else "КАРТА ГРУППЫ",
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                     if (radar.groupMapMode) {
