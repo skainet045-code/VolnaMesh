@@ -1,5 +1,7 @@
 package com.volnamesh.app.core.nostr
 
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.security.MessageDigest
 import org.json.JSONObject
 
@@ -8,17 +10,24 @@ object NostrGroupRosterDigest {
     fun compute(snapshot: NostrGroupRosterSnapshot): String {
         // Reuse the roster codec's validation before hashing any caller-controlled fields.
         NostrGroupRosterCodec.encode(snapshot)
-        val canonical = buildString {
-            append(snapshot.groupId).append('\n')
-            append(snapshot.title).append('\n')
-            append(snapshot.creatorPubkey).append('\n')
-            append(snapshot.revision).append('\n')
-            snapshot.members.sortedBy { it.pubkey }.forEach { member ->
-                append(member.pubkey).append(':').append(member.role).append('\n')
+        // Length-prefix every string and encode the revision as a fixed-width long.
+        // This avoids delimiter/newline ambiguity in user-controlled group titles.
+        val canonical = ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(bytes).use { output ->
+                output.writeString(snapshot.groupId)
+                output.writeString(snapshot.title)
+                output.writeString(snapshot.creatorPubkey)
+                output.writeLong(snapshot.revision)
+                val members = snapshot.members.sortedBy { it.pubkey }
+                output.writeInt(members.size)
+                members.forEach { member ->
+                    output.writeString(member.pubkey)
+                    output.writeString(member.role)
+                }
             }
-        }
+        }.toByteArray()
         return MessageDigest.getInstance("SHA-256")
-            .digest(canonical.toByteArray(Charsets.UTF_8))
+            .digest(canonical)
             .joinToString("") { "%02x".format(it) }
     }
 }
@@ -83,4 +92,10 @@ object NostrGroupEpochKeyBundleCodec {
         require(roster.members.any { it.pubkey == key.recipientPubkey })
         require(key.rosterHash == NostrGroupRosterDigest.compute(roster))
     }
+}
+
+private fun DataOutputStream.writeString(value: String) {
+    val encoded = value.toByteArray(Charsets.UTF_8)
+    writeInt(encoded.size)
+    write(encoded)
 }
