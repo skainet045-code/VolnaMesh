@@ -21,6 +21,14 @@ class LocalProfileStore(context: Context) {
     private val appContext = context.applicationContext
     private val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
+    fun saveNickname(nickname: String) {
+        val normalized = NicknamePolicy.normalize(nickname)
+            ?: throw IllegalArgumentException("Ник должен содержать 2–24 буквы, цифры, _ или -")
+        savePrivateValue(NICKNAME_KEY, normalized)
+    }
+
+    fun nickname(): String? = readPrivateValue(NICKNAME_KEY)
+
     fun saveCallSign(callSign: String) {
         val normalized = callSign.trim()
         require(normalized.length in 1..MAX_CALL_SIGN_LENGTH) { "Call sign must be 1–32 characters" }
@@ -114,6 +122,7 @@ class LocalProfileStore(context: Context) {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val CALL_SIGN_KEY = "call_sign"
+        private const val NICKNAME_KEY = "messenger_nickname"
         private const val MIN_CLOSED_CHANNEL_ID = 2
         private const val MAX_CHANNEL_ID = 99
         private const val MAX_CALL_SIGN_LENGTH = 32
