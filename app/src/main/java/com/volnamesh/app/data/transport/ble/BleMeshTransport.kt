@@ -1085,6 +1085,8 @@ class BleMeshTransport(
                 return
             }
             if (status != BluetoothGatt.GATT_SUCCESS) {
+                mutableDiagnosticMessage.value =
+                    "BLE: GATT-соединение завершилось с ошибкой Android (код $status)"
                 val peer = connectedGattPeers[address]
                 if (peer?.gatt === gatt && peer.attemptId == attemptId) {
                     connectedGattPeers.remove(address, peer)
@@ -1142,6 +1144,11 @@ class BleMeshTransport(
             val characteristic = service?.getCharacteristic(PACKET_CHARACTERISTIC_UUID)
             val identityCharacteristic = service?.getCharacteristic(IDENTITY_CHARACTERISTIC_UUID)
             if (characteristic == null) {
+                mutableDiagnosticMessage.value = if (status == BluetoothGatt.GATT_SUCCESS) {
+                    "BLE: удалённое устройство не предоставляет VolnaMesh GATT service/packet characteristic"
+                } else {
+                    "BLE: Android не смог обнаружить GATT-сервисы (код $status)"
+                }
                 connectedGattPeers.remove(address, peer)
                 releaseConnectionReservation(address, attemptId, finishAttempt = true)
                 peer.pendingWrite?.complete(false)
@@ -1391,8 +1398,13 @@ class BleMeshTransport(
         }
     }
 
-    private fun invalidatePeer(address: String, peer: GattPeer) {
+    private fun invalidatePeer(
+        address: String,
+        peer: GattPeer,
+        reason: String = "BLE: проверка идентичности Mesh-пира не завершилась"
+    ) {
         if (!connectedGattPeers.remove(address, peer)) return
+        mutableDiagnosticMessage.value = reason
         releaseConnectionReservation(address, peer.attemptId, finishAttempt = true)
         peer.handshakeTimeoutJob?.cancel()
         peer.handshakeTimeoutJob = null
