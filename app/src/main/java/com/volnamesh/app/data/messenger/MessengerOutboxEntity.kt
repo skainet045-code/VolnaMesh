@@ -29,3 +29,10 @@ data class MessengerOutboxEntity(
         const val STATUS_ACCEPTED = "ACCEPTED"
     }
 }
+
+
+/** Aggregated durable outbox state for the messenger status panel. */
+data class MessengerOutboxStatusCount(
+    val status: String,
+    val count: Int
+)
