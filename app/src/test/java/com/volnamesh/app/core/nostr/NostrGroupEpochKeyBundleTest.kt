@@ -73,6 +73,16 @@ class NostrGroupEpochKeyBundleTest {
     }
 
     @Test
+    fun digestUsesUnambiguousEncodingForTitlesContainingDelimiters() {
+        val ordinary = roster.copy(title = "Team")
+        val delimiterTitle = roster.copy(title = "Team\\n" + creator + "\\n4\\n")
+        assertNotEquals(
+            NostrGroupRosterDigest.compute(ordinary),
+            NostrGroupRosterDigest.compute(delimiterTitle)
+        )
+    }
+
+    @Test
     fun rejectsKeyForDifferentEpoch() {
         val invalid = bundle().copy(epochKey = bundle().epochKey.copy(epoch = 3L))
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
