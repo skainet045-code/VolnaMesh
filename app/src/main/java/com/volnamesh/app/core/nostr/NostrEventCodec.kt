@@ -95,14 +95,47 @@ object NostrEventCodec {
         kind: Int,
         tags: List<List<String>>,
         content: String
-    ): String = JSONArray()
-        .put(0)
-        .put(pubkey)
-        .put(createdAtSeconds)
-        .put(kind)
-        .put(tagsToJson(tags))
-        .put(content)
-        .toString()
+    ): String = buildString {
+        // NIP-01 hashes the exact JSON.stringify([0, pubkey, created_at, kind, tags, content])
+        // representation. Build the array explicitly so org.json number coercion cannot
+        // change a Long timestamp into a floating-point representation on Android.
+        append("[0,")
+        append(quoteJsonString(pubkey))
+        append(',')
+        append(createdAtSeconds)
+        append(',')
+        append(kind)
+        append(",[")
+        append(tags.joinToString(",") { tag ->
+            tag.joinToString(",", prefix = "[", postfix = "]", transform = { quoteJsonString(it) })
+        })
+        append("],")
+        append(quoteJsonString(content))
+        append(']')
+    }
+
+    /** NIP-01 requires the same minimal string escaping as JSON.stringify. */
+    private fun quoteJsonString(value: String): String = buildString {
+        append('"')
+        value.forEach { character ->
+            when (character) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\b' -> append("\\b")
+                '\u000C' -> append("\\f")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (character.code < 0x20) {
+                    append("\\u")
+                    append(character.code.toString(16).padStart(4, '0'))
+                } else {
+                    append(character)
+                }
+            }
+        }
+        append('"')
+    }
 
     private fun tagsToJson(tags: List<List<String>>): JSONArray =
         JSONArray().also { outer ->
