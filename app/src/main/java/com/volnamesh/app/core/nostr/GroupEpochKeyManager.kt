@@ -2,6 +2,7 @@ package com.volnamesh.app.core.nostr
 
 import com.volnamesh.app.data.messenger.MessengerEventDao
 import com.volnamesh.app.data.messenger.MessengerGroupEpochKeyEntity
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import javax.inject.Inject
@@ -56,6 +57,67 @@ class GroupEpochKeyManager @Inject constructor(
         val winner = eventDao.findGroupEpochKey(groupId, epoch)
             ?: error("Group epoch key insert conflicted but no stored key was found")
         return decryptAndValidate(winner, rosterHash)
+    }
+
+
+    /**
+     * Persist a received key only when the local database already reflects the exact
+     * creator-authenticated roster revision carried in the same NIP-17 bundle.
+     * Returns false for stale, revoked, or not-yet-created local group state.
+     */
+    suspend fun importBundle(
+        bundle: NostrGroupEpochKeyBundle,
+        localPubkey: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        require(localPubkey.matches(HEX_32))
+        require(nowMillis > 0)
+        val roster = bundle.roster
+        val envelope = bundle.epochKey
+        require(envelope.recipientPubkey == localPubkey)
+        require(envelope.creatorPubkey == roster.creatorPubkey)
+        require(envelope.groupId == roster.groupId && envelope.epoch == roster.revision)
+        require(envelope.rosterHash == NostrGroupRosterDigest.compute(roster))
+        val group = eventDao.findGroup(roster.groupId) ?: return false
+        if (!group.localMembershipActive ||
+            group.creatorPubkey != roster.creatorPubkey ||
+            group.title != roster.title ||
+            group.membershipRevision != roster.revision
+        ) return false
+        val localMembers = eventDao.getGroupMembers(roster.groupId)
+        if (localMembers.none { it.pubkey == localPubkey }) return false
+        val localSnapshot = NostrGroupRosterSnapshot(
+            groupId = group.groupId,
+            title = group.title,
+            creatorPubkey = group.creatorPubkey,
+            revision = group.membershipRevision,
+            members = localMembers.map { NostrGroupRosterMember(it.pubkey, it.role) }
+        )
+        if (NostrGroupRosterDigest.compute(localSnapshot) != envelope.rosterHash) return false
+
+        val incomingKey = Base64.getDecoder().decode(envelope.keyBase64)
+        require(incomingKey.size == KEY_BYTES)
+        val existing = eventDao.findGroupEpochKey(roster.groupId, roster.revision)
+        if (existing != null) {
+            val storedKey = decryptAndValidate(existing, envelope.rosterHash)
+            return MessageDigest.isEqual(storedKey, incomingKey)
+        }
+
+        val encryptedAtRest = identityStore.encryptLocalHistory(envelope.keyBase64)
+        val candidate = MessengerGroupEpochKeyEntity(
+            groupId = roster.groupId,
+            epoch = roster.revision,
+            rosterHash = envelope.rosterHash,
+            encryptedKey = encryptedAtRest,
+            createdAtMillis = nowMillis
+        )
+        if (eventDao.insertGroupEpochKey(candidate) != -1L) return true
+
+        // A concurrent import/create may have inserted the epoch first. Never
+        // silently accept a different key for the same group, epoch and roster.
+        val winner = eventDao.findGroupEpochKey(roster.groupId, roster.revision) ?: return false
+        val storedKey = decryptAndValidate(winner, envelope.rosterHash)
+        return MessageDigest.isEqual(storedKey, incomingKey)
     }
 
     /** Returns null when this device has no key for the requested epoch. */

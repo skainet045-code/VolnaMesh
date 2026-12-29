@@ -9,6 +9,8 @@ import com.volnamesh.app.core.nostr.NostrGroupInvite
 import com.volnamesh.app.core.nostr.NostrGroupInviteCodec
 import com.volnamesh.app.core.nostr.NostrGroupInviteResponse
 import com.volnamesh.app.core.nostr.NostrGroupInviteResponseCodec
+import com.volnamesh.app.core.nostr.GroupEpochKeyManager
+import com.volnamesh.app.core.nostr.NostrGroupEpochKeyBundleCodec
 import com.volnamesh.app.core.nostr.NostrGroupRosterCodec
 import com.volnamesh.app.core.nostr.NostrGroupRosterSnapshot
 import com.volnamesh.app.core.nostr.NostrGroupRosterMember
@@ -101,7 +103,8 @@ class NostrChatsViewModel @Inject constructor(
     private val sender: NostrNip17Sender,
     private val eventDao: MessengerEventDao,
     private val settings: AppSettingsStore,
-    private val profileLookup: NostrPublicProfileLookup
+    private val profileLookup: NostrPublicProfileLookup,
+    private val groupEpochKeyManager: GroupEpochKeyManager
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
         NostrChatsUiState(publicKey = identityStore.publicKeyHex())
@@ -174,6 +177,24 @@ class NostrChatsViewModel @Inject constructor(
         viewModelScope.launch {
             ingestor.incomingRumors.collect { rumor ->
                 val self = identityStore.publicKeyHex()
+                val keyBundle = NostrGroupEpochKeyBundleCodec.decode(rumor.content, rumor.pubkey, self)
+                if (keyBundle != null) {
+                    val existingGroup = eventDao.findGroup(keyBundle.roster.groupId)
+                    if (existingGroup != null && keyBundle.roster.revision > existingGroup.membershipRevision) {
+                        eventDao.applyGroupRosterSnapshot(
+                            groupId = keyBundle.roster.groupId,
+                            title = keyBundle.roster.title,
+                            creatorPubkey = keyBundle.roster.creatorPubkey,
+                            revision = keyBundle.roster.revision,
+                            members = keyBundle.roster.members.map {
+                                MessengerGroupMemberEntity(keyBundle.roster.groupId, it.pubkey, it.role, rumor.createdAtSeconds * 1000L)
+                            },
+                            localPubkey = self,
+                            nowMillis = System.currentTimeMillis()
+                        )
+                    }
+                    groupEpochKeyManager.importBundle(keyBundle, self)
+                } else {
                 val revocation = NostrGroupMembershipRevocationCodec.decode(rumor.content, rumor.pubkey, self)
                 if (revocation != null) {
                     eventDao.applyGroupMembershipRevocation(
@@ -225,6 +246,7 @@ class NostrChatsViewModel @Inject constructor(
                             eventDao.insertHistory(MessengerHistoryEntity(rumor.id, rumor.pubkey, rumor.createdAtSeconds, false, identityStore.encryptLocalHistory(rumor.content)))
                         }
                     }
+                }
                 }
                 }
                 }
