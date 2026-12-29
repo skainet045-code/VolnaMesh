@@ -2,6 +2,7 @@ name: Android CI
 
 # Keep only the newest validation run for each event/ref pair. This avoids
 # building dozens of obsolete commits while a release branch is being repaired.
+# Feature branches are explicitly listed in the default-branch workflow as well.
 concurrency:
   group: android-ci-${{ github.event_name }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
