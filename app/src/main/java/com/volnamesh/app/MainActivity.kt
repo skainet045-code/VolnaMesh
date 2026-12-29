@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
         val nostrChatsViewModel = ViewModelProvider(this)[NostrChatsViewModel::class.java]
         val profileViewModel = ViewModelProvider(this)[ProfileViewModel::class.java]
         refreshPermissionState()
+        val localProfileStore = LocalProfileStore(this)
 
         setContent {
             val onboarding by onboardingViewModel.uiState.collectAsStateWithLifecycle()
