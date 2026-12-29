@@ -95,14 +95,24 @@ object NostrEventCodec {
         kind: Int,
         tags: List<List<String>>,
         content: String
-    ): String = JSONArray()
-        .put(0)
-        .put(pubkey)
-        .put(createdAtSeconds)
-        .put(kind)
-        .put(tagsToJson(tags))
-        .put(content)
-        .toString()
+    ): String = buildString {
+        // NIP-01 hashes the exact JSON.stringify([0, pubkey, created_at, kind, tags, content])
+        // representation. Build the array explicitly so org.json number coercion cannot
+        // change a Long timestamp into a floating-point representation on Android.
+        append("[0,")
+        append(JSONObject.quote(pubkey))
+        append(',')
+        append(createdAtSeconds)
+        append(',')
+        append(kind)
+        append(",[")
+        append(tags.joinToString(",") { tag ->
+            tag.joinToString(",", prefix = "[", postfix = "]", transform = JSONObject::quote)
+        })
+        append("],")
+        append(JSONObject.quote(content))
+        append(']')
+    }
 
     private fun tagsToJson(tags: List<List<String>>): JSONArray =
         JSONArray().also { outer ->
