@@ -209,8 +209,8 @@ class NostrChatsViewModel @Inject constructor(
                         localPubkey = self,
                         nowMillis = System.currentTimeMillis()
                     )
-                } else {
-                ingestEncryptedGroupMessage(rumor.content, rumor.pubkey, self)
+                } else if (NostrGroupMessageCipher.context(rumor.content) != null) {
+                    ingestEncryptedGroupMessage(rumor.content, rumor.pubkey, self)
                 } else {
                 val roster = NostrGroupRosterCodec.decode(rumor.content, rumor.pubkey, self)
                 if (roster != null) {
