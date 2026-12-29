@@ -87,6 +87,7 @@ class GroupEpochKeyManagerTest {
         assertThrows(IllegalArgumentException::class.java) { runBlocking { manager.createOrLoad("bad", 1L, rosterHash) } }
         assertThrows(IllegalArgumentException::class.java) { runBlocking { manager.createOrLoad(groupId, 0L, rosterHash) } }
         assertThrows(IllegalArgumentException::class.java) { runBlocking { manager.createOrLoad(groupId, 1L, rosterHash, 0L) } }
+        Unit
     }
 
     private class BarrierCipher(parties: Int) : LocalHistoryCipher {
