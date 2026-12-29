@@ -540,20 +540,24 @@ class NostrChatsViewModel @Inject constructor(
             revision = group.membershipRevision,
             members = members.map { NostrGroupRosterMember(it.pubkey, it.role) }
         )
-        val rosterHash = NostrGroupRosterDigest.compute(roster)
+        val rosterHash = runCatching { NostrGroupRosterDigest.compute(roster) }.getOrNull() ?: return
         if (rosterHash != context.rosterHash) return
-        val epochKey = groupEpochKeyManager.load(context.groupId, context.epoch, rosterHash) ?: return
+        val epochKey = runCatching {
+            groupEpochKeyManager.load(context.groupId, context.epoch, rosterHash)
+        }.getOrNull() ?: return
         val plaintext = try {
-            NostrGroupMessageCipher.decrypt(
-                payload = payload,
-                key = epochKey,
-                expectedGroupId = context.groupId,
-                expectedEpoch = context.epoch,
-                expectedRosterHash = rosterHash
-            )
+            runCatching {
+                NostrGroupMessageCipher.decrypt(
+                    payload = payload,
+                    key = epochKey,
+                    expectedGroupId = context.groupId,
+                    expectedEpoch = context.epoch,
+                    expectedRosterHash = rosterHash
+                )
+            }.getOrNull()
         } finally {
             epochKey.fill(0)
-        }
+        } ?: return
         val message = NostrGroupTextMessageCodec.decode(plaintext, authenticatedSenderPubkey) ?: return
         if (message.groupId != context.groupId || message.membershipRevision != context.epoch) return
         eventDao.insertIncomingGroupMessageIfCurrent(
