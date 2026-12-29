@@ -134,6 +134,7 @@ class PttAudioPlayer(
                 val playable = decodePttFrame(packet.senderId, packet.channelId, plaintext) ?: return@collect
                 if (!frameDeduplicator.accept(
                         packet.senderId,
+                        packet.channelId,
                         playable.sessionId,
                         playable.sequenceNumber
                     )
