@@ -24,6 +24,17 @@ class VoiceJitterBufferTest {
     }
 
     @Test
+    fun reportsDroppedCaptureFrameAsSequenceGap() {
+        val buffer = VoiceJitterBuffer<String>(maxGapWaitMillis = 0)
+        assertTrue(buffer.offer(0, "captured-0"))
+        assertTrue(buffer.offer(2, "captured-2"))
+
+        assertEquals(VoiceJitterBuffer.PollResult.Frame(0, "captured-0"), buffer.poll(0))
+        assertEquals(VoiceJitterBuffer.PollResult.Gap(1), buffer.poll(1))
+        assertEquals(VoiceJitterBuffer.PollResult.Frame(2, "captured-2"), buffer.poll(2))
+    }
+
+    @Test
     fun rejectsDuplicatesAndLateFrames() {
         val buffer = VoiceJitterBuffer<String>()
         assertTrue(buffer.offer(0, "first"))

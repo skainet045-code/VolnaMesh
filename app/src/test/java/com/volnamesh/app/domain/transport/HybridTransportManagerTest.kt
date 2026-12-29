@@ -39,6 +39,22 @@ class HybridTransportManagerTest {
     }
 
     @Test
+    fun sendWithoutConnectedMeshPeersReturnsFalseWithActionableDiagnostic() = runBlocking {
+        val ble = FakeTransport(MeshTransportId.BLE)
+        val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
+        val manager = manager(listOf(ble, wifi))
+
+        manager.start()
+        waitUntil { ble.state.value == TransportStatus.CONNECTED && wifi.state.value == TransportStatus.CONNECTED }
+        ble.disconnect()
+        wifi.disconnect()
+
+        assertFalse(manager.send(packet()))
+        assertTrue(manager.sendDiagnostic.value?.contains("Нет подключённых Mesh-пиров") == true)
+        manager.stop()
+    }
+
+    @Test
     fun packetsReceivedOverBleAreRelayedOnlyOverWifiDirect() = runBlocking {
         val ble = FakeTransport(MeshTransportId.BLE)
         val wifi = FakeTransport(MeshTransportId.WIFI_DIRECT)
@@ -89,6 +105,7 @@ class HybridTransportManagerTest {
             mutableState.value = TransportStatus.CONNECTED
         }
         override suspend fun stop() { mutableState.value = TransportStatus.STOPPED }
+        fun disconnect() { mutableState.value = TransportStatus.DEGRADED }
         override suspend fun send(encodedPacket: ByteArray): Boolean {
             sentPackets += encodedPacket.copyOf()
             return true
