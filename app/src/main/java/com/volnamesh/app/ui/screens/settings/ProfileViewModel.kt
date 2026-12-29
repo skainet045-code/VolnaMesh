@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.identity.LocalProfileStore
 import com.volnamesh.app.core.identity.NodeIdentityStore
+import com.volnamesh.app.core.nostr.NostrProfilePublisher
 import com.volnamesh.app.data.settings.AppSettingsStore
 import com.volnamesh.app.data.translation.OfflineTranslatorManager
 import com.volnamesh.app.data.translation.LanguageModelState
@@ -21,6 +22,9 @@ import javax.inject.Inject
 data class ProfileUiState(
     val callSign: String = "",
     val nodeId: String = "",
+    val nickname: String = "",
+    val publicAbout: String = "",
+    val profilePublishStatus: String? = null,
     val error: String? = null,
     val saved: Boolean = false,
     val batteryOptimizationIgnored: Boolean = false,
@@ -36,12 +40,14 @@ class ProfileViewModel @Inject constructor(
     private val profileStore: LocalProfileStore,
     identityStore: NodeIdentityStore,
     private val settings: AppSettingsStore,
-    private val translator: OfflineTranslatorManager
+    private val translator: OfflineTranslatorManager,
+    private val profilePublisher: NostrProfilePublisher
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
         ProfileUiState(
             callSign = profileStore.callSign().orEmpty(),
             nodeId = identityStore.getOrCreateNodeId(),
+            nickname = profileStore.nickname().orEmpty(),
             batteryOptimizationIgnored = context.getSystemService(PowerManager::class.java)
                 ?.isIgnoringBatteryOptimizations(context.packageName) == true
         )
@@ -120,4 +126,57 @@ class ProfileViewModel @Inject constructor(
             .onFailure { mutableState.value = mutableState.value.copy(error = it.message ?: "Не удалось сохранить позывной") }
     }
 
+    fun updateNickname(value: String) {
+        mutableState.value = mutableState.value.copy(
+            nickname = value.take(24),
+            profilePublishStatus = null,
+            error = null
+        )
+    }
+
+    fun updatePublicAbout(value: String) {
+        mutableState.value = mutableState.value.copy(
+            publicAbout = value.take(160),
+            profilePublishStatus = null
+        )
+    }
+
+    fun saveNickname() {
+        runCatching { profileStore.saveNickname(mutableState.value.nickname) }
+            .onSuccess {
+                mutableState.value = mutableState.value.copy(
+                    nickname = profileStore.nickname().orEmpty(),
+                    profilePublishStatus = "Ник сохранён только на этом устройстве.",
+                    error = null
+                )
+            }
+            .onFailure {
+                mutableState.value = mutableState.value.copy(
+                    error = it.message ?: "Не удалось сохранить ник"
+                )
+            }
+    }
+
+    fun publishPublicProfile() {
+        val current = mutableState.value
+        runCatching {
+            profileStore.saveNickname(current.nickname)
+            profilePublisher.publishNickname(current.nickname, current.publicAbout)
+        }.onSuccess { result ->
+            val status = if (result.relaySendAttempts > 0) {
+                "Событие ${result.eventId} отправлено в ${result.relaySendAttempts} подключённых релеев. Это ещё не подтверждение приёма."
+            } else {
+                "Нет подключённых релеев. Ник сохранён локально; публикацию можно повторить позже."
+            }
+            mutableState.value = mutableState.value.copy(
+                nickname = profileStore.nickname().orEmpty(),
+                profilePublishStatus = status,
+                error = null
+            )
+        }.onFailure {
+            mutableState.value = mutableState.value.copy(
+                error = it.message ?: "Не удалось опубликовать профиль"
+            )
+        }
+    }
 }
