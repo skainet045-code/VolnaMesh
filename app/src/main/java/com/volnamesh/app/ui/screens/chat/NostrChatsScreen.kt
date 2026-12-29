@@ -1,5 +1,8 @@
 package com.volnamesh.app.ui.screens.chat
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +43,9 @@ fun NostrChatsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var relaySettingsExpanded by remember { mutableStateOf(false) }
+    val qrScanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.let(viewModel::lookupScannedProfile)
+    }
     val visibleMessages = state.messages.filter {
         state.recipientPublicKey.length != 64 || it.peerPubkey.equals(state.recipientPublicKey, ignoreCase = true)
     }
@@ -100,6 +106,18 @@ fun NostrChatsScreen(
                     singleLine = true
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val options = ScanOptions()
+                                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                .setPrompt("Наведите камеру на QR-код VolnaMesh")
+                                .setBeepEnabled(false)
+                                .setOrientationLocked(false)
+                            qrScanner.launch(options)
+                        }
+                    ) {
+                        Text("Сканировать QR")
+                    }
                     Button(
                         onClick = viewModel::lookupPublicProfile,
                         enabled = state.profileLookupInput.isNotBlank() && !state.profileLookupLoading
