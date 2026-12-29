@@ -122,6 +122,14 @@ class NostrChatsViewModel @Inject constructor(
         }
     }
 
+    fun clearSelectedConversation() {
+        mutableState.value = mutableState.value.copy(
+            recipientPublicKey = "",
+            error = null,
+            deliveryInfo = null
+        )
+    }
+
     fun selectContact(pubkey: String) {
         if (!pubkey.matches(Regex("[0-9a-fA-F]{64}"))) return
         mutableState.value = mutableState.value.copy(
