@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.volnamesh.app.core.identity.LocalProfileStore
 import com.volnamesh.app.core.identity.NodeIdentityStore
 import com.volnamesh.app.core.nostr.NostrProfilePublisher
+import com.volnamesh.app.core.nostr.NostrIdentityStore
 import com.volnamesh.app.data.settings.AppSettingsStore
 import com.volnamesh.app.data.translation.OfflineTranslatorManager
 import com.volnamesh.app.data.translation.LanguageModelState
@@ -25,6 +26,9 @@ data class ProfileUiState(
     val nickname: String = "",
     val publicAbout: String = "",
     val profilePublishStatus: String? = null,
+    val publicNpub: String = "",
+    val encryptedBackup: String = "",
+    val backupStatus: String? = null,
     val error: String? = null,
     val saved: Boolean = false,
     val batteryOptimizationIgnored: Boolean = false,
@@ -39,6 +43,7 @@ class ProfileViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val profileStore: LocalProfileStore,
     identityStore: NodeIdentityStore,
+    private val nostrIdentityStore: NostrIdentityStore,
     private val settings: AppSettingsStore,
     private val translator: OfflineTranslatorManager,
     private val profilePublisher: NostrProfilePublisher
@@ -48,6 +53,7 @@ class ProfileViewModel @Inject constructor(
             callSign = profileStore.callSign().orEmpty(),
             nodeId = identityStore.getOrCreateNodeId(),
             nickname = profileStore.nickname().orEmpty(),
+            publicNpub = nostrIdentityStore.publicKeyNpub(),
             batteryOptimizationIgnored = context.getSystemService(PowerManager::class.java)
                 ?.isIgnoringBatteryOptimizations(context.packageName) == true
         )
@@ -155,6 +161,45 @@ class ProfileViewModel @Inject constructor(
                     error = it.message ?: "Не удалось сохранить ник"
                 )
             }
+    }
+
+    fun createEncryptedIdentityBackup(passphrase: String) {
+        val secret = passphrase.toCharArray()
+        runCatching { nostrIdentityStore.createEncryptedBackup(secret) }
+            .onSuccess { backup ->
+                mutableState.value = mutableState.value.copy(
+                    encryptedBackup = backup,
+                    backupStatus = "Зашифрованная резервная копия создана. Сохраните её вне телефона.",
+                    error = null
+                )
+            }
+            .onFailure {
+                mutableState.value = mutableState.value.copy(
+                    backupStatus = null,
+                    error = it.message ?: "Не удалось создать резервную копию"
+                )
+            }
+            .also { secret.fill('\u0000') }
+    }
+
+    fun restoreEncryptedIdentityBackup(backup: String, passphrase: String) {
+        val secret = passphrase.toCharArray()
+        runCatching { nostrIdentityStore.restoreEncryptedBackup(backup.trim(), secret) }
+            .onSuccess {
+                mutableState.value = mutableState.value.copy(
+                    publicNpub = nostrIdentityStore.publicKeyNpub(),
+                    encryptedBackup = "",
+                    backupStatus = "Аккаунт восстановлен. Проверьте совпадение публичного npub.",
+                    error = null
+                )
+            }
+            .onFailure {
+                mutableState.value = mutableState.value.copy(
+                    backupStatus = null,
+                    error = it.message ?: "Не удалось восстановить аккаунт"
+                )
+            }
+            .also { secret.fill('\u0000') }
     }
 
     fun publishPublicProfile() {

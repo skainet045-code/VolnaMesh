@@ -6,6 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.volnamesh.app.service.MeshForegroundService
+import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,8 +40,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -65,6 +79,9 @@ fun ProfileScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var backupPassphrase by remember { mutableStateOf("") }
+    var backupInput by remember { mutableStateOf("") }
     val batteryLocationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -139,6 +156,107 @@ fun ProfileScreen(
         state.profilePublishStatus?.let {
             Text(it, style = MaterialTheme.typography.bodySmall)
         }
+        ProfileSectionTitle("QR-КОД ДЛЯ ДОБАВЛЕНИЯ В КОНТАКТЫ")
+        Text(
+            "Покажите этот код собеседнику: он содержит только ваш публичный Nostr-идентификатор. Приватный ключ и переписка в QR не включаются.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        val contactQr = remember(state.publicNpub) {
+            val hints = mapOf(
+                EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M,
+                EncodeHintType.MARGIN to 2
+            )
+            val matrix = QRCodeWriter().encode(
+                state.publicNpub,
+                BarcodeFormat.QR_CODE,
+                640,
+                640,
+                hints
+            )
+            val pixels = IntArray(matrix.width * matrix.height) { index ->
+                val x = index % matrix.width
+                val y = index / matrix.width
+                if (matrix.get(x, y)) AndroidColor.BLACK else AndroidColor.WHITE
+            }
+            Bitmap.createBitmap(matrix.width, matrix.height, Bitmap.Config.ARGB_8888).apply {
+                setPixels(pixels, 0, matrix.width, 0, 0, matrix.width, matrix.height)
+            }
+        }
+        Image(
+            bitmap = contactQr.asImageBitmap(),
+            contentDescription = "QR-код публичного Nostr-идентификатора",
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(240.dp)
+                .background(Color.White, RoundedCornerShape(12.dp))
+                .padding(12.dp),
+            contentScale = ContentScale.Fit
+        )
+        Text(
+            state.publicNpub,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedButton(
+            onClick = { clipboard.setText(AnnotatedString(state.publicNpub)) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Скопировать публичный npub") }
+        ProfileSectionTitle("РЕЗЕРВНАЯ КОПИЯ И ВОССТАНОВЛЕНИЕ")
+        Text(
+            "Создайте зашифрованную копию ключа и перенесите её на новое устройство. Используйте уникальную длинную парольную фразу (минимум 12 символов). Мы не отправляем копию на сервер.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = backupPassphrase,
+            onValueChange = { backupPassphrase = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Парольная фраза резервной копии") },
+            singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+        )
+        Button(
+            onClick = { viewModel.createEncryptedIdentityBackup(backupPassphrase) },
+            enabled = backupPassphrase.length >= 12,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Создать зашифрованную копию") }
+        state.encryptedBackup.takeIf { it.isNotBlank() }?.let { backup ->
+            OutlinedTextField(
+                value = backup,
+                onValueChange = {},
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Зашифрованная копия — сохраните целиком") },
+                minLines = 3,
+                maxLines = 5,
+                readOnly = true
+            )
+            OutlinedButton(
+                onClick = { clipboard.setText(AnnotatedString(backup)) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Скопировать резервную копию") }
+        }
+        OutlinedTextField(
+            value = backupInput,
+            onValueChange = { backupInput = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Вставьте резервную копию для восстановления") },
+            minLines = 3,
+            maxLines = 5
+        )
+        OutlinedButton(
+            onClick = { viewModel.restoreEncryptedIdentityBackup(backupInput, backupPassphrase) },
+            enabled = backupInput.isNotBlank() && backupPassphrase.length >= 12,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Восстановить аккаунт из копии") }
+        state.backupStatus?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall)
+        }
+        Text(
+            "Важно: парольная фраза не восстанавливается. Если потеряете её или сам файл/текст копии, восстановить ключ будет невозможно. Не отправляйте копию и пароль другим людям.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
         ProfileSectionTitle("ПРОФИЛЬ И ЭФИР")
         OutlinedTextField(
             value = state.callSign,
