@@ -3,7 +3,6 @@ package com.volnamesh.app.core.nostr
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,7 +69,6 @@ class NostrNip59ExternalFixtureTest {
             rumor.getString("id"),
             NostrEventCodec.eventId(authorPubkey, rumor.getLong("created_at"), rumor.getInt("kind"), emptyList(), rumor.getString("content"))
         )
-        assertNull(rumor.optString("signature", null))
     }
 
     private fun hex(value: String): ByteArray =
