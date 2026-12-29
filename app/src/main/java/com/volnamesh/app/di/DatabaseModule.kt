@@ -31,7 +31,8 @@ object DatabaseModule {
             .addMigrations(
                 MessengerDatabase.MIGRATION_1_2,
                 MessengerDatabase.MIGRATION_2_3,
-                MessengerDatabase.MIGRATION_3_4
+                MessengerDatabase.MIGRATION_3_4,
+                MessengerDatabase.MIGRATION_4_5
             )
             .build()
 
