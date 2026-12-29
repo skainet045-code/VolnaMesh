@@ -92,7 +92,7 @@ class NostrEventIngestor @Inject constructor(
             }
         }.toString()
 
-        eventDao.insert(
+        val insertedRowId = eventDao.insert(
             MessengerEventEntity(
                 eventId = event.id,
                 pubkey = event.pubkey,
@@ -103,6 +103,10 @@ class NostrEventIngestor @Inject constructor(
                 relayUrl = message.relayUrl
             )
         )
+        // Room's IGNORE strategy returns -1 when this event ID was already cached.
+        // A relay may deliver the same event through several connections; decrypt
+        // and emit a rumor only once, after the first durable inbox insertion.
+        if (insertedRowId == -1L) return
 
         // NIP-17 plaintext is emitted only in memory. The Room inbox remains ciphertext-only.
         if (event.kind == NIP17_GIFT_WRAP_KIND) {
