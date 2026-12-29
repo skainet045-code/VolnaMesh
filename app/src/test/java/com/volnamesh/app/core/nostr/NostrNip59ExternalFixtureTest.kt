@@ -44,13 +44,32 @@ class NostrNip59ExternalFixtureTest {
             }
         """.trimIndent()
 
-        val giftWrap = requireNotNull(NostrEventCodec.parseAndVerify(giftWrapJson))
-        assertEquals(1059, giftWrap.kind)
-        assertEquals(listOf(listOf("p", recipientPubkey)), giftWrap.tags)
-        assertEquals(wrapperPubkey, giftWrap.pubkey)
+        val giftWrap = JSONObject(giftWrapJson)
+        assertEquals(
+            giftWrap.getString("id"),
+            NostrEventCodec.eventId(
+                giftWrap.getString("pubkey"),
+                giftWrap.getLong("created_at"),
+                giftWrap.getInt("kind"),
+                listOf(listOf("p", recipientPubkey)),
+                giftWrap.getString("content")
+            )
+        )
+        assertTrue(
+            "Official kind-1059 BIP-340 signature must verify",
+            NostrSchnorr.verify(
+                hex(giftWrap.getString("id")),
+                hex(giftWrap.getString("sig")),
+                hex(wrapperPubkey)
+            )
+        )
+        val verifiedGiftWrap = requireNotNull(NostrEventCodec.parseAndVerify(giftWrapJson))
+        assertEquals(1059, verifiedGiftWrap.kind)
+        assertEquals(listOf(listOf("p", recipientPubkey)), verifiedGiftWrap.tags)
+        assertEquals(wrapperPubkey, verifiedGiftWrap.pubkey)
 
         val wrapConversationKey = nip44.conversationKey(wrapperSecret, hex(recipientPubkey))
-        val sealJson = nip44.decrypt(giftWrap.content, wrapConversationKey)
+        val sealJson = nip44.decrypt(verifiedGiftWrap.content, wrapConversationKey)
         val seal = requireNotNull(NostrEventCodec.parseAndVerify(sealJson))
         assertEquals(13, seal.kind)
         assertEquals(authorPubkey, seal.pubkey)
