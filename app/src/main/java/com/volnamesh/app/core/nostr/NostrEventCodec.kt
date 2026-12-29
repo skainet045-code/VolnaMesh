@@ -107,7 +107,7 @@ object NostrEventCodec {
         append(kind)
         append(",[")
         append(tags.joinToString(",") { tag ->
-            tag.joinToString(",", prefix = "[", postfix = "]", transform = JSONObject::quote)
+            tag.joinToString(",", prefix = "[", postfix = "]", transform = { JSONObject.quote(it) })
         })
         append("],")
         append(JSONObject.quote(content))
