@@ -62,6 +62,7 @@ class HybridTransportManager(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lifecycleMutex = Mutex()
     private val mutablePttActive = MutableStateFlow(false)
+    private val mutableSendDiagnostic = MutableStateFlow<String?>(null)
     private val mutableNetworkMode = MutableStateFlow(NetworkMode.OFFLINE_MESH)
     private val mutableEffectivePowerProfile = MutableStateFlow(
         PowerProfilePolicy.resolve(
@@ -84,6 +85,8 @@ class HybridTransportManager(
     val effectivePowerProfile: StateFlow<EffectivePowerProfile> = mutableEffectivePowerProfile
     /** Mesh is intentionally local-only; an Internet-connected state is never reported here. */
     val networkMode: StateFlow<NetworkMode> = mutableNetworkMode
+    /** Last local Mesh send failure reason; null after a transport accepts a packet. */
+    val sendDiagnostic: StateFlow<String?> = mutableSendDiagnostic
     val incomingPackets: SharedFlow<MeshPacket> = mutableIncoming.asSharedFlow()
     private val mutableIncomingDeliveries = MutableSharedFlow<MeshPacketDelivery>(
         replay = INCOMING_PACKET_REPLAY_CAPACITY,
@@ -220,28 +223,49 @@ class HybridTransportManager(
 
     /** Routes a locally originated packet through every currently connected transport. */
     suspend fun send(packet: MeshPacket, retryPreviouslyAcceptedPacket: Boolean = false): Boolean {
-        if (!started) return false
+        if (!started) {
+            mutableSendDiagnostic.value = "Mesh-служба ещё не запущена"
+            return false
+        }
         // Survival permits only locally originated SOS; incoming packets are still received
         // and relayed by routeIncoming so the rest of the mesh remains useful.
         if (mutableEffectivePowerProfile.value.effective == PowerProfile.SURVIVAL &&
             packet.payloadType !in setOf(MeshPayloadType.SOS, MeshPayloadType.SOS_BEACON, MeshPayloadType.SOS_BEACON_TEXT)
-        ) return false
+        ) {
+            mutableSendDiagnostic.value = "В режиме энергосбережения разрешена только отправка SOS"
+            return false
+        }
+        val available = availableTransportIds()
+        if (available.isEmpty()) {
+            mutableSendDiagnostic.value = "Нет подключённых Mesh-пиров: BLE и Wi-Fi Direct пока не имеют активного соединения"
+            return false
+        }
         val decision = try {
             router.accept(
                 packet = packet,
                 ingress = null,
-                availableTransports = availableTransportIds(),
+                availableTransports = available,
                 retryPreviouslyAcceptedLocalPacket = retryPreviouslyAcceptedPacket
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // Fail closed: never send when durable replay state cannot be checked.
+            mutableSendDiagnostic.value = "Mesh не смог проверить пакет перед отправкой"
             return false
-        } ?: return false
+        } ?: run {
+            mutableSendDiagnostic.value = "Mesh отклонил пакет или его повторную отправку"
+            return false
+        }
 
-        val relayPacket = decision.forwardedPacket ?: return false
-        if (decision.targetTransports.isEmpty()) return false
+        val relayPacket = decision.forwardedPacket ?: run {
+            mutableSendDiagnostic.value = "У пакета закончился TTL; пересылка невозможна"
+            return false
+        }
+        if (decision.targetTransports.isEmpty()) {
+            mutableSendDiagnostic.value = "Нет доступного Mesh-маршрута для передачи"
+            return false
+        }
         val encoded = MeshPacketCodec.encode(relayPacket)
         var delivered = false
 
@@ -249,6 +273,9 @@ class HybridTransportManager(
             val transport = transportsById[transportId] ?: return@forEach
             val success = runCatching { transport.send(encoded) }.getOrDefault(false)
             delivered = delivered || success
+        }
+        mutableSendDiagnostic.value = if (delivered) null else {
+            "Подключённый Mesh-транспорт не подтвердил запись пакета"
         }
         return delivered
     }

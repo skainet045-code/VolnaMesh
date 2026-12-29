@@ -104,11 +104,10 @@ class PttAudioRecorder(
 
     private var captureJob: Job? = null
     private var sendJob: Job? = null
-    private var frameChannel: Channel<ShortArray>? = null
+    private var frameChannel: Channel<CapturedAudioFrame>? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var echoCanceler: AcousticEchoCanceler? = null
     private var automaticGainControl: AutomaticGainControl? = null
-    private var sequenceNumber = 0L
     private var activeSessionId = 0L
     @Volatile private var activeAdaptiveVoiceController: AdaptiveVoiceController? = null
     @Volatile private var activeAdaptiveSessionId = 0L
@@ -234,7 +233,6 @@ class PttAudioRecorder(
 
             activeRecorder = recorder
             activeMode = mode
-            sequenceNumber = 0L
             mutableCaptureError.value = null
             mutableDroppedFrameCount.value = 0L
             activeSessionId = negotiatedSessionId ?: (sessionRandom.nextLong() and Long.MAX_VALUE).let {
@@ -250,7 +248,7 @@ class PttAudioRecorder(
             val startedAtEpoch = System.currentTimeMillis()
             // Voice notes are buffered in memory until capture is fully stopped.
             // MAX_FRAMES_PER_NOTE bounds this queue; PTT remains a small live queue.
-            val queue = Channel<ShortArray>(
+            val queue = Channel<CapturedAudioFrame>(
                 capacity = if (mode == CaptureMode.VOICE_NOTE) Channel.UNLIMITED else SEND_QUEUE_CAPACITY,
                 onBufferOverflow = if (mode == CaptureMode.VOICE_NOTE) {
                     BufferOverflow.SUSPEND
@@ -281,8 +279,9 @@ class PttAudioRecorder(
                         startDelivered = true
                     }
 
-                    for (samples in queue) {
-                        val frameSequence = if (mode == CaptureMode.VOICE_NOTE) sentFrames.toLong() else sequenceNumber
+                    for (capturedFrame in queue) {
+                        val samples = capturedFrame.samples
+                        val frameSequence = capturedFrame.sequenceNumber
                         val payloadType = if (mode == CaptureMode.PUSH_TO_TALK) {
                             MeshPayloadType.PTT_AUDIO
                         } else {
@@ -333,7 +332,9 @@ class PttAudioRecorder(
                         }
                         if (mode != CaptureMode.VOICE_NOTE) {
                             check(delivered) {
-                                "Mesh не подтвердил передачу аудиокадра " + (frameSequence + 1) + ". Проверьте, что рядом есть подключённый узел, и повторите передачу."
+                                val reason = transportManager.sendDiagnostic.value
+                                    ?: "Проверьте подключение Mesh-пира и повторите передачу."
+                                "Не удалось передать аудиокадр " + (frameSequence + 1) + ": " + reason
                             }
                         }
                         if (useHdOpus) {
@@ -345,7 +346,6 @@ class PttAudioRecorder(
                             checkNotNull(opusEncoder).configure(profile)
                         }
                         sentFrames++
-                        sequenceNumber = sentFrames.toLong()
                     }
 
                     if (mode == CaptureMode.VOICE_NOTE) {
@@ -428,7 +428,14 @@ class PttAudioRecorder(
                             (20f * log10(rms)).coerceAtLeast(MIN_LEVEL_DB)
                         // For voice notes this frame remains buffered until capture completes;
                         // the sender coroutine starts consuming only after captureCompleted.
-                        queue.send(frame.copyOf())
+                        // Assign the sequence before the bounded PTT queue can drop this frame.
+                        // The receiver can then detect real gaps and apply jitter/PLC recovery.
+                        queue.send(
+                            CapturedAudioFrame(
+                                sequenceNumber = capturedFrames.toLong(),
+                                samples = frame.copyOf()
+                            )
+                        )
                         capturedFrames++
                     }
                 } catch (cancelled: CancellationException) {
@@ -580,6 +587,11 @@ class PttAudioRecorder(
         }
         return (sqrt(sum / samples.size).toFloat()).coerceIn(0f, 1f)
     }
+
+    private data class CapturedAudioFrame(
+        val sequenceNumber: Long,
+        val samples: ShortArray
+    )
 
     private enum class CaptureMode { PUSH_TO_TALK, VOICE_NOTE }
 
