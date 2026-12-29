@@ -26,6 +26,14 @@ class NostrSchnorrTest {
         assertFalse(NostrSchnorr.verify(ByteArray(32) { (it + 1).toByte() }, signature, publicKey))
     }
 
+    @Test
+    fun validatesXOnlyPublicKeysAsCurvePoints() {
+        val valid = NostrSchnorr.publicKey(ByteArray(32).also { it[31] = 3 })
+        assertTrue(NostrSchnorr.isValidPublicKey(valid))
+        assertFalse(NostrSchnorr.isValidPublicKey(ByteArray(32) { 0xff.toByte() }))
+        assertFalse(NostrSchnorr.isValidPublicKey(ByteArray(31)))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun rejectsZeroSecretScalar() {
         NostrSchnorr.publicKey(ByteArray(32))

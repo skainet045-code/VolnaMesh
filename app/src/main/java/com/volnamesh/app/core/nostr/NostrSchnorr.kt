@@ -39,6 +39,15 @@ object NostrSchnorr {
         return r + toBytes32(s)
     }
 
+    /** Returns true only when the x-only key lifts to a valid secp256k1 point. */
+    fun isValidPublicKey(publicKey32: ByteArray): Boolean {
+        if (publicKey32.size != 32) return false
+        return runCatching {
+            val point = curve.decodePoint(byteArrayOf(0x02) + publicKey32).normalize()
+            !point.isInfinity && point.isValid
+        }.getOrDefault(false)
+    }
+
     fun verify(message32: ByteArray, signature64: ByteArray, publicKey32: ByteArray): Boolean {
         if (message32.size != 32 || signature64.size != 64 || publicKey32.size != 32) return false
         return runCatching {
