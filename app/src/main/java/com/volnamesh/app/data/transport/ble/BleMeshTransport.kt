@@ -891,13 +891,28 @@ class BleMeshTransport(
         }
 
         override fun onScanFailed(errorCode: Int) {
+            mutableDiagnosticMessage.value = when (errorCode) {
+                ScanCallback.SCAN_FAILED_ALREADY_STARTED ->
+                    "BLE: сканирование уже запущено (код $errorCode)"
+                ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED ->
+                    "BLE: Android не зарегистрировал сканер; проверьте Bluetooth и разрешения (код $errorCode)"
+                ScanCallback.SCAN_FAILED_INTERNAL_ERROR ->
+                    "BLE: внутренняя ошибка сканера Android (код $errorCode)"
+                ScanCallback.SCAN_FAILED_FEATURE_UNSUPPORTED ->
+                    "BLE: контроллер не поддерживает запрошенный режим сканирования (код $errorCode)"
+                else -> "BLE: сканирование остановлено с ошибкой Android (код $errorCode)"
+            }
             if (scanUsesExtendedPhy) {
                 // Some controllers advertise extended support but reject a particular scan configuration.
                 scanUsesExtendedPhy = false
                 runCatching {
                     scanner?.stopScan(this)
                     startLegacyScanning()
-                }.onFailure { scheduleScanRecovery() }
+                }.onFailure {
+                    mutableDiagnosticMessage.value =
+                        "BLE: не удалось перейти на обычное сканирование: ${it.message ?: it.javaClass.simpleName}"
+                    scheduleScanRecovery()
+                }
             } else {
                 scheduleScanRecovery()
             }
