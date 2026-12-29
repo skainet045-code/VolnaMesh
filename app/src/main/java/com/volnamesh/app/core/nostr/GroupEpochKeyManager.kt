@@ -99,8 +99,19 @@ class GroupEpochKeyManager @Inject constructor(
         require(incomingKey.size == KEY_BYTES)
         val existing = eventDao.findGroupEpochKey(roster.groupId, roster.revision)
         if (existing != null) {
-            val storedKey = decryptAndValidate(existing, envelope.rosterHash)
-            return MessageDigest.isEqual(storedKey, incomingKey)
+            if (existing.rosterHash != envelope.rosterHash) {
+                incomingKey.fill(0)
+                return false
+            }
+            val storedKey = runCatching { decryptAndValidate(existing, envelope.rosterHash) }.getOrNull()
+                ?: run {
+                    incomingKey.fill(0)
+                    return false
+                }
+            val matches = MessageDigest.isEqual(storedKey, incomingKey)
+            storedKey.fill(0)
+            incomingKey.fill(0)
+            return matches
         }
 
         val encryptedAtRest = identityStore.encryptLocalHistory(envelope.keyBase64)
@@ -111,13 +122,30 @@ class GroupEpochKeyManager @Inject constructor(
             encryptedKey = encryptedAtRest,
             createdAtMillis = nowMillis
         )
-        if (eventDao.insertGroupEpochKey(candidate) != -1L) return true
+        if (eventDao.insertGroupEpochKey(candidate) != -1L) {
+            incomingKey.fill(0)
+            return true
+        }
 
         // A concurrent import/create may have inserted the epoch first. Never
         // silently accept a different key for the same group, epoch and roster.
-        val winner = eventDao.findGroupEpochKey(roster.groupId, roster.revision) ?: return false
-        val storedKey = decryptAndValidate(winner, envelope.rosterHash)
-        return MessageDigest.isEqual(storedKey, incomingKey)
+        val winner = eventDao.findGroupEpochKey(roster.groupId, roster.revision) ?: run {
+            incomingKey.fill(0)
+            return false
+        }
+        if (winner.rosterHash != envelope.rosterHash) {
+            incomingKey.fill(0)
+            return false
+        }
+        val storedKey = runCatching { decryptAndValidate(winner, envelope.rosterHash) }.getOrNull()
+            ?: run {
+                incomingKey.fill(0)
+                return false
+            }
+        val matches = MessageDigest.isEqual(storedKey, incomingKey)
+        storedKey.fill(0)
+        incomingKey.fill(0)
+        return matches
     }
 
     /** Returns null when this device has no key for the requested epoch. */
