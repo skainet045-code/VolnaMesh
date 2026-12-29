@@ -43,7 +43,7 @@ class ProfileViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val profileStore: LocalProfileStore,
     identityStore: NodeIdentityStore,
-    nostrIdentityStore: NostrIdentityStore,
+    private val nostrIdentityStore: NostrIdentityStore,
     private val settings: AppSettingsStore,
     private val translator: OfflineTranslatorManager,
     private val profilePublisher: NostrProfilePublisher
