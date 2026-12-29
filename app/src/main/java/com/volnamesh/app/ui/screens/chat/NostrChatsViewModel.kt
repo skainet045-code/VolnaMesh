@@ -16,6 +16,13 @@ import com.volnamesh.app.core.nostr.NostrGroupTextMessage
 import com.volnamesh.app.core.nostr.NostrGroupTextMessageCodec
 import com.volnamesh.app.core.nostr.NostrGroupMembershipRevocation
 import com.volnamesh.app.core.nostr.NostrGroupMembershipRevocationCodec
+import com.volnamesh.app.core.nostr.GroupEpochKeyManager
+import com.volnamesh.app.core.nostr.NostrGroupEpochKeyBundle
+import com.volnamesh.app.core.nostr.NostrGroupEpochKeyBundleCodec
+import com.volnamesh.app.core.nostr.NostrGroupEpochKeyEnvelope
+import com.volnamesh.app.core.nostr.NostrGroupRosterDigest
+import com.volnamesh.app.core.nostr.NostrGroupMessageCipher
+import org.json.JSONObject
 import com.volnamesh.app.core.nostr.NostrNip17Sender
 import com.volnamesh.app.core.nostr.NostrRelayPool
 import com.volnamesh.app.core.nostr.NostrConnectionStatus
@@ -101,7 +108,8 @@ class NostrChatsViewModel @Inject constructor(
     private val sender: NostrNip17Sender,
     private val eventDao: MessengerEventDao,
     private val settings: AppSettingsStore,
-    private val profileLookup: NostrPublicProfileLookup
+    private val profileLookup: NostrPublicProfileLookup,
+    private val groupEpochKeyManager: GroupEpochKeyManager
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
         NostrChatsUiState(publicKey = identityStore.publicKeyHex())
@@ -174,59 +182,59 @@ class NostrChatsViewModel @Inject constructor(
         viewModelScope.launch {
             ingestor.incomingRumors.collect { rumor ->
                 val self = identityStore.publicKeyHex()
-                val revocation = NostrGroupMembershipRevocationCodec.decode(rumor.content, rumor.pubkey, self)
-                if (revocation != null) {
-                    eventDao.applyGroupMembershipRevocation(
-                        groupId = revocation.groupId,
-                        creatorPubkey = revocation.creatorPubkey,
-                        targetPubkey = revocation.targetPubkey,
-                        revision = revocation.membershipRevision,
-                        localPubkey = self,
-                        nowMillis = System.currentTimeMillis()
-                    )
+                val bundle = NostrGroupEpochKeyBundleCodec.decode(rumor.content, rumor.pubkey, self)
+                if (bundle != null) {
+                    val group = eventDao.findGroup(bundle.roster.groupId)
+                    if (group != null && bundle.roster.revision > group.membershipRevision) {
+                        eventDao.applyGroupRosterSnapshot(bundle.roster.groupId, bundle.roster.title, bundle.roster.creatorPubkey, bundle.roster.revision,
+                            bundle.roster.members.map { MessengerGroupMemberEntity(bundle.roster.groupId, it.pubkey, it.role, rumor.createdAtSeconds * 1000L) }, self, System.currentTimeMillis())
+                    }
+                    groupEpochKeyManager.importBundle(bundle, self)
                 } else {
-                val groupMessage = NostrGroupTextMessageCodec.decode(rumor.content, rumor.pubkey)
-                if (groupMessage != null) {
-                    eventDao.insertIncomingGroupMessageIfCurrent(
-                        MessengerGroupMessageEntity(groupMessage.messageId, groupMessage.groupId, groupMessage.senderPubkey, groupMessage.createdAtSeconds, false, identityStore.encryptLocalHistory(groupMessage.text)),
-                        groupMessage.membershipRevision
-                    )
-                } else {
-                val roster = NostrGroupRosterCodec.decode(rumor.content, rumor.pubkey, self)
-                if (roster != null) {
-                    eventDao.applyGroupRosterSnapshot(
-                        groupId = roster.groupId,
-                        title = roster.title,
-                        creatorPubkey = roster.creatorPubkey,
-                        revision = roster.revision,
-                        members = roster.members.map { MessengerGroupMemberEntity(roster.groupId, it.pubkey, it.role, rumor.createdAtSeconds * 1000L) },
-                        localPubkey = self,
-                        nowMillis = System.currentTimeMillis()
-                    )
-                } else {
-                    val response = NostrGroupInviteResponseCodec.decode(rumor.content, rumor.pubkey, self)
-                    if (response != null) {
-                        val applied = eventDao.applyGroupInviteResponse(
-                            inviteId = response.inviteId,
-                            groupId = response.groupId,
-                            authenticatedInviteePubkey = response.inviteePubkey,
-                            localCreatorPubkey = self,
-                            accepted = response.accepted,
-                            nowMillis = System.currentTimeMillis()
-                        )
-                        if (applied && response.accepted) publishGroupRosterSnapshot(response.groupId)
+                    val revocation = NostrGroupMembershipRevocationCodec.decode(rumor.content, rumor.pubkey, self)
+                    if (revocation != null) {
+                        eventDao.applyGroupMembershipRevocation(revocation.groupId, revocation.creatorPubkey, revocation.targetPubkey, revocation.membershipRevision, self, System.currentTimeMillis())
                     } else {
-                        val invite = NostrGroupInviteCodec.decode(rumor.content, rumor.pubkey, self)
-                        if (invite != null) {
-                            eventDao.insertGroupInvite(
-                                MessengerGroupInviteEntity(invite.inviteId, invite.groupId, invite.title, invite.creatorPubkey, invite.inviteePubkey, invite.createdAtSeconds, MessengerEventDao.INVITE_PENDING)
-                            )
+                        val encryptedContext = runCatching { val json = JSONObject(rumor.content); if (json.getString("protocol") == "volnamesh.group.ciphertext") Triple(json.getString("group_id"), json.getLong("epoch"), json.getString("roster_hash")) else null }.getOrNull()
+                        if (encryptedContext != null) {
+                            val (groupId, epoch, rosterHash) = encryptedContext
+                            val group = eventDao.findGroup(groupId)
+                            if (group != null && group.localMembershipActive && group.membershipRevision == epoch) {
+                                val members = eventDao.getGroupMembers(groupId)
+                                val snapshot = NostrGroupRosterSnapshot(group.groupId, group.title, group.creatorPubkey, group.membershipRevision, members.map { NostrGroupRosterMember(it.pubkey, it.role) })
+                                if (members.any { it.pubkey == self } && members.any { it.pubkey == rumor.pubkey } && NostrGroupRosterDigest.compute(snapshot) == rosterHash) {
+                                    val key = groupEpochKeyManager.load(groupId, epoch, rosterHash)
+                                    if (key != null) {
+                                        try {
+                                            val plain = NostrGroupMessageCipher.decrypt(rumor.content, key, groupId, epoch, rosterHash)
+                                            val message = NostrGroupTextMessageCodec.decode(plain, rumor.pubkey)
+                                            if (message != null && message.groupId == groupId && message.membershipRevision == epoch) eventDao.insertIncomingGroupMessageIfCurrent(MessengerGroupMessageEntity(message.messageId, groupId, message.senderPubkey, message.createdAtSeconds, false, identityStore.encryptLocalHistory(message.text)), epoch)
+                                        } finally { key.fill(0) }
+                                    }
+                                }
+                            }
                         } else {
-                            eventDao.insertHistory(MessengerHistoryEntity(rumor.id, rumor.pubkey, rumor.createdAtSeconds, false, identityStore.encryptLocalHistory(rumor.content)))
+                            val legacy = NostrGroupTextMessageCodec.decode(rumor.content, rumor.pubkey)
+                            if (legacy != null) {
+                                if (legacy.membershipRevision !in groupEpochKeyManager.availableEpochs(legacy.groupId)) eventDao.insertIncomingGroupMessageIfCurrent(MessengerGroupMessageEntity(legacy.messageId, legacy.groupId, legacy.senderPubkey, legacy.createdAtSeconds, false, identityStore.encryptLocalHistory(legacy.text)), legacy.membershipRevision)
+                            } else {
+                                val roster = NostrGroupRosterCodec.decode(rumor.content, rumor.pubkey, self)
+                                if (roster != null) {
+                                    eventDao.applyGroupRosterSnapshot(roster.groupId, roster.title, roster.creatorPubkey, roster.revision, roster.members.map { MessengerGroupMemberEntity(roster.groupId, it.pubkey, it.role, rumor.createdAtSeconds * 1000L) }, self, System.currentTimeMillis())
+                                } else {
+                                    val response = NostrGroupInviteResponseCodec.decode(rumor.content, rumor.pubkey, self)
+                                    if (response != null) {
+                                        val applied = eventDao.applyGroupInviteResponse(response.inviteId, response.groupId, response.inviteePubkey, self, response.accepted, System.currentTimeMillis())
+                                        if (applied && response.accepted) publishGroupRosterSnapshot(response.groupId)
+                                    } else {
+                                        val invite = NostrGroupInviteCodec.decode(rumor.content, rumor.pubkey, self)
+                                        if (invite != null) eventDao.insertGroupInvite(MessengerGroupInviteEntity(invite.inviteId, invite.groupId, invite.title, invite.creatorPubkey, invite.inviteePubkey, invite.createdAtSeconds, MessengerEventDao.INVITE_PENDING))
+                                        else eventDao.insertHistory(MessengerHistoryEntity(rumor.id, rumor.pubkey, rumor.createdAtSeconds, false, identityStore.encryptLocalHistory(rumor.content)))
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                }
                 }
             }
         }
@@ -250,30 +258,25 @@ class NostrChatsViewModel @Inject constructor(
         viewModelScope.launch {
             val group = eventDao.findGroup(groupId) ?: return@launch
             val self = identityStore.publicKeyHex()
-            if (group.creatorPubkey != self) return@launch
+            if (group.creatorPubkey != self || !group.localMembershipActive) return@launch
             val members = eventDao.getGroupMembers(groupId)
-            val snapshot = NostrGroupRosterSnapshot(
-                groupId = group.groupId,
-                title = group.title,
-                creatorPubkey = self,
-                revision = group.membershipRevision,
-                members = members.map { NostrGroupRosterMember(it.pubkey, it.role) }
-            )
-            val payload = NostrGroupRosterCodec.encode(snapshot)
-            members.asSequence()
-                .map { it.pubkey }
-                .filter { it != self }
-                .toList()
-                .chunked(8)
-                .forEach { recipients ->
-                    coroutineScope {
-                        recipients.map { recipient ->
-                            async {
-                                runCatching { sender.sendMessage(recipient, payload) }
-                            }
-                        }.awaitAll()
-                    }
-                }
+            if (members.none { it.pubkey == self && it.role == ROLE_OWNER }) return@launch
+            val snapshot = NostrGroupRosterSnapshot(group.groupId, group.title, self, group.membershipRevision, members.map { NostrGroupRosterMember(it.pubkey, it.role) })
+            val rosterHash = NostrGroupRosterDigest.compute(snapshot)
+            val rawKey = groupEpochKeyManager.createOrLoad(group.groupId, group.membershipRevision, rosterHash)
+            val keyBase64 = try { java.util.Base64.getEncoder().encodeToString(rawKey) } finally { rawKey.fill(0) }
+            val recipients = members.map { it.pubkey }.filter { it != self }
+            val results = recipients.chunked(8).flatMap { batch -> coroutineScope { batch.map { recipient -> async { runCatching {
+                val bundle = NostrGroupEpochKeyBundle(snapshot, NostrGroupEpochKeyEnvelope(group.groupId, self, recipient, group.membershipRevision, rosterHash, keyBase64, System.currentTimeMillis() / 1000L))
+                sender.sendMessage(recipient, NostrGroupEpochKeyBundleCodec.encode(bundle))
+            } } }.awaitAll() } }
+            val accepted = results.count { it.getOrNull()?.relaysAccepted?.let { count -> count > 0 } == true }
+            mutableState.value = mutableState.value.copy(groupInviteStatus = when {
+                recipients.isEmpty() -> "Ключ эпохи сохранён на этом устройстве."
+                accepted == recipients.size -> "Пакеты ключа эпохи приняты relay для всех участников; доставка не подтверждена."
+                accepted > 0 -> "Relay подтвердили отправку ключа для $accepted из ${recipients.size} участников."
+                else -> "Ключ эпохи сохранён локально; подтверждения relay не получены."
+            })
         }
     }
 
@@ -438,6 +441,7 @@ class NostrChatsViewModel @Inject constructor(
             }.onSuccess { groupId ->
                 mutableState.value = mutableState.value.copy(groupTitleInput = "", groupError = null)
                 selectGroup(groupId)
+                publishGroupRosterSnapshot(groupId)
             }.onFailure { error ->
                 mutableState.value = mutableState.value.copy(groupError = error.message ?: "Не удалось создать группу.")
             }
@@ -489,10 +493,16 @@ class NostrChatsViewModel @Inject constructor(
                 val members = eventDao.getGroupMembers(groupId)
                 require(group.localMembershipActive) { "Членство в этой группе отозвано." }
                 require(members.any { it.pubkey == self }) { "Ты больше не состоишь в этой группе." }
+                val snapshot = NostrGroupRosterSnapshot(group.groupId, group.title, group.creatorPubkey, group.membershipRevision, members.map { NostrGroupRosterMember(it.pubkey, it.role) })
+                val rosterHash = NostrGroupRosterDigest.compute(snapshot)
+                val epochKey = groupEpochKeyManager.load(groupId, group.membershipRevision, rosterHash)
+                    ?: if (group.creatorPubkey == self) groupEpochKeyManager.createOrLoad(groupId, group.membershipRevision, rosterHash)
+                    else error("Ключ шифрования этой эпохи ещё не получен от создателя группы.")
                 val messageId = UUID.randomUUID().toString()
                 val now = System.currentTimeMillis() / 1000L
                 val envelope = NostrGroupTextMessage(messageId, groupId, self, group.membershipRevision, now, text)
-                val payload = NostrGroupTextMessageCodec.encode(envelope)
+                val plain = NostrGroupTextMessageCodec.encode(envelope)
+                val payload = try { NostrGroupMessageCipher.encrypt(plain, epochKey, groupId, group.membershipRevision, rosterHash) } finally { epochKey.fill(0) }
                 val local = MessengerGroupMessageEntity(messageId, groupId, self, now, true, identityStore.encryptLocalHistory(text))
                 require(eventDao.insertGroupMessage(local) != -1L) { "Не удалось сохранить сообщение локально." }
                 val recipients = members.map { it.pubkey }.filter { it != self }
