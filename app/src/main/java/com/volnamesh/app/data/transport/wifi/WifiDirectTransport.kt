@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -117,6 +118,8 @@ class WifiDirectTransport(
 
     private var serverJob: Job? = null
     private var clientJob: Job? = null
+    private var peerDiscoveryRecoveryJob: Job? = null
+    private var connectionFormationWatchdogJob: Job? = null
 
     @Volatile
     private var clientHostAddress: String? = null
@@ -154,6 +157,7 @@ class WifiDirectTransport(
             receiverRegistered = true
 
             discoverPeers()
+            schedulePeerDiscoveryRecovery()
         } catch (exception: Exception) {
             started.set(false)
             mutableDiagnosticMessage.value = exception.message?.take(240) ?: exception.javaClass.simpleName
@@ -172,6 +176,10 @@ class WifiDirectTransport(
         WifiDirectSocketState.closeServerPeerSockets(serverPeerSockets)
         closeServerSocket()
         closeServerPeerReaders()
+        peerDiscoveryRecoveryJob?.cancelAndJoin()
+        peerDiscoveryRecoveryJob = null
+        connectionFormationWatchdogJob?.cancelAndJoin()
+        connectionFormationWatchdogJob = null
         serverJob?.cancelAndJoin()
         clientJob?.cancelAndJoin()
         serverJob = null
@@ -209,24 +217,74 @@ class WifiDirectTransport(
 
         val manager = requireNotNull(wifiP2pManager)
         val activeChannel = requireNotNull(channel)
+        // Stop periodic discovery while Android processes this explicit connection request.
+        // Running discoverPeers concurrently can itself keep the P2P service in BUSY state.
+        peerDiscoveryRecoveryJob?.cancel()
+        peerDiscoveryRecoveryJob = null
+        connectionFormationWatchdogJob?.cancel()
+        connectionFormationWatchdogJob = null
         mutableState.value = TransportStatus.CONNECTING
 
-        return withTimeout(CONNECT_ACTION_TIMEOUT_MS) {
-            kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
-                val config = WifiP2pConfig().apply {
-                    deviceAddress = peerAddress
-                    wps.setup = WpsInfo.PBC
-                }
-                manager.connect(activeChannel, config, object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() {
-                        if (continuation.isActive) continuation.resumeWith(Result.success(true))
-                    }
+        try {
+            var attempt = 0
+            while (true) {
+                val failureReason = withTimeout(CONNECT_ACTION_TIMEOUT_MS) {
+                    kotlinx.coroutines.suspendCancellableCoroutine<Int?> { continuation ->
+                        val config = WifiP2pConfig().apply {
+                            deviceAddress = peerAddress
+                            wps.setup = WpsInfo.PBC
+                        }
+                        manager.connect(activeChannel, config, object : WifiP2pManager.ActionListener {
+                            override fun onSuccess() {
+                                if (continuation.isActive) continuation.resumeWith(Result.success(null))
+                            }
 
-                    override fun onFailure(reason: Int) {
-                        if (continuation.isActive) continuation.resumeWith(Result.success(false))
+                            override fun onFailure(reason: Int) {
+                                if (continuation.isActive) continuation.resumeWith(Result.success(reason))
+                            }
+                        })
                     }
-                })
+                }
+                if (failureReason == null) {
+                    // Android accepting the request does not guarantee a P2P group forms.
+                    // Resume discovery if the asynchronous group-formation broadcast never arrives.
+                    connectionFormationWatchdogJob?.cancel()
+                    connectionFormationWatchdogJob = scope.launch {
+                        delay(CONNECT_GROUP_FORMATION_TIMEOUT_MS)
+                        if (started.get() && !mutableGroupFormed.value) {
+                            mutableDiagnosticMessage.value =
+                                "Wi-Fi Direct: группа не сформирована; возобновляю поиск устройств"
+                            mutableState.value = TransportStatus.DEGRADED
+                            schedulePeerDiscoveryRecovery()
+                        }
+                    }
+                    return true
+                }
+                if (failureReason != WifiP2pManager.BUSY || attempt >= MAX_CONNECT_BUSY_RETRIES) {
+                    mutableState.value = TransportStatus.DEGRADED
+                    mutableDiagnosticMessage.value = when (failureReason) {
+                        WifiP2pManager.P2P_UNSUPPORTED ->
+                            "Wi-Fi Direct: устройство не поддерживает подключение P2P"
+                        WifiP2pManager.ERROR ->
+                            "Wi-Fi Direct: системная ошибка при подключении"
+                        WifiP2pManager.BUSY ->
+                            "Wi-Fi Direct: служба занята; повторите подключение позже"
+                        else ->
+                            "Wi-Fi Direct: Android отклонил подключение (код $failureReason)"
+                    }
+                    schedulePeerDiscoveryRecovery()
+                    return false
+                }
+                // BUSY is transient while Android completes discovery/another P2P action.
+                // Retry only this explicitly selected peer, with a small bounded backoff.
+                delay(CONNECT_BUSY_RETRY_BASE_DELAY_MS * (attempt + 1))
+                attempt++
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (exception: Exception) {
+            schedulePeerDiscoveryRecovery()
+            throw exception
         }
     }
 
@@ -287,6 +345,7 @@ class WifiDirectTransport(
             manager.discoverPeers(activeChannel, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
                     if (started.get()) {
+                        mutableDiagnosticMessage.value = null
                         mutableState.value = if (hasConnectedPeerSocket()) {
                             TransportStatus.CONNECTED
                         } else {
@@ -296,7 +355,18 @@ class WifiDirectTransport(
                 }
 
                 override fun onFailure(reason: Int) {
-                    if (started.get()) mutableState.value = TransportStatus.DEGRADED
+                    if (!started.get()) return
+                    mutableDiagnosticMessage.value = when (reason) {
+                        WifiP2pManager.ERROR ->
+                            "Wi-Fi Direct: системная ошибка при запуске поиска устройств"
+                        WifiP2pManager.P2P_UNSUPPORTED ->
+                            "Wi-Fi Direct: устройство не поддерживает Wi-Fi P2P"
+                        WifiP2pManager.BUSY ->
+                            "Wi-Fi Direct: служба занята; повторите поиск позже"
+                        else ->
+                            "Wi-Fi Direct: Android отклонил запуск поиска (код $reason)"
+                    }
+                    mutableState.value = TransportStatus.DEGRADED
                 }
             })
         }
@@ -311,6 +381,12 @@ class WifiDirectTransport(
                         WifiP2pManager.WIFI_P2P_STATE_DISABLED
                     )
                     mutableP2pEnabled.value = state == WifiP2pManager.WIFI_P2P_STATE_ENABLED
+                    if (state == WifiP2pManager.WIFI_P2P_STATE_ENABLED) {
+                        schedulePeerDiscoveryRecovery()
+                    } else {
+                        peerDiscoveryRecoveryJob?.cancel()
+                        peerDiscoveryRecoveryJob = null
+                    }
                     mutableState.value = if (
                         started.get() && hasConnectedPeerSocket()
                     ) TransportStatus.CONNECTED else TransportStatus.DEGRADED
@@ -321,6 +397,33 @@ class WifiDirectTransport(
                 WifiP2pManager.WIFI_P2P_CONNECTION_CHANGED_ACTION -> requestConnectionInfo()
 
                 WifiP2pManager.WIFI_P2P_THIS_DEVICE_CHANGED_ACTION -> Unit
+            }
+        }
+    }
+
+    /**
+     * Android peer discovery is a one-shot operation. Keep refreshing the nearby-peer
+     * list while no P2P group exists so a transient radio/group loss does not leave the
+     * UI showing a permanently stale scan. This deliberately does not auto-connect:
+     * the user still chooses the peer and confirms the P2P connection.
+     */
+    private fun schedulePeerDiscoveryRecovery() {
+        if (!started.get() || mutableGroupFormed.value || peerDiscoveryRecoveryJob?.isActive == true) return
+        peerDiscoveryRecoveryJob = scope.launch {
+            while (started.get() && !mutableGroupFormed.value &&
+                kotlinx.coroutines.currentCoroutineContext().isActive
+            ) {
+                delay(PEER_DISCOVERY_RETRY_DELAY_MS)
+                if (!started.get() || mutableGroupFormed.value) break
+                try {
+                    discoverPeers()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (exception: Exception) {
+                    mutableDiagnosticMessage.value =
+                        "Wi-Fi Direct: повторный поиск не удался: ${exception.message ?: exception.javaClass.simpleName}"
+                    mutableState.value = TransportStatus.DEGRADED
+                }
             }
         }
     }
@@ -351,6 +454,10 @@ class WifiDirectTransport(
                 }
                 mutableGroupFormed.value = info?.groupFormed == true
                 if (info == null || !info.groupFormed) {
+                    // A lost P2P group invalidates the previous discovery snapshot. Clear it
+                    // so the UI cannot offer stale devices while Android refreshes discovery.
+                    mutablePeers.value = emptyList()
+                    schedulePeerDiscoveryRecovery()
                     scope.launch {
                         if (started.get() && connectionInfoGeneration.get() == generation) {
                             closeSocketJobs()
@@ -359,6 +466,10 @@ class WifiDirectTransport(
                     if (started.get()) mutableState.value = TransportStatus.DEGRADED
                     return@requestConnectionInfo
                 }
+                peerDiscoveryRecoveryJob?.cancel()
+                peerDiscoveryRecoveryJob = null
+                connectionFormationWatchdogJob?.cancel()
+                connectionFormationWatchdogJob = null
                 mutableState.value = TransportStatus.DEGRADED
                 if (info.isGroupOwner) {
                     startGroupOwnerServer()
@@ -603,9 +714,13 @@ class WifiDirectTransport(
         private const val MAX_SERVER_PEERS = 8
         private const val INCOMING_CAPACITY = 64
         private const val CONNECT_ACTION_TIMEOUT_MS = 12_000L
+        private const val CONNECT_GROUP_FORMATION_TIMEOUT_MS = 20_000L
+        private const val MAX_CONNECT_BUSY_RETRIES = 2
+        private const val CONNECT_BUSY_RETRY_BASE_DELAY_MS = 500L
         private const val SOCKET_CONNECT_TIMEOUT_MS = 3_000
         private const val SERVER_ACCEPT_POLL_MS = 1_000
         private const val SERVER_ERROR_RETRY_DELAY_MS = 1_000L
+        private const val PEER_DISCOVERY_RETRY_DELAY_MS = 15_000L
         private const val CLIENT_RETRY_DELAY_MS = 1_000L
         private const val MAX_CLIENT_RETRY_DELAY_MS = 15_000L
         private const val STABLE_CONNECTION_RESET_MS = 10_000L

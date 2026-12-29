@@ -134,6 +134,7 @@ class PttAudioPlayer(
                 val playable = decodePttFrame(packet.senderId, packet.channelId, plaintext) ?: return@collect
                 if (!frameDeduplicator.accept(
                         packet.senderId,
+                        packet.channelId,
                         playable.sessionId,
                         playable.sequenceNumber
                     )
@@ -230,17 +231,21 @@ class PttAudioPlayer(
         }?.takeIf { it.size == frame.sampleCount }
     }
 
+    /**
+     * Decoder lifetime is owned by the matching jitter-buffer entry. The stream map
+     * is already bounded and evicts the decoder together with its sequence/FEC state.
+     * A second, independently ordered LRU here could evict an active Opus predictor
+     * while its jitter buffer survives, making the next delta packet undecodable.
+     */
     private fun getOrCreateOpusDecoder(key: VoiceStreamKey): OpusVoiceCodec.Decoder =
         synchronized(opusDecoders) {
             opusDecoders[key] ?: OpusVoiceCodec.createDecoder().also {
-                opusDecoders[key] = it
-                while (opusDecoders.size > MAX_OPUS_DECODERS) {
-                    val oldest = opusDecoders.entries.iterator()
-                    if (oldest.hasNext()) {
-                        oldest.next()
-                        oldest.remove()
-                    }
+                // voiceJitterBuffers enforces MAX_OPUS_DECODERS and removes this key's
+                // decoder whenever it evicts the owning stream.
+                check(opusDecoders.size < MAX_OPUS_DECODERS) {
+                    "Opus decoder state exceeded the bounded stream capacity"
                 }
+                opusDecoders[key] = it
             }
         }
 
@@ -511,15 +516,16 @@ class PttAudioPlayer(
 
                 if (queuedFrames == 0) {
                     if (speakerQueue.hasPendingSpeakers()) {
-                        discardSpeakerState(speaker)
+                        releaseSpeakerPlaybackState(speaker)
                         speakerQueue.releaseActive(speaker)
                         continue
                     }
                     val idleMs = SystemClock.elapsedRealtime() -
                         (lastFrameAt[speaker] ?: firstFrameAt[speaker] ?: SystemClock.elapsedRealtime())
                     if (idleMs >= SPEAKER_IDLE_TIMEOUT_MS) {
-                        firstFrameAt.remove(speaker)
-                        lastFrameAt.remove(speaker)
+                        // A silent/disconnected peer must not retain stale jitter buffers,
+                        // Opus decoder state, or telemetry until the LRU limit is reached.
+                        releaseSpeakerPlaybackState(speaker)
                         speakerQueue.releaseActive(speaker)
                         continue
                     }
@@ -581,18 +587,14 @@ class PttAudioPlayer(
         }
     }
 
-    private fun discardSpeakerState(senderId: String) {
+    /**
+     * Releases only speaker arbitration timing. Per-stream jitter buffers and Opus
+     * decoder state remain in their bounded LRU maps so a paused PTT session can
+     * resume at its next sequence number without being mistaken for a new stream.
+     */
+    private fun releaseSpeakerPlaybackState(senderId: String) {
         firstFrameAt.remove(senderId)
         lastFrameAt.remove(senderId)
-        synchronized(voiceJitterBuffers) {
-            val stale = voiceJitterBuffers.keys.filter { it.senderId == senderId }
-            stale.forEach { key ->
-                voiceJitterBuffers.remove(key)
-                streamCodecs.remove(key)
-                pendingFecRecovery.remove(key)
-                synchronized(opusDecoders) { opusDecoders.remove(key) }
-            }
-        }
     }
 
     /** Releases a broken/obsolete track and returns a fully initialized, already playing replacement. */
