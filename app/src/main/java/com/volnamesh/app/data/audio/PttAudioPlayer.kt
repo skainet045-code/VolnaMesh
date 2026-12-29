@@ -518,8 +518,9 @@ class PttAudioPlayer(
                     val idleMs = SystemClock.elapsedRealtime() -
                         (lastFrameAt[speaker] ?: firstFrameAt[speaker] ?: SystemClock.elapsedRealtime())
                     if (idleMs >= SPEAKER_IDLE_TIMEOUT_MS) {
-                        firstFrameAt.remove(speaker)
-                        lastFrameAt.remove(speaker)
+                        // A silent/disconnected peer must not retain stale jitter buffers,
+                        // Opus decoder state, or telemetry until the LRU limit is reached.
+                        discardSpeakerState(speaker)
                         speakerQueue.releaseActive(speaker)
                         continue
                     }
@@ -591,6 +592,7 @@ class PttAudioPlayer(
                 streamCodecs.remove(key)
                 pendingFecRecovery.remove(key)
                 synchronized(opusDecoders) { opusDecoders.remove(key) }
+                synchronized(qualityTelemetry) { qualityTelemetry.remove(key) }
             }
         }
     }
