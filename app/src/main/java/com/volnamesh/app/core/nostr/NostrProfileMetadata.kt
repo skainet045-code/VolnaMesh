@@ -1,5 +1,6 @@
 package com.volnamesh.app.core.nostr
 
+import com.volnamesh.app.core.identity.NicknamePolicy
 import org.json.JSONObject
 
 /**
