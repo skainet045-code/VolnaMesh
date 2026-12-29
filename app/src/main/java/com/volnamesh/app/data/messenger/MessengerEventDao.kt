@@ -24,6 +24,9 @@ interface MessengerEventDao {
     @Query("SELECT * FROM msg_outbox WHERE status = 'PENDING' AND nextAttemptAtMillis <= :nowMillis ORDER BY createdAtMillis ASC LIMIT 50")
     suspend fun pendingOutbox(nowMillis: Long): List<MessengerOutboxEntity>
 
+    @Query("SELECT status, COUNT(*) AS count FROM msg_outbox GROUP BY status")
+    fun observeOutboxStatusCounts(): Flow<List<MessengerOutboxStatusCount>>
+
     @Query("UPDATE msg_outbox SET attemptCount = attemptCount + 1, nextAttemptAtMillis = :nextAttemptAtMillis, lastError = :lastError WHERE eventId = :eventId AND status = 'PENDING'")
     suspend fun recordOutboxAttempt(eventId: String, nextAttemptAtMillis: Long, lastError: String?)
 
