@@ -8,6 +8,8 @@ import com.volnamesh.app.core.nostr.NostrNip17Sender
 import com.volnamesh.app.core.nostr.NostrRelayPool
 import com.volnamesh.app.core.nostr.NostrConnectionStatus
 import com.volnamesh.app.core.nostr.NostrRelayConnection
+import com.volnamesh.app.core.nostr.NostrPublicProfile
+import com.volnamesh.app.core.nostr.NostrPublicProfileLookup
 import com.volnamesh.app.core.nostr.DefaultNetworkConfig
 import com.volnamesh.app.data.settings.AppSettingsStore
 import com.volnamesh.app.data.messenger.MessengerEventDao
@@ -35,6 +37,10 @@ data class NostrChatsUiState(
     val draft: String = "",
     val messages: List<NostrChatMessageUi> = emptyList(),
     val contacts: List<MessengerContactEntity> = emptyList(),
+    val profileLookupInput: String = "",
+    val profileLookup: NostrPublicProfile? = null,
+    val profileLookupLoading: Boolean = false,
+    val profileLookupError: String? = null,
     val relayStatus: NostrConnectionStatus = NostrConnectionStatus.SEARCHING,
     val sending: Boolean = false,
     val error: String? = null,
@@ -51,7 +57,8 @@ class NostrChatsViewModel @Inject constructor(
     private val ingestor: NostrEventIngestor,
     private val sender: NostrNip17Sender,
     private val eventDao: MessengerEventDao,
-    private val settings: AppSettingsStore
+    private val settings: AppSettingsStore,
+    private val profileLookup: NostrPublicProfileLookup
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(
         NostrChatsUiState(publicKey = identityStore.publicKeyHex())
@@ -113,6 +120,67 @@ class NostrChatsViewModel @Inject constructor(
                         outgoing = false,
                         encryptedText = identityStore.encryptLocalHistory(message.plaintext)
                     )
+                )
+            }
+        }
+    }
+
+    fun updateProfileLookupInput(value: String) {
+        mutableState.value = mutableState.value.copy(
+            profileLookupInput = value.trim().take(128),
+            profileLookup = null,
+            profileLookupError = null
+        )
+    }
+
+    fun lookupPublicProfile() {
+        val input = mutableState.value.profileLookupInput.trim()
+        if (input.isBlank()) return
+        mutableState.value = mutableState.value.copy(
+            profileLookupLoading = true,
+            profileLookup = null,
+            profileLookupError = null
+        )
+        viewModelScope.launch {
+            try {
+                val profile = profileLookup.lookup(input)
+                mutableState.value = mutableState.value.copy(
+                    profileLookup = profile,
+                    profileLookupError = if (profile == null) {
+                        "Профиль не найден в подключённых релеях. Проверь npub и доступность релеев."
+                    } else null
+                )
+            } catch (error: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    profileLookupError = error.message ?: "Не удалось выполнить поиск профиля."
+                )
+            } finally {
+                mutableState.value = mutableState.value.copy(profileLookupLoading = false)
+            }
+        }
+    }
+
+    fun addLookedUpProfile() {
+        val profile = mutableState.value.profileLookup ?: return
+        viewModelScope.launch {
+            runCatching {
+                eventDao.putContact(
+                    MessengerContactEntity(
+                        pubkey = profile.pubkeyHex,
+                        relayHint = null,
+                        petname = profile.nickname,
+                        updatedAtSeconds = profile.updatedAtSeconds,
+                        sourceEventId = profile.eventId
+                    )
+                )
+            }.onSuccess {
+                mutableState.value = mutableState.value.copy(
+                    recipientPublicKey = profile.pubkeyHex,
+                    deliveryInfo = "Контакт сохранён на этом устройстве."
+                )
+            }.onFailure { error ->
+                mutableState.value = mutableState.value.copy(
+                    profileLookupError = error.message ?: "Не удалось сохранить контакт."
                 )
             }
         }

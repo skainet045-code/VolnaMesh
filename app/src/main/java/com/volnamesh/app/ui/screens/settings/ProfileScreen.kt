@@ -107,6 +107,38 @@ fun ProfileScreen(
                 )
             }
         }
+        ProfileSectionTitle("ПУБЛИЧНЫЙ ПРОФИЛЬ VOLNAMESH")
+        Text(
+            "Ник — отображаемое имя, а не уникальный логин. Ключ Nostr остаётся идентификатором. Если опубликовать профиль, ник и описание будут видны релеям и другим пользователям.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = state.nickname,
+            onValueChange = viewModel::updateNickname,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Ник (2–24 символа)") },
+            singleLine = true
+        )
+        OutlinedTextField(
+            value = state.publicAbout,
+            onValueChange = viewModel::updatePublicAbout,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("О себе (необязательно, до 160 символов)") },
+            minLines = 2,
+            maxLines = 3
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = viewModel::saveNickname) {
+                Text("Сохранить локально")
+            }
+            Button(onClick = viewModel::publishPublicProfile) {
+                Text("Опубликовать")
+            }
+        }
+        state.profilePublishStatus?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall)
+        }
         ProfileSectionTitle("ПРОФИЛЬ И ЭФИР")
         OutlinedTextField(
             value = state.callSign,
