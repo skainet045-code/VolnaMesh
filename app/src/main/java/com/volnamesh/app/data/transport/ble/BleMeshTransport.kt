@@ -1308,6 +1308,7 @@ class BleMeshTransport(
             }
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 serverPeers.add(device.address)
+                mutableDiagnosticMessage.value = null
                 runCatching { createServerIdentityHello() }
                     .onSuccess { serverIdentityHellos[device.address] = it }
                     .onFailure {
@@ -1315,6 +1316,10 @@ class BleMeshTransport(
                         runCatching { gattServer?.cancelConnection(device) }
                     }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                if (status != BluetoothGatt.GATT_SUCCESS) {
+                    mutableDiagnosticMessage.value =
+                        "BLE: GATT-серверное соединение закрыто с ошибкой Android (код $status)"
+                }
                 serverPeers.remove(device.address)
                 serverIdentityHellos.remove(device.address)
                 serverHandshakeSessions.remove(device.address)
@@ -1345,8 +1350,15 @@ class BleMeshTransport(
             // Android's GATT server API expects the complete characteristic value here;
             // the offset is supplied separately so the stack can perform Read Blob responses.
             val status = if (validOffset) BluetoothGatt.GATT_SUCCESS else BluetoothGatt.GATT_FAILURE
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                mutableDiagnosticMessage.value =
+                    "BLE: сервер не смог предоставить данные идентичности для рукопожатия"
+            }
             runCatching {
                 gattServer?.sendResponse(device, requestId, status, offset, fullValue)
+            }.onFailure {
+                mutableDiagnosticMessage.value =
+                    "BLE: Android не отправил GATT read response: ${it.message ?: it.javaClass.simpleName}"
             }
         }
 
@@ -1384,6 +1396,12 @@ class BleMeshTransport(
                 }
             }
 
+            if (responseStatus != BluetoothGatt.GATT_SUCCESS &&
+                characteristic.uuid == IDENTITY_CHARACTERISTIC_UUID
+            ) {
+                mutableDiagnosticMessage.value =
+                    "BLE: сервер отклонил сообщение рукопожатия; проверьте совместимость версий и криптографическую проверку пира"
+            }
             if (responseNeeded) {
                 runCatching {
                     gattServer?.sendResponse(
