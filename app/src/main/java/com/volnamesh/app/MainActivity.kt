@@ -103,7 +103,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val onboarding by onboardingViewModel.uiState.collectAsStateWithLifecycle()
-            var showNicknameSetup by remember { mutableStateOf(localProfileStore.nickname() == null) }\n            var showOnboarding by remember { mutableStateOf(true) }
+            var showNicknameSetup by remember { mutableStateOf(localProfileStore.nickname() == null) }
+            var showOnboarding by remember { mutableStateOf(true) }
             LaunchedEffect(Unit) {
                 val permissionsAlreadyGranted = PermissionFeature.entries.all { feature ->
                     OnboardingPermissionPolicy.permissionsFor(feature, Build.VERSION.SDK_INT).all(::isGranted)
@@ -125,7 +126,25 @@ class MainActivity : ComponentActivity() {
                             .statusBarsPadding().navigationBarsPadding(),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                    if (showNicknameSetup) {\n                        NicknameOnboardingScreen(\n                            initialNickname = localProfileStore.callSign().orEmpty(),\n                            onCreateIdentity = { nickname ->\n                                runCatching {\n                                    // Create/load the local cryptographic identity before marking onboarding complete.\n                                    nostrIdentityStore.publicKeyNpub()\n                                    localProfileStore.saveNickname(nickname)\n                                    showNicknameSetup = false\n                                }.onFailure { error ->\n                                    Toast.makeText(\n                                        this@MainActivity,\n                                        error.message ?: "Не удалось создать локальный профиль",\n                                        Toast.LENGTH_LONG\n                                    ).show()\n                                }\n                            }\n                        )\n                    } else if (showOnboarding) {
+                    if (showNicknameSetup) {
+                        NicknameOnboardingScreen(
+                            initialNickname = localProfileStore.callSign().orEmpty(),
+                            onCreateIdentity = { nickname ->
+                                runCatching {
+                                    // Create/load the local cryptographic identity before marking onboarding complete.
+                                    nostrIdentityStore.publicKeyNpub()
+                                    localProfileStore.saveNickname(nickname)
+                                    showNicknameSetup = false
+                                }.onFailure { error ->
+                                    Toast.makeText(
+                                        this@MainActivity,
+                                        error.message ?: "Не удалось создать локальный профиль",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        )
+                    } else if (showOnboarding) {
                         Box(Modifier.fillMaxSize()) {
                             PermissionOnboardingScreen(
                                 state = onboarding,
