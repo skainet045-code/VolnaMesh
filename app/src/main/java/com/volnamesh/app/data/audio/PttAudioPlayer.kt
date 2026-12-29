@@ -231,17 +231,21 @@ class PttAudioPlayer(
         }?.takeIf { it.size == frame.sampleCount }
     }
 
+    /**
+     * Decoder lifetime is owned by the matching jitter-buffer entry. The stream map
+     * is already bounded and evicts the decoder together with its sequence/FEC state.
+     * A second, independently ordered LRU here could evict an active Opus predictor
+     * while its jitter buffer survives, making the next delta packet undecodable.
+     */
     private fun getOrCreateOpusDecoder(key: VoiceStreamKey): OpusVoiceCodec.Decoder =
         synchronized(opusDecoders) {
             opusDecoders[key] ?: OpusVoiceCodec.createDecoder().also {
-                opusDecoders[key] = it
-                while (opusDecoders.size > MAX_OPUS_DECODERS) {
-                    val oldest = opusDecoders.entries.iterator()
-                    if (oldest.hasNext()) {
-                        oldest.next()
-                        oldest.remove()
-                    }
+                // voiceJitterBuffers enforces MAX_OPUS_DECODERS and removes this key's
+                // decoder whenever it evicts the owning stream.
+                check(opusDecoders.size < MAX_OPUS_DECODERS) {
+                    "Opus decoder state exceeded the bounded stream capacity"
                 }
+                opusDecoders[key] = it
             }
         }
 
