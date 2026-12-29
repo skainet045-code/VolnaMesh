@@ -40,6 +40,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -78,6 +80,8 @@ fun ProfileScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    var backupPassphrase by remember { mutableStateOf("") }
+    var backupInput by remember { mutableStateOf("") }
     val batteryLocationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -198,6 +202,61 @@ fun ProfileScreen(
             onClick = { clipboard.setText(AnnotatedString(state.publicNpub)) },
             modifier = Modifier.fillMaxWidth()
         ) { Text("Скопировать публичный npub") }
+        ProfileSectionTitle("РЕЗЕРВНАЯ КОПИЯ И ВОССТАНОВЛЕНИЕ")
+        Text(
+            "Создайте зашифрованную копию ключа и перенесите её на новое устройство. Используйте уникальную длинную парольную фразу (минимум 12 символов). Мы не отправляем копию на сервер.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = backupPassphrase,
+            onValueChange = { backupPassphrase = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Парольная фраза резервной копии") },
+            singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+        )
+        Button(
+            onClick = { viewModel.createEncryptedIdentityBackup(backupPassphrase) },
+            enabled = backupPassphrase.length >= 12,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Создать зашифрованную копию") }
+        state.encryptedBackup.takeIf { it.isNotBlank() }?.let { backup ->
+            OutlinedTextField(
+                value = backup,
+                onValueChange = {},
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Зашифрованная копия — сохраните целиком") },
+                minLines = 3,
+                maxLines = 5,
+                readOnly = true
+            )
+            OutlinedButton(
+                onClick = { clipboard.setText(AnnotatedString(backup)) },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Скопировать резервную копию") }
+        }
+        OutlinedTextField(
+            value = backupInput,
+            onValueChange = { backupInput = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Вставьте резервную копию для восстановления") },
+            minLines = 3,
+            maxLines = 5
+        )
+        OutlinedButton(
+            onClick = { viewModel.restoreEncryptedIdentityBackup(backupInput, backupPassphrase) },
+            enabled = backupInput.isNotBlank() && backupPassphrase.length >= 12,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Восстановить аккаунт из копии") }
+        state.backupStatus?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall)
+        }
+        Text(
+            "Важно: парольная фраза не восстанавливается. Если потеряете её или сам файл/текст копии, восстановить ключ будет невозможно. Не отправляйте копию и пароль другим людям.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
         ProfileSectionTitle("ПРОФИЛЬ И ЭФИР")
         OutlinedTextField(
             value = state.callSign,
