@@ -2,6 +2,8 @@ package com.volnamesh.app.di
 
 import android.content.Context
 import androidx.room.Room
+import com.volnamesh.app.core.nostr.LocalHistoryCipher
+import com.volnamesh.app.core.nostr.NostrIdentityStore
 import com.volnamesh.app.data.chat.ChatMessageDao
 import com.volnamesh.app.data.chat.PacketReplayDao
 import com.volnamesh.app.data.chat.VolnaDatabase
@@ -41,6 +43,9 @@ object DatabaseModule {
                 MessengerDatabase.MIGRATION_10_11
             )
             .build()
+
+    @Provides
+    fun provideLocalHistoryCipher(identityStore: NostrIdentityStore): LocalHistoryCipher = identityStore
 
     @Provides
     fun provideMessengerEventDao(database: MessengerDatabase): MessengerEventDao =

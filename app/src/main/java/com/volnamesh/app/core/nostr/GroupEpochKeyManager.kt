@@ -11,11 +11,11 @@ import javax.inject.Singleton
  * Creates and retrieves group epoch keys.
  *
  * Raw AES key bytes exist only in memory. Room stores the ciphertext produced by
- * NostrIdentityStore.encryptLocalHistory(), whose AES-GCM key is protected by Android Keystore.
+ * LocalHistoryCipher, backed in production by Android Keystore AES-GCM.
  */
 @Singleton
 class GroupEpochKeyManager @Inject constructor(
-    private val identityStore: NostrIdentityStore,
+    private val identityStore: LocalHistoryCipher,
     private val eventDao: MessengerEventDao
 ) {
     private val random = SecureRandom()
