@@ -75,7 +75,7 @@ class NostrGroupEpochKeyBundleTest {
     @Test
     fun digestUsesUnambiguousEncodingForTitlesContainingDelimiters() {
         val ordinary = roster.copy(title = "Team")
-        val delimiterTitle = roster.copy(title = "Team\n" + creator + "\n4\n")
+        val delimiterTitle = roster.copy(title = "Team\nowner\n4\n")
         assertNotEquals(
             NostrGroupRosterDigest.compute(ordinary),
             NostrGroupRosterDigest.compute(delimiterTitle)
