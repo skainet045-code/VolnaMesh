@@ -98,7 +98,7 @@ fun LiveStatusHeader(
 ) {
     val online = networkMode == NetworkMode.ONLINE_HYBRID
     val statusColor = if (online) VolnaColors.RadarEmerald else VolnaColors.SignalOrange
-    val statusLabel = if (online) "СЕТЬ ДОСТУПНА" else "АВТОНОМНЫЙ РЕЖИМ"
+    val statusLabel = if (online) "MESH: СЕТЬ ДОСТУПНА" else "MESH: ЛОКАЛЬНЫЙ РЕЖИМ"
 
     Surface(
         modifier = modifier.fillMaxWidth(),
