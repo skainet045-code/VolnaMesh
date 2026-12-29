@@ -333,7 +333,7 @@ class PttAudioRecorder(
                         }
                         if (mode != CaptureMode.VOICE_NOTE) {
                             check(delivered) {
-                                "Не удалось передать аудиокадр " + (frameSequence + 1)
+                                "Mesh не подтвердил передачу аудиокадра " + (frameSequence + 1) + ". Проверьте, что рядом есть подключённый узел, и повторите передачу."
                             }
                         }
                         if (useHdOpus) {
