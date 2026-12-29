@@ -82,6 +82,32 @@ fun ProfileScreen(
     val clipboard = LocalClipboardManager.current
     var backupPassphrase by remember { mutableStateOf("") }
     var backupInput by remember { mutableStateOf("") }
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                    it.write(state.encryptedBackup)
+                } ?: error("Не удалось открыть файл для записи")
+            }.onFailure {
+                viewModel.reportError("Не удалось сохранить резервную копию: ${it.message ?: "ошибка файла"}")
+            }
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Не удалось открыть файл")
+            }.onSuccess { backupInput = it.trim() }
+                .onFailure {
+                    viewModel.reportError("Не удалось прочитать резервную копию: ${it.message ?: "ошибка файла"}")
+                }
+        }
+    }
     val batteryLocationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -235,7 +261,15 @@ fun ProfileScreen(
                 onClick = { clipboard.setText(AnnotatedString(backup)) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Скопировать резервную копию") }
+            OutlinedButton(
+                onClick = { exportBackupLauncher.launch("volnamesh-identity-backup.txt") },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Сохранить резервную копию в файл") }
         }
+        OutlinedButton(
+            onClick = { importBackupLauncher.launch(arrayOf("text/plain", "application/octet-stream")) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Выбрать файл резервной копии") }
         OutlinedTextField(
             value = backupInput,
             onValueChange = { backupInput = it },
