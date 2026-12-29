@@ -7,7 +7,12 @@ import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Raw epoch keys exist only in memory; Room stores LocalHistoryCipher ciphertext. */
+/**
+ * Creates and retrieves group epoch keys.
+ *
+ * Raw AES key bytes exist only in memory. Room stores the ciphertext produced by
+ * LocalHistoryCipher, backed in production by Android Keystore AES-GCM.
+ */
 @Singleton
 class GroupEpochKeyManager @Inject constructor(
     private val identityStore: LocalHistoryCipher,
@@ -15,6 +20,10 @@ class GroupEpochKeyManager @Inject constructor(
 ) {
     private val random = SecureRandom()
 
+    /**
+     * Returns the existing key for this exact epoch or atomically persists a new one.
+     * A duplicate epoch with a different roster digest is treated as a security error.
+     */
     suspend fun createOrLoad(
         groupId: String,
         epoch: Long,
@@ -30,15 +39,26 @@ class GroupEpochKeyManager @Inject constructor(
         if (existing != null) return decryptAndValidate(existing, rosterHash)
 
         val rawKey = ByteArray(KEY_BYTES).also(random::nextBytes)
-        val encryptedAtRest = identityStore.encryptLocalHistory(Base64.getEncoder().encodeToString(rawKey))
-        val candidate = MessengerGroupEpochKeyEntity(groupId, epoch, rosterHash, encryptedAtRest, nowMillis)
-        if (eventDao.insertGroupEpochKey(candidate) != -1L) return rawKey
+        val encoded = Base64.getEncoder().encodeToString(rawKey)
+        val encryptedAtRest = identityStore.encryptLocalHistory(encoded)
+        val candidate = MessengerGroupEpochKeyEntity(
+            groupId = groupId,
+            epoch = epoch,
+            rosterHash = rosterHash,
+            encryptedKey = encryptedAtRest,
+            createdAtMillis = nowMillis
+        )
 
+        val inserted = eventDao.insertGroupEpochKey(candidate)
+        if (inserted != -1L) return rawKey
+
+        // Another coroutine may have won the (groupId, epoch) primary-key race.
         val winner = eventDao.findGroupEpochKey(groupId, epoch)
             ?: error("Group epoch key insert conflicted but no stored key was found")
         return decryptAndValidate(winner, rosterHash)
     }
 
+    /** Returns null when this device has no key for the requested epoch. */
     suspend fun load(groupId: String, epoch: Long, expectedRosterHash: String): ByteArray? {
         require(groupId.matches(HEX_32))
         require(epoch > 0)
@@ -47,12 +67,16 @@ class GroupEpochKeyManager @Inject constructor(
         return decryptAndValidate(stored, expectedRosterHash)
     }
 
+    /** Returns locally available epochs newest first, without exposing key material. */
     suspend fun availableEpochs(groupId: String): List<Long> {
         require(groupId.matches(HEX_32))
         return eventDao.getGroupEpochKeys(groupId).map { it.epoch }
     }
 
-    private fun decryptAndValidate(stored: MessengerGroupEpochKeyEntity, expectedRosterHash: String): ByteArray {
+    private fun decryptAndValidate(
+        stored: MessengerGroupEpochKeyEntity,
+        expectedRosterHash: String
+    ): ByteArray {
         require(stored.rosterHash == expectedRosterHash) {
             "Stored group key belongs to a different roster revision"
         }
