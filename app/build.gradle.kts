@@ -116,6 +116,7 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.80")
     // Local QR generation; no camera, network service, or paid API required.
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("io.github.jaredmdobson:concentus:1.0.2")
 
     implementation("com.google.dagger:hilt-android:2.57.2")

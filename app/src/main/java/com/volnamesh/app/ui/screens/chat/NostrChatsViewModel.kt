@@ -133,6 +133,19 @@ class NostrChatsViewModel @Inject constructor(
         )
     }
 
+    fun lookupScannedProfile(rawValue: String) {
+        val normalized = rawValue.trim()
+            .removePrefix("nostr:")
+            .removePrefix("web+nostr:")
+            .trim()
+        mutableState.value = mutableState.value.copy(
+            profileLookupInput = normalized.take(128),
+            profileLookup = null,
+            profileLookupError = null
+        )
+        lookupPublicProfile()
+    }
+
     fun lookupPublicProfile() {
         val input = mutableState.value.profileLookupInput.trim()
         if (input.isBlank()) return
