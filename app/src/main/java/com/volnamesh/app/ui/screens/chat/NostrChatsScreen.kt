@@ -174,6 +174,24 @@ fun NostrChatsScreen(
                 }
             }
         }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = VolnaColors.SurfaceCard
+        ) {
+            Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    "Очередь исходящих: ${state.pendingOutboxCount} ожидают подтверждения · ${state.relayAcceptedOutboxCount} приняты релеями",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VolnaColors.TextSecondary
+                )
+                Text(
+                    "Принятие релеем не означает доставку или прочтение собеседником.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = VolnaColors.TextSecondary
+                )
+            }
+        }
         OutlinedTextField(
             value = state.recipientPublicKey,
             onValueChange = viewModel::updateRecipient,
