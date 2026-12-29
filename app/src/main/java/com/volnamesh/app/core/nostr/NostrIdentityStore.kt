@@ -22,7 +22,7 @@ class NostrIdentityStore @Inject constructor(
     @ApplicationContext context: Context,
     private val nip44: NostrNip44,
     private val nip04: NostrNip04
-) {
+) : LocalHistoryCipher {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private val random = SecureRandom()
 
@@ -151,7 +151,7 @@ class NostrIdentityStore @Inject constructor(
 
     /** Encrypt local chat history with a separate Android Keystore AES-GCM key. */
     @Synchronized
-    fun encryptLocalHistory(plaintext: String): String {
+    override fun encryptLocalHistory(plaintext: String): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateHistoryKey())
         val packed = cipher.iv + cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
@@ -160,7 +160,7 @@ class NostrIdentityStore @Inject constructor(
 
     /** Decrypt one locally stored history item; authentication failures are propagated. */
     @Synchronized
-    fun decryptLocalHistory(payload: String): String {
+    override fun decryptLocalHistory(payload: String): String {
         val packed = Base64.decode(payload, Base64.NO_WRAP)
         require(packed.size > IV_BYTES + TAG_BYTES / 8) { "Stored chat history item is truncated" }
         val cipher = Cipher.getInstance(TRANSFORMATION)
