@@ -42,7 +42,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.volnamesh.app.core.power.BatteryOptimizationHelper
+import com.volnamesh.app.core.identity.LocalProfileStore
+import com.volnamesh.app.core.nostr.NostrIdentityStore
 import com.volnamesh.app.core.license.LocalInstallationLicense
+import com.volnamesh.app.presentation.onboarding.NicknameOnboardingScreen
 import com.volnamesh.app.presentation.onboarding.OnboardingPermissionPolicy
 import com.volnamesh.app.presentation.onboarding.OnboardingViewModel
 import com.volnamesh.app.presentation.onboarding.PermissionFeature
@@ -65,6 +68,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var meshUiActive = false
 
     @Inject lateinit var batteryOptimizationHelper: BatteryOptimizationHelper
+    @Inject lateinit var nostrIdentityStore: NostrIdentityStore
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -99,7 +103,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val onboarding by onboardingViewModel.uiState.collectAsStateWithLifecycle()
-            var showOnboarding by remember { mutableStateOf(true) }
+            var showNicknameSetup by remember { mutableStateOf(localProfileStore.nickname() == null) }\n            var showOnboarding by remember { mutableStateOf(true) }
             LaunchedEffect(Unit) {
                 val permissionsAlreadyGranted = PermissionFeature.entries.all { feature ->
                     OnboardingPermissionPolicy.permissionsFor(feature, Build.VERSION.SDK_INT).all(::isGranted)
@@ -121,7 +125,7 @@ class MainActivity : ComponentActivity() {
                             .statusBarsPadding().navigationBarsPadding(),
                         color = MaterialTheme.colorScheme.background
                     ) {
-                    if (showOnboarding) {
+                    if (showNicknameSetup) {\n                        NicknameOnboardingScreen(\n                            initialNickname = localProfileStore.callSign().orEmpty(),\n                            onCreateIdentity = { nickname ->\n                                runCatching {\n                                    // Create/load the local cryptographic identity before marking onboarding complete.\n                                    nostrIdentityStore.publicKeyNpub()\n                                    localProfileStore.saveNickname(nickname)\n                                    showNicknameSetup = false\n                                }.onFailure { error ->\n                                    Toast.makeText(\n                                        this@MainActivity,\n                                        error.message ?: "Не удалось создать локальный профиль",\n                                        Toast.LENGTH_LONG\n                                    ).show()\n                                }\n                            }\n                        )\n                    } else if (showOnboarding) {
                         Box(Modifier.fillMaxSize()) {
                             PermissionOnboardingScreen(
                                 state = onboarding,
