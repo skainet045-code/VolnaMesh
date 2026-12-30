@@ -72,8 +72,8 @@ class GroupEpochKeyManager @Inject constructor(
         val localSnapshot = NostrGroupRosterSnapshot(group.groupId, group.title, group.creatorPubkey, group.membershipRevision, members.map { NostrGroupRosterMember(it.pubkey, it.role) })
         if (NostrGroupRosterDigest.compute(localSnapshot) != envelope.rosterHash) return false
         val incoming = Base64.getDecoder().decode(envelope.keyBase64)
-        require(incoming.size == KEY_BYTES)
         try {
+            require(incoming.size == KEY_BYTES) { "Imported group epoch key must be 256 bits" }
             val existing = eventDao.findGroupEpochKey(roster.groupId, roster.revision)
             if (existing != null) {
                 if (existing.rosterHash != envelope.rosterHash) return false

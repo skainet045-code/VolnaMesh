@@ -108,6 +108,28 @@ class GroupEpochKeyManagerTest {
         assertEquals(2_000L, database.messengerEventDao().findGroupEpochKey(groupId, 2L)!!.createdAtMillis)
     }
 
+    @Test fun rejectsWrongSizedImportedKeyWithoutPersistingIt() = runBlocking {
+        val local = "c".repeat(64); val creator = "d".repeat(64); val now = 1_000L
+        val roster = NostrGroupRosterSnapshot(
+            groupId, "Test group", creator, 2L,
+            listOf(NostrGroupRosterMember(creator, "OWNER"), NostrGroupRosterMember(local, "MEMBER"))
+        )
+        database.messengerEventDao().createGroupWithMembers(
+            com.volnamesh.app.data.messenger.MessengerGroupEntity(groupId, roster.title, creator, now, now, membershipRevision = 2L),
+            roster.members.map { com.volnamesh.app.data.messenger.MessengerGroupMemberEntity(groupId, it.pubkey, it.role, now) }
+        )
+        val bundle = NostrGroupEpochKeyBundle(
+            roster,
+            NostrGroupEpochKeyEnvelope(
+                groupId, creator, local, 2L, NostrGroupRosterDigest.compute(roster),
+                Base64.getEncoder().encodeToString(ByteArray(16) { 7 }), 10L
+            )
+        )
+
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { manager.importBundle(bundle, local, 2_000L) } }
+        assertNull(database.messengerEventDao().findGroupEpochKey(groupId, 2L))
+    }
+
     @Test fun refusesBundleWhenLocalRosterDiffers() = runBlocking {
         val local = "c".repeat(64); val creator = "d".repeat(64); val now = 1_000L
         val roster = NostrGroupRosterSnapshot(groupId, "Test group", creator, 2L, listOf(NostrGroupRosterMember(creator, "OWNER"), NostrGroupRosterMember(local, "MEMBER")))
