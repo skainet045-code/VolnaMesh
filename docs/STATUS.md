@@ -2,7 +2,7 @@
 
 Last reviewed: 2026-12-30  
 Default branch: `main`  
-Reviewed main commit: [`fb4847c`](https://github.com/skainet045-code/VolnaMesh/commit/fb4847c657288835c8bcb7cdcdbdee5acb503105)
+Reviewed main commit: [`241c631`](https://github.com/skainet045-code/VolnaMesh/commit/241c6316ef61082965031077a5c80ead001aafb2)
 
 ## Integration status
 
@@ -12,7 +12,7 @@ Reviewed main commit: [`fb4847c`](https://github.com/skainet045-code/VolnaMesh/c
 - [PR #62](https://github.com/skainet045-code/VolnaMesh/pull/62) — merged; AES-256-GCM group-message encryption primitive.
 - [PR #63](https://github.com/skainet045-code/VolnaMesh/pull/63) — merged; group epoch-key management/distribution and encrypted group-text integration.
 - [PR #64](https://github.com/skainet045-code/VolnaMesh/pull/64) — merged; invalid imported epoch-key buffers are cleared, with regression coverage.
-- [PR #65](https://github.com/skainet045-code/VolnaMesh/pull/65) — open at the time of this review; adds negative NIP-59 rumor tests. Do not treat it as part of `main` until merged.
+- [PR #65](https://github.com/skainet045-code/VolnaMesh/pull/65) — merged; regression tests reject unsupported NIP-59 rumor kinds and forbidden rumor signature fields.
 - Hosted CI runs unit tests, lint, Debug APK, Release APK and Release AAB. Unsigned release artifacts are not publishable. Check the exact commit's [Actions runs](https://github.com/skainet045-code/VolnaMesh/actions) before relying on a result.
 - A successful hosted build is not hardware validation and does not establish release readiness.
 
