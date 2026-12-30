@@ -53,6 +53,20 @@ class NostrNip17EnvelopeUnwrapperTest {
     }
 
     @Test
+    fun rejectsUnsupportedRumorKindEvenWhenEnvelopeIsValid() {
+        val gift = createGiftWrap(rumorKind = 1)
+
+        assertNull(unwrap(gift))
+    }
+
+    @Test
+    fun rejectsRumorThatContainsAForbiddenSignatureField() {
+        val gift = createGiftWrap(includeRumorSignature = true)
+
+        assertNull(unwrap(gift))
+    }
+
+    @Test
     fun rejectsTamperedRumorEvenWhenEncryptedInsideValidSignedEnvelope() {
         val gift = createGiftWrap(tamperRumorAfterHash = true)
 
@@ -69,19 +83,22 @@ class NostrNip17EnvelopeUnwrapperTest {
         sealSignerSecret: ByteArray = senderSecret,
         giftRecipientSecret: ByteArray = recipientSecret,
         rumorRecipientSecret: ByteArray = recipientSecret,
-        tamperRumorAfterHash: Boolean = false
+        tamperRumorAfterHash: Boolean = false,
+        rumorKind: Int = 14,
+        includeRumorSignature: Boolean = false
     ): NostrEvent {
         val rumorRecipient = NostrSchnorr.publicKey(rumorRecipientSecret).toHex()
         val rumorContent = "hello over NIP-17"
         val rumorTags = listOf(listOf("p", rumorRecipient))
-        val rumorId = NostrEventCodec.eventId(senderPubkey, 1_700_000_000L, 14, rumorTags, rumorContent)
+        val rumorId = NostrEventCodec.eventId(senderPubkey, 1_700_000_000L, rumorKind, rumorTags, rumorContent)
         val rumorJson = JSONObject()
             .put("id", rumorId)
             .put("pubkey", senderPubkey)
             .put("created_at", 1_700_000_000L)
-            .put("kind", 14)
+            .put("kind", rumorKind)
             .put("tags", rumorTags.toJson())
             .put("content", if (tamperRumorAfterHash) "tampered after hashing" else rumorContent)
+            .also { if (includeRumorSignature) it.put("sig", "00".repeat(64)) }
             .toString()
 
         val sealSignerPubkey = NostrSchnorr.publicKey(sealSignerSecret).toHex()
