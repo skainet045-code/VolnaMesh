@@ -90,6 +90,36 @@ class GroupEpochKeyManagerTest {
         Unit
     }
 
+
+    @Test fun importsKeyOnlyForExactAppliedRosterAndEncryptsAtRest() = runBlocking {
+        val local = "c".repeat(64); val creator = "d".repeat(64); val now = 1_000L
+        val roster = NostrGroupRosterSnapshot(groupId, "Test group", creator, 2L, listOf(NostrGroupRosterMember(creator, "OWNER"), NostrGroupRosterMember(local, "MEMBER")))
+        database.messengerEventDao().createGroupWithMembers(
+            com.volnamesh.app.data.messenger.MessengerGroupEntity(groupId, roster.title, creator, now, now, membershipRevision = 2L),
+            roster.members.map { com.volnamesh.app.data.messenger.MessengerGroupMemberEntity(groupId, it.pubkey, it.role, now) })
+        val raw = ByteArray(32) { (it + 1).toByte() }
+        val bundle = NostrGroupEpochKeyBundle(roster, NostrGroupEpochKeyEnvelope(groupId, creator, local, 2L, NostrGroupRosterDigest.compute(roster), Base64.getEncoder().encodeToString(raw), 10L))
+        assertTrue(manager.importBundle(bundle, local, 2_000L))
+        assertArrayEquals(raw, manager.load(groupId, 2L, bundle.epochKey.rosterHash))
+        val stored = database.messengerEventDao().findGroupEpochKey(groupId, 2L)!!
+        assertTrue(stored.encryptedKey.startsWith(TestCipher.PREFIX))
+        assertNotEquals(bundle.epochKey.keyBase64, stored.encryptedKey)
+        assertTrue(manager.importBundle(bundle, local, 3_000L))
+        assertEquals(2_000L, database.messengerEventDao().findGroupEpochKey(groupId, 2L)!!.createdAtMillis)
+    }
+
+    @Test fun refusesBundleWhenLocalRosterDiffers() = runBlocking {
+        val local = "c".repeat(64); val creator = "d".repeat(64); val now = 1_000L
+        val roster = NostrGroupRosterSnapshot(groupId, "Test group", creator, 2L, listOf(NostrGroupRosterMember(creator, "OWNER"), NostrGroupRosterMember(local, "MEMBER")))
+        database.messengerEventDao().createGroupWithMembers(
+            com.volnamesh.app.data.messenger.MessengerGroupEntity(groupId, roster.title, creator, now, now, membershipRevision = 2L),
+            roster.members.map { com.volnamesh.app.data.messenger.MessengerGroupMemberEntity(groupId, it.pubkey, it.role, now) })
+        val altered = roster.copy(members = listOf(NostrGroupRosterMember(creator, "OWNER"), NostrGroupRosterMember("e".repeat(64), "MEMBER")))
+        val bundle = NostrGroupEpochKeyBundle(altered, NostrGroupEpochKeyEnvelope(groupId, creator, local, 2L, NostrGroupRosterDigest.compute(altered), Base64.getEncoder().encodeToString(ByteArray(32) { 7 }), 10L))
+        assertFalse(manager.importBundle(bundle, local, 2_000L))
+        assertNull(manager.load(groupId, 2L, NostrGroupRosterDigest.compute(roster)))
+    }
+
     private class BarrierCipher(parties: Int) : LocalHistoryCipher {
         private val barrier = CountDownLatch(parties)
         private val ciphertexts = java.util.concurrent.ConcurrentHashMap<String, String>()

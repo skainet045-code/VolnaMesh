@@ -58,6 +58,36 @@ class GroupEpochKeyManager @Inject constructor(
         return decryptAndValidate(winner, rosterHash)
     }
 
+    suspend fun importBundle(bundle: NostrGroupEpochKeyBundle, localPubkey: String, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        require(localPubkey.matches(HEX_32) && nowMillis > 0)
+        val roster = bundle.roster
+        val envelope = bundle.epochKey
+        require(envelope.recipientPubkey == localPubkey && envelope.creatorPubkey == roster.creatorPubkey)
+        require(envelope.groupId == roster.groupId && envelope.epoch == roster.revision)
+        require(envelope.rosterHash == NostrGroupRosterDigest.compute(roster))
+        if (roster.members.none { it.pubkey == localPubkey }) return false
+        val group = eventDao.findGroup(roster.groupId) ?: return false
+        if (!group.localMembershipActive || group.creatorPubkey != roster.creatorPubkey || group.title != roster.title || group.membershipRevision != roster.revision) return false
+        val members = eventDao.getGroupMembers(roster.groupId)
+        val localSnapshot = NostrGroupRosterSnapshot(group.groupId, group.title, group.creatorPubkey, group.membershipRevision, members.map { NostrGroupRosterMember(it.pubkey, it.role) })
+        if (NostrGroupRosterDigest.compute(localSnapshot) != envelope.rosterHash) return false
+        val incoming = Base64.getDecoder().decode(envelope.keyBase64)
+        require(incoming.size == KEY_BYTES)
+        try {
+            val existing = eventDao.findGroupEpochKey(roster.groupId, roster.revision)
+            if (existing != null) {
+                if (existing.rosterHash != envelope.rosterHash) return false
+                val stored = runCatching { decryptAndValidate(existing, envelope.rosterHash) }.getOrNull() ?: return false
+                return try { java.security.MessageDigest.isEqual(stored, incoming) } finally { stored.fill(0) }
+            }
+            val candidate = MessengerGroupEpochKeyEntity(roster.groupId, roster.revision, envelope.rosterHash, identityStore.encryptLocalHistory(envelope.keyBase64), nowMillis)
+            if (eventDao.insertGroupEpochKey(candidate) != -1L) return true
+            val winner = eventDao.findGroupEpochKey(roster.groupId, roster.revision) ?: return false
+            if (winner.rosterHash != envelope.rosterHash) return false
+            val stored = runCatching { decryptAndValidate(winner, envelope.rosterHash) }.getOrNull() ?: return false
+            return try { java.security.MessageDigest.isEqual(stored, incoming) } finally { stored.fill(0) }
+        } finally { incoming.fill(0) }
+    }
     /** Returns null when this device has no key for the requested epoch. */
     suspend fun load(groupId: String, epoch: Long, expectedRosterHash: String): ByteArray? {
         require(groupId.matches(HEX_32))
