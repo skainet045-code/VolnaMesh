@@ -65,7 +65,7 @@ class GroupEpochKeyManager @Inject constructor(
         require(envelope.recipientPubkey == localPubkey && envelope.creatorPubkey == roster.creatorPubkey)
         require(envelope.groupId == roster.groupId && envelope.epoch == roster.revision)
         require(envelope.rosterHash == NostrGroupRosterDigest.compute(roster))
-        require(roster.members.any { it.pubkey == localPubkey })
+        if (roster.members.none { it.pubkey == localPubkey }) return false
         val group = eventDao.findGroup(roster.groupId) ?: return false
         if (!group.localMembershipActive || group.creatorPubkey != roster.creatorPubkey || group.title != roster.title || group.membershipRevision != roster.revision) return false
         val members = eventDao.getGroupMembers(roster.groupId)
